@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { motion } from 'motion-v'
-import { ChevronRight, Clock, Flame, LogOut, Play, Plus } from 'lucide-vue-next'
+import { ChevronRight, Clock, Dumbbell, Flame, LogOut, Play, Plus } from 'lucide-vue-next'
+import EquipmentSheet from '@/components/EquipmentSheet.vue'
+import { useTraining } from '@/stores/training'
 import Button from '@/components/ui/Button.vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
@@ -28,6 +30,17 @@ const greeting = computed(() => {
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 })
 
+const training = useTraining()
+const platesOpen = ref(false)
+const resume = computed(() => (training.active ? training.workout : undefined))
+
+function start(id: string) {
+  // Starting over replaces an unfinished session; ask first.
+  if (training.active && !confirm('Discard the unfinished session and start a new one?')) return
+  training.start(id)
+  router.push('/session')
+}
+
 async function logout() {
   await auth.logout()
   router.replace('/login')
@@ -45,6 +58,13 @@ async function logout() {
         <ThemeToggle />
         <button
           class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg"
+          aria-label="Plates"
+          @click="platesOpen = true"
+        >
+          <Dumbbell class="size-5" />
+        </button>
+        <button
+          class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg"
           aria-label="Sign out"
           @click="logout"
         >
@@ -52,6 +72,21 @@ async function logout() {
         </button>
       </div>
     </header>
+
+    <motion.button
+      v-if="resume"
+      class="mb-4 flex w-full items-center gap-3 rounded-3xl bg-gradient-accent p-4 text-left text-white shadow-glow"
+      :initial="{ opacity: 0, y: -10 }"
+      :animate="{ opacity: 1, y: 0 }"
+      @click="router.push('/session')"
+    >
+      <span class="relative grid size-10 place-items-center rounded-2xl bg-white/20"><Play class="size-5 fill-current" /></span>
+      <span class="flex-1">
+        <span class="block font-semibold">Resume {{ resume.key }} · {{ resume.name }}</span>
+        <span class="block text-sm opacity-85">{{ training.active!.index }} of {{ training.steps.length }} sets done</span>
+      </span>
+      <ChevronRight class="size-5" />
+    </motion.button>
 
     <motion.section
       v-if="next"
@@ -79,8 +114,7 @@ async function logout() {
           <Plus class="size-3.5" /> {{ a.name }}
         </span>
       </div>
-      <!-- Session mode arrives in Phase 3. -->
-      <Button size="lg" class="mt-6 w-full" disabled><Play class="size-5 fill-current" /> Start workout</Button>
+      <Button size="lg" class="mt-6 w-full" @click="start(next.id)"><Play class="size-5 fill-current" /> Start workout</Button>
     </motion.section>
 
     <section v-else class="rounded-[32px] bg-bg-elev p-6 text-center ring-1 ring-border">
@@ -108,5 +142,6 @@ async function logout() {
         </motion.div>
       </div>
     </section>
+    <EquipmentSheet v-model:open="platesOpen" />
   </main>
 </template>

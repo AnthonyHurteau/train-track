@@ -1,0 +1,269 @@
+<script setup lang="ts">
+/** Session mode: one step at a time through the workout, logging sets, resting in between. */
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useWakeLock } from '@vueuse/core'
+import { useClock } from '@/lib/clock'
+import { AnimatePresence, motion } from 'motion-v'
+import { Check, ChevronLeft, History, SkipForward, X } from 'lucide-vue-next'
+import Button from '@/components/ui/Button.vue'
+import Sheet from '@/components/ui/Sheet.vue'
+import Stepper from '@/components/ui/Stepper.vue'
+import KeyBadge from '@/components/KeyBadge.vue'
+import EquipmentSheet from '@/components/EquipmentSheet.vue'
+import DifficultySlider from '@/components/session/DifficultySlider.vue'
+import WeightPicker from '@/components/session/WeightPicker.vue'
+import TimedSet from '@/components/session/TimedSet.vue'
+import RestOverlay from '@/components/session/RestOverlay.vue'
+import SessionDone from '@/components/session/SessionDone.vue'
+import { useLibrary } from '@/stores/library'
+import { useTraining } from '@/stores/training'
+import { blockLabel, formatTarget, formatTempo } from '@/lib/format'
+import { draftFor, formatClock, prefill } from '@/lib/session'
+import { formatKg } from '@/lib/plates'
+import { buzz, unlockAudio } from '@/lib/haptics'
+import type { LoggedSet, SessionLog } from '@/lib/types'
+
+const router = useRouter()
+const lib = useLibrary()
+const t = useTraining()
+const { now } = useClock({ everyMs: 1000 })
+
+const leaving = ref(false)
+const platesOpen = ref(false)
+const saving = ref(false)
+const saveError = ref('')
+const saved = ref<SessionLog | null>(null)
+const direction = ref(1)
+
+const wake = useWakeLock()
+onMounted(async () => {
+  if (!t.active && !saved.value) return router.replace('/')
+  if (t.active && !t.workout) {
+    t.discard()
+    return router.replace('/')
+  }
+  void wake.request('screen').catch(() => {})
+  await Promise.allSettled([t.loadLogs(), t.loadInventory()])
+})
+
+const step = computed(() => t.step)
+const exercise = computed(() => (step.value ? lib.exerciseById.get(step.value.exerciseId) : undefined))
+const block = computed(() => (step.value && t.workout ? t.workout.blocks[step.value.block] : undefined))
+const timed = computed(() => exercise.value?.tracking === 'time' || step.value?.target.durationSec !== undefined)
+const weighted = computed(() => exercise.value?.equipment === 'dumbbell' && !timed.value)
+const last = computed(() =>
+  step.value && t.active ? prefill(t.logs, t.active.workoutId, step.value.exerciseId, step.value.round) : undefined,
+)
+const elapsed = computed(() => (t.active ? Math.max(0, now.value / 1000 - t.active.startedAt) : 0))
+const progress = computed(() => (t.active && t.steps.length ? Math.min(1, t.active.index / t.steps.length) : 1))
+
+/** The editable set for the current step: what you logged (when going back) or a fresh draft. */
+const draft = ref<LoggedSet>({ round: 1 })
+watch(
+  () => [t.active?.index, step.value?.exerciseId, t.logsLoaded] as const,
+  ([i], prev) => {
+    if (!step.value || i === undefined) return
+    if (prev && prev[0] !== undefined) direction.value = i >= prev[0] ? 1 : -1
+    const done = t.active!.done[i]
+    draft.value = done && !done.skipped ? structuredClone(done) : draftFor(step.value, last.value, timed.value)
+  },
+  { immediate: true },
+)
+
+const reps = computed({ get: () => draft.value.reps ?? 0, set: (v) => (draft.value.reps = v) })
+const seconds = computed({ get: () => draft.value.durationSec ?? 0, set: (v) => (draft.value.durationSec = v) })
+const difficulty = computed({ get: () => draft.value.difficulty ?? 3, set: (v) => (draft.value.difficulty = v) })
+const weight = computed({ get: () => draft.value.weightKg, set: (v) => (draft.value.weightKg = v) })
+const plates = computed({ get: () => draft.value.platesPerSide, set: (v) => (draft.value.platesPerSide = v) })
+
+const lastText = computed(() => {
+  const l = last.value
+  if (!l) return ''
+  const parts = [l.weightKg !== undefined ? `${formatKg(l.weightKg)} kg` : '', l.reps !== undefined ? `${l.reps} reps` : '', l.durationSec !== undefined ? formatClock(l.durationSec) : '']
+  return parts.filter(Boolean).join(' × ') + (l.difficulty !== undefined ? ` · ${l.difficulty}/5` : '')
+})
+
+/** Siblings in the current round of this block (A1, A2…). */
+const roundItems = computed(() =>
+  block.value?.items.map((it, i) => ({ i, name: lib.exerciseById.get(it.exerciseId)?.name ?? it.exerciseId })) ?? [],
+)
+const nextStep = computed(() => (t.active ? t.steps[t.active.index] : undefined))
+const nextInfo = computed(() => {
+  const s = nextStep.value
+  if (!s) return { name: undefined, detail: undefined }
+  const ex = lib.exerciseById.get(s.exerciseId)
+  const l = t.active ? prefill(t.logs, t.active.workoutId, s.exerciseId, s.round) : undefined
+  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${formatKg(l.weightKg)} kg last time` : ''
+  return { name: ex?.name, detail: `${formatTarget(s.target, ex)}${w}` }
+})
+
+const timer = ref<InstanceType<typeof TimedSet>>()
+function log() {
+  unlockAudio()
+  const set: LoggedSet = { round: draft.value.round, difficulty: draft.value.difficulty }
+  if (timed.value) {
+    const ran = timer.value?.elapsed() ?? 0
+    set.durationSec = timer.value?.running ? Math.max(1, ran) : draft.value.durationSec
+  } else set.reps = draft.value.reps
+  if (weighted.value && draft.value.weightKg !== undefined) {
+    set.weightKg = draft.value.weightKg
+    set.platesPerSide = draft.value.platesPerSide ?? []
+  }
+  buzz(25)
+  t.logSet(set)
+}
+function timedDone(sec: number) {
+  draft.value.durationSec = sec
+  setTimeout(log, 700)
+}
+
+async function finish() {
+  saving.value = true
+  saveError.value = ''
+  try {
+    saved.value = await t.finish()
+    leaving.value = false
+    if (!saved.value) router.replace('/')
+  } catch (e) {
+    saveError.value = e instanceof Error ? e.message : 'Could not save. Your session is kept.'
+  } finally {
+    saving.value = false
+  }
+}
+// Auto-save when the last step is done.
+watch(() => t.finished, (f) => f && !saving.value && finish(), { immediate: true })
+
+function startAddon(id: string) {
+  t.start(id)
+  saved.value = null
+  void wake.request('screen').catch(() => {})
+}
+function close() {
+  wake.release().catch(() => {})
+  router.replace('/')
+}
+</script>
+
+<template>
+  <div class="mx-auto flex min-h-dvh max-w-lg flex-col px-5 pt-4">
+    <SessionDone v-if="saved" :log="saved" @addon="startAddon" @close="close" />
+
+    <template v-else-if="t.active && t.workout">
+      <header class="flex items-center gap-3">
+        <button class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg" aria-label="Leave session" @click="leaving = true">
+          <X class="size-5" />
+        </button>
+        <div class="min-w-0 flex-1">
+          <p class="flex items-center gap-2 truncate font-display font-semibold">
+            <KeyBadge :letter="t.workout.key" size="sm" /> {{ t.workout.name }}
+          </p>
+          <p class="tabular text-xs text-fg-muted">{{ formatClock(elapsed) }} · {{ Math.min(t.active.index + 1, t.steps.length) }}/{{ t.steps.length }}</p>
+        </div>
+        <button
+          class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30"
+          :disabled="t.active.index === 0"
+          aria-label="Previous set"
+          @click="t.back()"
+        >
+          <ChevronLeft class="size-5" />
+        </button>
+      </header>
+
+      <div class="mt-4 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
+        <div class="h-full rounded-full bg-gradient-accent transition-[width] duration-700 ease-[var(--ease-spring)]" :style="{ width: `${progress * 100}%` }" />
+      </div>
+
+      <div v-if="step && exercise && block" class="relative flex-1 pb-36">
+        <AnimatePresence mode="wait" :custom="direction">
+          <motion.section
+            :key="t.active.index"
+            class="pt-6"
+            :initial="{ opacity: 0, x: 40 * direction }"
+            :animate="{ opacity: 1, x: 0 }"
+            :exit="{ opacity: 0, x: -40 * direction }"
+            :transition="{ type: 'spring', stiffness: 320, damping: 32 }"
+          >
+            <div class="flex items-center justify-between text-xs font-medium">
+              <span class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">
+                {{ blockLabel(block) }}<template v-if="block.rounds > 1"> · Round {{ step.round }} of {{ block.rounds }}</template>
+              </span>
+              <span v-if="roundItems.length > 1" class="flex gap-1">
+                <span
+                  v-for="r in roundItems"
+                  :key="r.i"
+                  class="h-1.5 rounded-full transition-all duration-300"
+                  :class="r.i === step.item ? 'w-6 bg-accent' : r.i < step.item ? 'w-1.5 bg-accent/50' : 'w-1.5 bg-border'"
+                  :title="r.name"
+                />
+              </span>
+            </div>
+
+            <h1 class="mt-4 font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">{{ exercise.name }}</h1>
+            <div class="mt-3 flex flex-wrap gap-2 text-sm">
+              <span class="rounded-full bg-gradient-accent px-3 py-1 font-semibold text-white">{{ formatTarget(step.target, exercise) }}</span>
+              <span v-if="step.target.tempo" class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">Tempo {{ formatTempo(step.target.tempo) }}</span>
+              <span v-if="step.target.note" class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">{{ step.target.note }}</span>
+            </div>
+            <p v-if="lastText" class="mt-3 flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
+            <ul v-if="exercise.cues.length" class="mt-3 space-y-1 text-sm text-fg-muted">
+              <li v-for="c in exercise.cues.slice(0, 3)" :key="c" class="flex gap-2"><span class="mt-2 size-1 shrink-0 rounded-full bg-accent" />{{ c }}</li>
+            </ul>
+
+            <div class="mt-6 space-y-3">
+              <TimedSet v-if="timed" ref="timer" :duration-sec="seconds || 30" :per-side="exercise.perSide" @done="timedDone" />
+              <template v-else>
+                <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" :inventory="t.inventory" @edit-plates="platesOpen = true" />
+                <Stepper v-model="reps" :label="exercise.perSide ? 'Reps per side' : 'Reps'" :min="0" :max="200" />
+              </template>
+              <DifficultySlider v-if="!timed || block.kind !== 'warmup'" v-model="difficulty" />
+            </div>
+          </motion.section>
+        </AnimatePresence>
+      </div>
+
+      <div v-else-if="t.finished" class="grid flex-1 place-items-center text-center">
+        <div>
+          <span v-if="saving" class="mx-auto block size-10 animate-spin rounded-full border-4 border-accent border-t-transparent" />
+          <template v-else-if="saveError">
+            <p class="text-fg-muted">{{ saveError }}</p>
+            <Button class="mt-4" @click="finish">Try again</Button>
+          </template>
+        </div>
+      </div>
+
+      <footer v-if="step" class="glass fixed inset-x-0 bottom-0 z-30 border-t border-border">
+        <div class="mx-auto flex max-w-lg gap-3 px-5 pt-3 pb-safe">
+          <Button variant="secondary" size="lg" class="px-4" aria-label="Skip this set" @click="t.skip()"><SkipForward class="size-5" /></Button>
+          <Button size="lg" class="flex-1" @click="log">
+            <Check class="size-5" /> {{ timed && !timer?.running ? 'Log' : timed ? 'Stop & log' : 'Log set' }}
+          </Button>
+        </div>
+      </footer>
+
+      <AnimatePresence>
+        <RestOverlay
+          v-if="t.active.restUntil"
+          :key="t.active.restUntil - t.active.restTotal * 1000"
+          :until="t.active.restUntil"
+          :total="t.active.restTotal"
+          :next-name="nextInfo.name"
+          :next-detail="nextInfo.detail"
+          @add="t.addRest"
+          @skip="t.endRest()"
+          @end="t.endRest()"
+        />
+      </AnimatePresence>
+
+      <Sheet v-model:open="leaving" title="Leave the session?" description="Your progress is kept on this device.">
+        <div class="space-y-3 pb-4">
+          <Button variant="secondary" class="w-full" @click="close">Keep it for later</Button>
+          <Button class="w-full" :loading="saving" @click="finish">Finish and save now</Button>
+          <p v-if="saveError" class="text-sm text-danger" role="alert">{{ saveError }}</p>
+          <Button variant="ghost" class="w-full text-danger" @click="t.discard(); close()">Discard session</Button>
+        </div>
+      </Sheet>
+      <EquipmentSheet v-model:open="platesOpen" />
+    </template>
+  </div>
+</template>

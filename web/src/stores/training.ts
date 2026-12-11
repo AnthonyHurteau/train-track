@@ -1,0 +1,143 @@
+/** Logs, the plate inventory, and the session in progress (kept in localStorage so a reload resumes it). */
+import { defineStore } from 'pinia'
+import { computed, ref, watch } from 'vue'
+import { api, ApiError } from '@/lib/api'
+import { buildEntries, buildSteps } from '@/lib/session'
+import type { LoggedSet, PlateInventory, Rotation, SessionLog } from '@/lib/types'
+import { useLibrary } from './library'
+
+export interface ActiveSession {
+  workoutId: string
+  /** Epoch seconds. */
+  startedAt: number
+  index: number
+  done: Record<number, LoggedSet>
+  /** Epoch ms when the current rest ends, or null. */
+  restUntil: number | null
+  restTotal: number
+}
+
+export const ACTIVE_KEY = 'tt.session'
+
+function readActive(): ActiveSession | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? 'null')
+    return v && typeof v.workoutId === 'string' && typeof v.index === 'number' ? v : null
+  } catch {
+    return null
+  }
+}
+
+export const useTraining = defineStore('training', () => {
+  const lib = useLibrary()
+  const logs = ref<SessionLog[]>([])
+  const logsLoaded = ref(false)
+  const inventory = ref<PlateInventory | null>(null)
+  const active = ref<ActiveSession | null>(readActive())
+
+  watch(
+    active,
+    (v) => (v ? localStorage.setItem(ACTIVE_KEY, JSON.stringify(v)) : localStorage.removeItem(ACTIVE_KEY)),
+    { deep: true },
+  )
+
+  const workout = computed(() => (active.value ? lib.workoutById.get(active.value.workoutId) : undefined))
+  const steps = computed(() => (workout.value ? buildSteps(workout.value) : []))
+  const step = computed(() => (active.value ? steps.value[active.value.index] : undefined))
+  const finished = computed(() => !!active.value && active.value.index >= steps.value.length)
+
+  async function loadLogs(force = false) {
+    if (logsLoaded.value && !force) return
+    logs.value = await api.get<SessionLog[]>('/logs?limit=200')
+    logsLoaded.value = true
+  }
+  async function loadInventory() {
+    inventory.value ??= await api.get<PlateInventory>('/equipment')
+  }
+  async function saveInventory(inv: PlateInventory) {
+    inventory.value = await api.put<PlateInventory>('/equipment', inv)
+  }
+
+  function start(workoutId: string) {
+    active.value = { workoutId, startedAt: Math.floor(Date.now() / 1000), index: 0, done: {}, restUntil: null, restTotal: 0 }
+  }
+
+  function advance(rest: number) {
+    const a = active.value!
+    a.index++
+    a.restTotal = rest
+    a.restUntil = rest > 0 && a.index < steps.value.length ? Date.now() + rest * 1000 : null
+  }
+
+  function logSet(set: LoggedSet) {
+    const a = active.value
+    if (!a || !step.value) return
+    a.done[a.index] = { ...set, round: step.value.round }
+    advance(step.value.restAfter)
+  }
+
+  function skip() {
+    const a = active.value
+    if (!a || !step.value) return
+    a.done[a.index] = { round: step.value.round, skipped: true }
+    advance(0)
+  }
+
+  function back() {
+    const a = active.value
+    if (!a || a.index === 0) return
+    a.index--
+    a.restUntil = null
+  }
+
+  function endRest() {
+    if (active.value) active.value.restUntil = null
+  }
+  function addRest(sec: number) {
+    const a = active.value
+    if (!a?.restUntil) return
+    a.restUntil = Math.max(Date.now(), a.restUntil + sec * 1000)
+    a.restTotal = Math.max(1, a.restTotal + sec)
+  }
+
+  function discard() {
+    active.value = null
+  }
+
+  /** Saves the session (advancing the rotation if it was due) and clears it. Null if nothing was logged. */
+  async function finish(): Promise<SessionLog | null> {
+    const a = active.value
+    if (!a || !workout.value) return null
+    const entries = buildEntries(steps.value, a.done)
+    if (!entries.some((e) => e.sets.some((s) => !s.skipped))) {
+      active.value = null
+      return null
+    }
+    const body = {
+      workoutId: a.workoutId,
+      startedAt: a.startedAt,
+      endedAt: Math.max(a.startedAt, Math.floor(Date.now() / 1000)),
+      entries,
+    }
+    let saved: SessionLog
+    try {
+      const res = await api.post<{ log: SessionLog; rotation: Rotation }>('/logs?advance=true', body)
+      saved = res.log
+      lib.rotation = res.rotation
+    } catch (e) {
+      // Already saved by an earlier attempt whose response was lost.
+      if (!(e instanceof ApiError && e.status === 409)) throw e
+      await Promise.all([loadLogs(true), lib.load(true)])
+      active.value = null
+      return logs.value.find((l) => l.startedAt === a.startedAt) ?? null
+    }
+    logs.value = [saved, ...logs.value.filter((l) => l.id !== saved.id)]
+    active.value = null
+    return saved
+  }
+
+  return {
+    logs, logsLoaded, inventory, active, workout, steps, step, finished,
+    loadLogs, loadInventory, saveInventory, start, logSet, skip, back, endRest, addRest, discard, finish,
+  }
+})

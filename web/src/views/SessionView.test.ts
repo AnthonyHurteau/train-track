@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { defineComponent } from 'vue'
+import SessionView from './SessionView.vue'
+import { useLibrary } from '@/stores/library'
+import { useTraining } from '@/stores/training'
+import { mockFetch } from '@/__tests__/helpers'
+import { block, exercise, workout } from '@/__tests__/fixtures'
+
+const Stub = defineComponent({ render: () => null })
+const INV = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 2, count: 4 }, { kg: 1, count: 8 }] }
+const LAST = {
+  id: '1', workoutId: 'w1', workoutKey: 'A', workoutName: 'Push', startedAt: 1, endedAt: 2,
+  entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps: 13, weightKg: 8, platesPerSide: [2, 1], difficulty: 4 }] }],
+}
+let wrapper: VueWrapper | undefined
+
+async function mountSession() {
+  localStorage.clear()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const lib = useLibrary()
+  lib.exercises = [exercise('press', { name: 'Floor press' }), exercise('push', { name: 'Push-ups', equipment: 'bodyweight' })]
+  lib.workouts = [workout([block(['press', 'push'], { rounds: 2, restSec: 60 })], { id: 'w1', name: 'Push' })]
+  lib.rotation = { order: ['w1'], pointer: 0 }
+  lib.loaded = true
+  const t = useTraining()
+  t.start('w1')
+  const calls = mockFetch({ status: 200, body: [LAST] }, { status: 200, body: INV })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: Stub }, { path: '/session', component: SessionView }] })
+  await router.push('/session')
+  wrapper = mount(SessionView, { global: { plugins: [pinia, router] }, attachTo: document.body })
+  await flushPromises()
+  return { wrapper, t, calls, router }
+}
+
+const button = (w: VueWrapper, text: string) => {
+  const b = w.findAll('button').find((x) => x.text().trim() === text || x.attributes('aria-label') === text)
+  if (!b) throw new Error(`no button "${text}"`)
+  return b
+}
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = undefined
+  document.body.innerHTML = ''
+})
+
+describe('SessionView', () => {
+  it('prefills from last time and shows the plates', async () => {
+    const { wrapper } = await mountSession()
+    expect(wrapper.find('h1').text()).toBe('Floor press')
+    expect(wrapper.text()).toContain('Last time: 8 kg × 13 reps · 4/5')
+    expect(wrapper.find('[role="radio"][aria-checked="true"]').attributes('aria-label')).toBe('8 kg')
+    expect(wrapper.text()).toContain('1 × 2 kg + 1 × 1 kg per side')
+    expect(wrapper.find('output').text()).toBe('13')
+  })
+
+  it('logs sets, rests after the round, and moves through the workout', async () => {
+    const { wrapper, t } = await mountSession()
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(t.active!.done[0]).toMatchObject({ round: 1, reps: 13, weightKg: 8, platesPerSide: [2, 1], difficulty: 3 })
+    expect(wrapper.find('h1').text()).toBe('Push-ups')
+    // Bodyweight: no weight picker.
+    expect(wrapper.find('[aria-label="Weight"]').exists()).toBe(false)
+
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    const rest = document.querySelector('[aria-label="Rest"]')
+    expect(rest?.textContent).toContain('Up next')
+    expect(rest?.textContent).toContain('Floor press')
+    ;(document.querySelectorAll('[aria-label="Rest"] button')[2] as HTMLButtonElement).click()
+    await flushPromises()
+    expect(t.active!.restUntil).toBeNull()
+    expect(wrapper.text()).toContain('Round 2 of 2')
+  })
+
+  it('saves at the end and shows the summary', async () => {
+    const { wrapper, t, calls } = await mountSession()
+    t.active!.done = { 0: { round: 1, reps: 10, weightKg: 8 }, 1: { round: 1, reps: 20 }, 2: { round: 2, reps: 9, weightKg: 8 } }
+    t.active!.index = 3
+    t.active!.restUntil = null
+    await flushPromises()
+    const saved = { ...LAST, id: '2', entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps: 10, weightKg: 8 }, { round: 2, reps: 9, weightKg: 8 }] }] }
+    mockFetch({ status: 201, body: { log: saved, rotation: { order: ['w1'], pointer: 0 } } })
+    await button(wrapper, 'Skip this set').trigger('click')
+    await flushPromises()
+    expect(t.active).toBeNull()
+    expect(wrapper.text()).toContain('Workout done')
+    expect(wrapper.text()).toContain('152 kg')
+    expect(calls.length).toBe(2)
+  })
+})

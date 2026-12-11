@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { buildEntries, buildSteps, draftFor, formatClock, prefill, summarize } from './session'
+import { block, workout } from '@/__tests__/fixtures'
+import type { SessionLog } from './types'
+
+const w = workout([
+  block(['bike'], { kind: 'warmup', rounds: 1, restSec: 0 }),
+  block(['a', 'b'], { rounds: 2, restSec: 75 }),
+  { kind: 'finisher', rounds: 2, restSec: 60, items: [{ exerciseId: 'p', durationSec: 30, restSec: 15 }, { exerciseId: 'q', durationSec: 30 }] },
+])
+
+describe('buildSteps', () => {
+  const steps = buildSteps(w)
+  it('goes round-robin through each block', () => {
+    expect(steps.map((s) => `${s.exerciseId}${s.round}`)).toEqual(['bike1', 'a1', 'b1', 'a2', 'b2', 'p1', 'q1', 'p2', 'q2'])
+  })
+  it('rests between rounds and inside circuits, never after the end', () => {
+    expect(steps.map((s) => s.restAfter)).toEqual([0, 0, 75, 0, 0, 15, 60, 15, 0])
+  })
+})
+
+const log = (id: string, workoutId: string, sets: Array<[string, number, number]>, skipped = false): SessionLog => ({
+  id, workoutId, workoutKey: '', workoutName: '', startedAt: 0, endedAt: 0,
+  entries: sets.map(([exerciseId, round, kg]) => ({ exerciseId, block: 1, sets: [{ round, reps: 10, weightKg: kg, skipped }] })),
+})
+
+describe('prefill', () => {
+  const logs = [
+    log('3', 'other', [['a', 1, 20]]),
+    log('2', 'w', [['a', 1, 8], ['a', 2, 9]]),
+    log('1', 'w', [['b', 1, 5]]),
+  ]
+  it('prefers the same round in the same workout', () => {
+    expect(prefill(logs, 'w', 'a', 2)!.weightKg).toBe(9)
+    expect(prefill(logs, 'w', 'a', 1)!.weightKg).toBe(8)
+  })
+  it('falls back to the last set, then to any workout', () => {
+    expect(prefill(logs, 'w', 'a', 3)!.weightKg).toBe(9)
+    expect(prefill(logs, 'w', 'b', 2)!.weightKg).toBe(5)
+    expect(prefill(logs, 'x', 'a', 1)!.weightKg).toBe(20)
+    expect(prefill(logs, 'w', 'zzz', 1)).toBeUndefined()
+  })
+  it('ignores skipped sets', () => {
+    expect(prefill([log('9', 'w', [['a', 1, 50]], true), ...logs], 'w', 'a', 1)!.weightKg).toBe(8)
+  })
+})
+
+describe('draftFor', () => {
+  const [, a1] = buildSteps(w)
+  it('uses the target without history', () => {
+    expect(draftFor(a1!, undefined, false)).toEqual({ round: 1, difficulty: 3, reps: 10 })
+  })
+  it('carries reps and plates from last time', () => {
+    const d = draftFor(a1!, { round: 1, reps: 12, weightKg: 8, platesPerSide: [2, 1] }, false)
+    expect(d).toMatchObject({ reps: 12, weightKg: 8, platesPerSide: [2, 1] })
+  })
+  it('timed steps get the target duration', () => {
+    const p = buildSteps(w)[5]!
+    expect(draftFor(p, { round: 1, durationSec: 50 }, true).durationSec).toBe(30)
+  })
+})
+
+describe('buildEntries', () => {
+  it('groups by block and exercise, in order, with rounds', () => {
+    const steps = buildSteps(w)
+    const entries = buildEntries(steps, { 1: { round: 0, reps: 10, weightKg: 8 }, 3: { round: 0, reps: 9, weightKg: 8 }, 2: { round: 0, skipped: true } })
+    expect(entries).toEqual([
+      { exerciseId: 'a', block: 1, sets: [{ round: 1, reps: 10, weightKg: 8 }, { round: 2, reps: 9, weightKg: 8 }] },
+      { exerciseId: 'b', block: 1, sets: [{ round: 1, skipped: true }] },
+    ])
+    expect(summarize(entries)).toEqual({ sets: 2, reps: 19, volumeKg: 152 })
+  })
+})
+
+it('formats clocks', () => {
+  expect(formatClock(5)).toBe('0:05')
+  expect(formatClock(75.4)).toBe('1:15')
+  expect(formatClock(3725)).toBe('1:02:05')
+  expect(formatClock(-3)).toBe('0:00')
+})

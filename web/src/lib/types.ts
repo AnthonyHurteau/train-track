@@ -77,3 +77,43 @@ export interface Library {
 /** Body for create/update: server-owned fields are ignored, so they may be omitted. */
 export type ExerciseInput = Omit<Exercise, 'id' | 'createdAt' | 'updatedAt'>
 export type WorkoutInput = Omit<Workout, 'id' | 'createdAt' | 'updatedAt'>
+
+// ── Tracking (api/src/tracking.rs) ─────────────────────────────────────────
+
+export type Side = 'left' | 'right'
+
+export interface LoggedSet {
+  /** 1-based round of the block. */
+  round: number
+  reps?: number
+  durationSec?: number
+  /** One dumbbell. */
+  weightKg?: number
+  platesPerSide?: number[]
+  difficulty?: number
+  side?: Side
+  skipped?: boolean
+}
+
+export interface LogEntry {
+  exerciseId: string
+  block: number
+  sets: LoggedSet[]
+}
+
+export interface SessionLog {
+  id: string
+  workoutId: string
+  workoutKey: string
+  workoutName: string
+  startedAt: number
+  endedAt: number
+  entries: LogEntry[]
+}
+
+export interface PlateInventory {
+  handleKg: number
+  collarsKg: number
+  dumbbells: number
+  plates: { kg: number; count: number }[]
+}

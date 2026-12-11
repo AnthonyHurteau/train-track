@@ -1,0 +1,91 @@
+//! Session logs and the plate inventory. All routes need a session.
+
+use super::library::Strict;
+use crate::auth::CurrentUser;
+use crate::error::{ApiError, ApiResult};
+use crate::library::Library;
+use crate::store::{now_secs, PutMode};
+use crate::tracking::{PlateInventory, SessionLog, Tracking};
+use crate::AppState;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{delete, get};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/logs", get(list_logs).post(create_log))
+        .route("/logs/{id}", delete(delete_log))
+        .route("/equipment", get(get_inventory).put(put_inventory))
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    limit: Option<usize>,
+}
+
+async fn list_logs(State(s): State<AppState>, user: CurrentUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Vec<SessionLog>>> {
+    let limit = q.limit.unwrap_or(100).clamp(1, 500);
+    Ok(Json(Tracking::new(s.store.as_ref(), &user.username).logs(limit).await?))
+}
+
+#[derive(Deserialize)]
+struct CreateQuery {
+    /// Move the rotation on if this workout was the one due.
+    #[serde(default)]
+    advance: bool,
+}
+
+/// Saves a finished session. A retry of the same session (same `startedAt`) gets 409.
+async fn create_log(
+    State(s): State<AppState>,
+    user: CurrentUser,
+    Query(q): Query<CreateQuery>,
+    Strict(mut log): Strict<SessionLog>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    log.validate(now_secs()).map_err(ApiError::BadRequest)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    let w = lib.workout(&log.workout_id).await?.ok_or_else(|| ApiError::BadRequest("unknown workout".into()))?;
+    let known: Vec<String> = lib.exercises().await?.into_iter().map(|e| e.id).collect();
+    if let Some(e) = log.entries.iter().find(|e| !known.contains(&e.exercise_id)) {
+        return Err(ApiError::BadRequest(format!("unknown exercise '{}'", e.exercise_id)));
+    }
+    log.id = format!("{:012}", log.started_at);
+    (log.workout_key, log.workout_name) = (w.key, w.name);
+    Tracking::new(s.store.as_ref(), &user.username).put_log(&log).await?;
+
+    let mut rotation = lib.rotation().await?;
+    if q.advance && rotation.order.get(rotation.pointer) == Some(&log.workout_id) {
+        rotation.pointer = (rotation.pointer + 1) % rotation.order.len();
+        lib.put_rotation(&rotation, PutMode::Overwrite).await?;
+    }
+    Ok((StatusCode::CREATED, Json(json!({ "log": log, "rotation": rotation }))))
+}
+
+async fn delete_log(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    if id.len() != 12 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::NotFound);
+    }
+    if Tracking::new(s.store.as_ref(), &user.username).delete_log(&id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFound)
+    }
+}
+
+async fn get_inventory(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Json<PlateInventory>> {
+    Ok(Json(Tracking::new(s.store.as_ref(), &user.username).inventory().await?))
+}
+
+async fn put_inventory(
+    State(s): State<AppState>,
+    user: CurrentUser,
+    Strict(mut inv): Strict<PlateInventory>,
+) -> ApiResult<Json<PlateInventory>> {
+    inv.validate().map_err(ApiError::BadRequest)?;
+    inv.plates.sort_by(|a, b| b.kg.total_cmp(&a.kg));
+    Tracking::new(s.store.as_ref(), &user.username).put_inventory(&inv).await?;
+    Ok(Json(inv))
+}

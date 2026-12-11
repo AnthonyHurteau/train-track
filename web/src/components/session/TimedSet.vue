@@ -1,0 +1,119 @@
+<script setup lang="ts">
+/** Countdown for a timed item: 3 s get-ready, then the work time (twice for per-side items). */
+import { computed, ref, watch } from 'vue'
+import { useClock } from '@/lib/clock'
+import { Pause, Play, RotateCcw } from 'lucide-vue-next'
+import Ring from './Ring.vue'
+import { cue, unlockAudio } from '@/lib/haptics'
+import { formatClock } from '@/lib/session'
+
+const props = defineProps<{ durationSec: number; perSide: boolean }>()
+const emit = defineEmits<{ done: [sec: number] }>()
+
+const LEAD = 3
+type Phase = 'idle' | 'lead' | 'work' | 'paused' | 'done'
+const phase = ref<Phase>('idle')
+const side = ref(0)
+const endsAt = ref(0)
+const leftMs = ref(props.durationSec * 1000)
+let pausedFrom: 'lead' | 'work' = 'work'
+let lastTick = -1
+
+const { now, pause: stopClock, resume: runClock } = useClock({ immediate: false })
+
+const remainingMs = computed(() => (phase.value === 'lead' || phase.value === 'work' ? Math.max(0, endsAt.value - now.value) : leftMs.value))
+const total = computed(() => (phase.value === 'lead' || (phase.value === 'paused' && pausedFrom === 'lead') ? LEAD : props.durationSec) * 1000)
+const progress = computed(() => (phase.value === 'idle' ? 1 : phase.value === 'done' ? 0 : remainingMs.value / total.value))
+const sides = computed(() => (props.perSide ? 2 : 1))
+const label = computed(() => {
+  if (phase.value === 'lead' || (phase.value === 'paused' && pausedFrom === 'lead')) return 'Get ready'
+  if (phase.value === 'done') return 'Done'
+  return props.perSide ? (side.value === 0 ? 'Left side' : 'Right side') : phase.value === 'idle' ? 'Ready' : 'Hold it'
+})
+
+function begin(p: 'lead' | 'work', ms: number) {
+  phase.value = p
+  endsAt.value = Date.now() + ms
+  lastTick = -1
+  runClock()
+}
+
+function start() {
+  unlockAudio()
+  if (phase.value === 'paused') return begin(pausedFrom === 'lead' ? 'lead' : 'work', leftMs.value)
+  begin('lead', LEAD * 1000)
+}
+function pause() {
+  pausedFrom = phase.value as 'lead' | 'work'
+  leftMs.value = remainingMs.value
+  phase.value = 'paused'
+  stopClock()
+}
+function reset() {
+  stopClock()
+  phase.value = 'idle'
+  side.value = 0
+  leftMs.value = props.durationSec * 1000
+}
+
+/** Seconds worked so far (for logging early). */
+function elapsed(): number {
+  const inWork = phase.value === 'work' || (phase.value === 'paused' && pausedFrom === 'work')
+  const cur = inWork ? props.durationSec - Math.ceil(remainingMs.value / 1000) : 0
+  return Math.max(0, side.value > 0 ? props.durationSec : cur)
+}
+defineExpose({ elapsed, running: computed(() => phase.value === 'lead' || phase.value === 'work') })
+
+watch(remainingMs, (ms) => {
+  if (phase.value !== 'lead' && phase.value !== 'work') return
+  const s = Math.ceil(ms / 1000)
+  if (s <= 3 && s > 0 && s !== lastTick) {
+    lastTick = s
+    cue.tick()
+  }
+  if (ms > 0) return
+  if (phase.value === 'lead') {
+    cue.done()
+    return begin('work', props.durationSec * 1000)
+  }
+  cue.done()
+  if (side.value + 1 < sides.value) {
+    side.value++
+    return begin('lead', LEAD * 1000)
+  }
+  stopClock()
+  phase.value = 'done'
+  emit('done', props.durationSec)
+})
+watch(() => props.durationSec, reset)
+</script>
+
+<template>
+  <div class="flex flex-col items-center">
+    <Ring :progress="progress" :size="232">
+      <p class="text-xs font-semibold tracking-[0.2em] uppercase" :class="phase === 'lead' ? 'text-accent' : 'text-fg-muted'">{{ label }}</p>
+      <p class="tabular font-display text-6xl font-bold">{{ formatClock(Math.ceil(remainingMs / 1000)) }}</p>
+      <p v-if="perSide" class="mt-1 flex justify-center gap-1.5" aria-hidden="true">
+        <span v-for="i in 2" :key="i" class="h-1.5 w-5 rounded-full transition-colors" :class="i - 1 <= side && phase !== 'idle' ? 'bg-accent' : 'bg-border'" />
+      </p>
+    </Ring>
+    <div class="mt-5 flex items-center gap-3">
+      <button class="grid size-12 place-items-center rounded-full text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30" :disabled="phase === 'idle'" aria-label="Reset timer" @click="reset">
+        <RotateCcw class="size-5" />
+      </button>
+      <button
+        v-if="phase !== 'lead' && phase !== 'work'"
+        class="grid size-16 place-items-center rounded-full bg-gradient-accent text-white shadow-glow transition active:scale-95 disabled:opacity-40"
+        :disabled="phase === 'done'"
+        :aria-label="phase === 'paused' ? 'Resume timer' : 'Start timer'"
+        @click="start"
+      >
+        <Play class="ml-0.5 size-7 fill-current" />
+      </button>
+      <button v-else class="grid size-16 place-items-center rounded-full bg-fg text-bg transition active:scale-95" aria-label="Pause timer" @click="pause">
+        <Pause class="size-7 fill-current" />
+      </button>
+      <span class="size-12" />
+    </div>
+  </div>
+</template>

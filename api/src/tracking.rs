@@ -1,0 +1,318 @@
+//! Training logs (`LOG#<startedAt>`) and the plate inventory (`EQUIP`).
+
+use crate::auth::user_pk;
+use crate::library::{from_item, to_item};
+use crate::model::valid_id;
+use crate::store::{PutMode, Store, StoreError};
+use serde::{Deserialize, Serialize};
+
+pub const LOG_PREFIX: &str = "LOG#";
+const EQUIP_SK: &str = "EQUIP";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LoggedSet {
+    /// 1-based round of the block this set belongs to.
+    pub round: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reps: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_sec: Option<u16>,
+    /// Weight of one dumbbell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_kg: Option<f64>,
+    /// Plates on each side of one dumbbell, largest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plates_per_side: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LogEntry {
+    pub exercise_id: String,
+    /// Index of the block in the workout at the time of logging.
+    pub block: u8,
+    pub sets: Vec<LoggedSet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLog {
+    #[serde(default)]
+    pub id: String,
+    pub workout_id: String,
+    /// Copied so history still reads well if the workout is renamed or deleted.
+    #[serde(default)]
+    pub workout_key: String,
+    #[serde(default)]
+    pub workout_name: String,
+    pub started_at: i64,
+    pub ended_at: i64,
+    pub entries: Vec<LogEntry>,
+}
+
+const EARLIEST: i64 = 1_577_836_800; // 2020-01-01
+
+impl SessionLog {
+    pub fn validate(&self, now: i64) -> Result<(), String> {
+        if !valid_id(&self.workout_id) {
+            return Err("bad workout id".into());
+        }
+        if self.started_at < EARLIEST || self.started_at > now + 300 {
+            return Err("startedAt is out of range".into());
+        }
+        if self.ended_at < self.started_at || self.ended_at - self.started_at > 6 * 3600 {
+            return Err("endedAt must be after startedAt, within 6 hours".into());
+        }
+        if self.entries.is_empty() || self.entries.len() > 64 {
+            return Err("a log has 1 to 64 entries".into());
+        }
+        for e in &self.entries {
+            if !valid_id(&e.exercise_id) {
+                return Err("bad exercise id".into());
+            }
+            if e.sets.is_empty() || e.sets.len() > 40 {
+                return Err("an entry has 1 to 40 sets".into());
+            }
+            for s in &e.sets {
+                s.validate()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn sk(&self) -> String {
+        format!("{LOG_PREFIX}{:012}", self.started_at)
+    }
+}
+
+impl LoggedSet {
+    fn validate(&self) -> Result<(), String> {
+        if !(1..=20).contains(&self.round) {
+            return Err("round must be 1 to 20".into());
+        }
+        if self.reps.is_some_and(|r| r > 500) {
+            return Err("reps must be at most 500".into());
+        }
+        if self.duration_sec.is_some_and(|d| d > 7200) {
+            return Err("duration must be at most 7200 sec".into());
+        }
+        if self.weight_kg.is_some_and(|w| !w.is_finite() || !(0.0..=500.0).contains(&w)) {
+            return Err("weight must be 0 to 500 kg".into());
+        }
+        if self.plates_per_side.len() > 20 || self.plates_per_side.iter().any(|p| !p.is_finite() || *p <= 0.0 || *p > 50.0) {
+            return Err("plates: at most 20 per side, each up to 50 kg".into());
+        }
+        if self.difficulty.is_some_and(|d| d > 5) {
+            return Err("difficulty must be 0 to 5".into());
+        }
+        if !self.skipped && self.reps.is_none() && self.duration_sec.is_none() {
+            return Err("a set needs reps or a duration".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PlateCount {
+    pub kg: f64,
+    pub count: u16,
+}
+
+/// What the user owns to build dumbbells with.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PlateInventory {
+    /// Empty handle, one dumbbell.
+    pub handle_kg: f64,
+    /// Both collars of one dumbbell together.
+    pub collars_kg: f64,
+    pub dumbbells: u8,
+    pub plates: Vec<PlateCount>,
+}
+
+impl Default for PlateInventory {
+    /// DOMYOS 20 kg set: 2 × 1.6 kg handles, 4 × 0.2 kg nuts, 8 × 1 kg, 4 × 2 kg.
+    fn default() -> Self {
+        Self {
+            handle_kg: 1.6,
+            collars_kg: 0.4,
+            dumbbells: 2,
+            plates: vec![PlateCount { kg: 2.0, count: 4 }, PlateCount { kg: 1.0, count: 8 }],
+        }
+    }
+}
+
+impl PlateInventory {
+    pub fn validate(&self) -> Result<(), String> {
+        let ok = |v: f64, max: f64| v.is_finite() && (0.0..=max).contains(&v);
+        if !ok(self.handle_kg, 30.0) || !ok(self.collars_kg, 10.0) {
+            return Err("handle 0–30 kg, collars 0–10 kg".into());
+        }
+        if !(1..=4).contains(&self.dumbbells) {
+            return Err("1 to 4 dumbbells".into());
+        }
+        if self.plates.len() > 12 {
+            return Err("at most 12 plate sizes".into());
+        }
+        let mut seen: Vec<f64> = vec![];
+        for p in &self.plates {
+            if !ok(p.kg, 50.0) || p.kg == 0.0 || p.count > 100 {
+                return Err("plates: 0–50 kg, at most 100 of each".into());
+            }
+            if seen.iter().any(|s| (s - p.kg).abs() < 1e-9) {
+                return Err("each plate size at most once".into());
+            }
+            seen.push(p.kg);
+        }
+        Ok(())
+    }
+}
+
+pub struct Tracking<'a> {
+    store: &'a dyn Store,
+    pk: String,
+}
+
+impl<'a> Tracking<'a> {
+    pub fn new(store: &'a dyn Store, username: &str) -> Self {
+        Self { store, pk: user_pk(username) }
+    }
+
+    /// Newest first.
+    pub async fn logs(&self, limit: usize) -> Result<Vec<SessionLog>, StoreError> {
+        let items = self.store.query(&self.pk, LOG_PREFIX).await?;
+        items.into_iter().rev().take(limit).map(from_item).collect()
+    }
+
+    pub async fn put_log(&self, log: &SessionLog) -> Result<(), StoreError> {
+        self.store.put(to_item(&self.pk, &log.sk(), log)?, PutMode::CreateOnly).await
+    }
+
+    pub async fn delete_log(&self, id: &str) -> Result<bool, StoreError> {
+        let sk = format!("{LOG_PREFIX}{id}");
+        if self.store.get(&self.pk, &sk).await?.is_none() {
+            return Ok(false);
+        }
+        self.store.delete(&self.pk, &sk).await?;
+        Ok(true)
+    }
+
+    pub async fn inventory(&self) -> Result<PlateInventory, StoreError> {
+        Ok(self.store.get(&self.pk, EQUIP_SK).await?.map(from_item).transpose()?.unwrap_or_default())
+    }
+
+    pub async fn put_inventory(&self, inv: &PlateInventory) -> Result<(), StoreError> {
+        self.store.put(to_item(&self.pk, EQUIP_SK, inv)?, PutMode::Overwrite).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn log(patch: Value) -> SessionLog {
+        let mut v = json!({"workoutId": "a", "startedAt": NOW - 3000, "endedAt": NOW,
+            "entries": [{"exerciseId": "floor-press", "block": 1,
+                "sets": [{"round": 1, "reps": 12, "weightKg": 8.0, "platesPerSide": [2.0, 1.0], "difficulty": 3}]}]});
+        for (k, val) in patch.as_object().unwrap() {
+            v[k] = val.clone();
+        }
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn with_set(set: Value) -> SessionLog {
+        log(json!({"entries": [{"exerciseId": "x", "block": 0, "sets": [set]}]}))
+    }
+
+    #[test]
+    fn valid_log_round_trips() {
+        let l = log(json!({}));
+        l.validate(NOW).unwrap();
+        let v = serde_json::to_value(&l).unwrap();
+        assert_eq!(v["entries"][0]["sets"][0], json!({"round": 1, "reps": 12, "weightKg": 8.0, "platesPerSide": [2.0, 1.0], "difficulty": 3}));
+        assert_eq!(l.sk(), format!("LOG#00{}", NOW - 3000));
+    }
+
+    #[test]
+    fn log_rejects_bad_input() {
+        for patch in [
+            json!({"workoutId": "Bad"}),
+            json!({"startedAt": 100}),
+            json!({"startedAt": NOW + 3600, "endedAt": NOW + 3700}),
+            json!({"endedAt": NOW - 4000}),
+            json!({"endedAt": NOW + 7 * 3600}),
+            json!({"entries": []}),
+        ] {
+            assert!(log(patch.clone()).validate(NOW).is_err(), "{patch}");
+        }
+        for set in [
+            json!({"round": 0, "reps": 1}),
+            json!({"round": 1}),
+            json!({"round": 1, "reps": 501}),
+            json!({"round": 1, "reps": 5, "difficulty": 6}),
+            json!({"round": 1, "reps": 5, "weightKg": -1.0}),
+            json!({"round": 1, "reps": 5, "platesPerSide": [0.0]}),
+            json!({"round": 1, "durationSec": 9000}),
+        ] {
+            assert!(with_set(set.clone()).validate(NOW).is_err(), "{set}");
+        }
+        assert!(with_set(json!({"round": 2, "skipped": true})).validate(NOW).is_ok());
+        assert!(with_set(json!({"round": 1, "durationSec": 30, "side": "left"})).validate(NOW).is_ok());
+        assert!(serde_json::from_value::<LoggedSet>(json!({"round": 1, "reps": 1, "rpe": 8})).is_err());
+    }
+
+    #[test]
+    fn inventory_validation() {
+        let inv = PlateInventory::default();
+        inv.validate().unwrap();
+        let mut bad = inv.clone();
+        bad.plates.push(PlateCount { kg: 2.0, count: 2 });
+        assert!(bad.validate().is_err(), "duplicate size");
+        let mut bad = inv.clone();
+        bad.dumbbells = 0;
+        assert!(bad.validate().is_err());
+        let mut bad = inv.clone();
+        bad.plates[0].kg = 0.0;
+        assert!(bad.validate().is_err());
+        let mut bad = inv;
+        bad.handle_kg = f64::NAN;
+        assert!(bad.validate().is_err());
+    }
+
+    #[tokio::test]
+    async fn logs_are_newest_first_and_create_only() {
+        let store = crate::store::memory::MemoryStore::new();
+        let t = Tracking::new(&store, "admin");
+        for i in 0..3 {
+            let mut l = log(json!({}));
+            l.started_at += i * 100;
+            l.id = format!("{:012}", l.started_at);
+            t.put_log(&l).await.unwrap();
+        }
+        let logs = t.logs(2).await.unwrap();
+        assert_eq!(logs.len(), 2);
+        assert!(logs[0].started_at > logs[1].started_at);
+        assert!(matches!(t.put_log(&logs[0]).await, Err(StoreError::ConditionFailed)));
+        assert!(t.delete_log(&logs[0].id).await.unwrap());
+        assert!(!t.delete_log(&logs[0].id).await.unwrap());
+        assert_eq!(t.inventory().await.unwrap(), PlateInventory::default());
+    }
+}

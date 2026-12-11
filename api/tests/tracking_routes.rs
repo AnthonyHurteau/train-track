@@ -1,0 +1,153 @@
+//! Router tests for session logs and the plate inventory.
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tower::ServiceExt;
+use train_track_api::auth::{hash_password, user_pk};
+use train_track_api::library::ensure_program;
+use train_track_api::store::memory::MemoryStore;
+use train_track_api::store::{PutMode, Store};
+use train_track_api::{app, AppState, Config};
+
+struct H {
+    state: AppState,
+    token: String,
+}
+
+impl H {
+    async fn new() -> Self {
+        let store = Arc::new(MemoryStore::new());
+        let Value::Object(p) = json!({"pk": user_pk("admin"), "sk": "PROFILE", "username": "admin",
+            "passwordHash": hash_password("pw-for-tests-123").unwrap()}) else { unreachable!() };
+        store.put(p, PutMode::Overwrite).await.unwrap();
+        ensure_program(store.as_ref(), "admin").await.unwrap();
+        let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into() }) };
+        let mut h = H { state, token: String::new() };
+        let res = h.raw(Method::POST, "/api/auth/login", Some(json!({"username": "admin", "password": "pw-for-tests-123"})), false).await;
+        assert_eq!(res.0, StatusCode::OK);
+        h.token = res.2.expect("cookie");
+        h
+    }
+
+    async fn raw(&self, m: Method, uri: &str, body: Option<Value>, auth: bool) -> (StatusCode, Value, Option<String>) {
+        let mut b = Request::builder().method(m).uri(uri).header("x-requested-with", "train-track");
+        if auth {
+            b = b.header(header::COOKIE, format!("tt_session={}", self.token));
+        }
+        let req = match body {
+            Some(v) => b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let res = app(self.state.clone()).oneshot(req).await.unwrap();
+        let status = res.status();
+        let cookie = res.headers().get(header::SET_COOKIE).and_then(|v| v.to_str().ok()).and_then(|v| {
+            v.strip_prefix("tt_session=").map(|r| r.split(';').next().unwrap().to_owned())
+        });
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null), cookie)
+    }
+
+    async fn call(&self, m: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let (s, v, _) = self.raw(m, uri, body, true).await;
+        (s, v)
+    }
+    async fn get(&self, uri: &str) -> (StatusCode, Value) {
+        self.call(Method::GET, uri, None).await
+    }
+}
+
+impl H {
+    async fn send(&self, m: Method, uri: &str, body: Value) -> (StatusCode, Value) {
+        self.call(m, uri, Some(body)).await
+    }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+fn session(workout: &str, started: i64) -> Value {
+    json!({"workoutId": workout, "startedAt": started, "endedAt": started + 1800, "entries": [
+        {"exerciseId": "floor-press", "block": 1, "sets": [
+            {"round": 1, "reps": 12, "weightKg": 8.0, "platesPerSide": [2.0, 1.0], "difficulty": 2},
+            {"round": 2, "reps": 11, "weightKg": 8.0, "platesPerSide": [2.0, 1.0], "difficulty": 4}]},
+        {"exerciseId": "plank", "block": 3, "sets": [{"round": 1, "durationSec": 45}]}]})
+}
+
+#[tokio::test]
+async fn tracking_routes_require_a_session() {
+    let h = H::new().await;
+    for (m, uri) in [(Method::GET, "/api/logs"), (Method::POST, "/api/logs"), (Method::DELETE, "/api/logs/000000000001"),
+        (Method::GET, "/api/equipment"), (Method::PUT, "/api/equipment")] {
+        let (s, _, _) = h.raw(m.clone(), uri, Some(json!({})), false).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{m} {uri}");
+    }
+}
+
+#[tokio::test]
+async fn saving_a_session_advances_the_rotation_once() {
+    let h = H::new().await;
+    let t = now() - 4000;
+    let (s, v) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["log"]["id"], format!("{t:012}"));
+    assert_eq!(v["log"]["workoutKey"], "A");
+    assert_eq!(v["rotation"]["pointer"], 1);
+
+    // A retry of the same session is refused and does not advance again.
+    let (s, _) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(h.get("/api/rotation").await.1["pointer"], 1);
+
+    // Off-rotation workout: saved, pointer stays.
+    let (s, v) = h.send(Method::POST, "/api/logs?advance=true", session("a", t + 2000)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(v["rotation"]["pointer"], 1);
+
+    let (s, logs) = h.get("/api/logs?limit=1").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(logs.as_array().unwrap().len(), 1);
+    assert_eq!(logs[0]["startedAt"], t + 2000);
+
+    let id = format!("{t:012}");
+    assert_eq!(h.call(Method::DELETE, &format!("/api/logs/{id}"), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(h.call(Method::DELETE, &format!("/api/logs/{id}"), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(h.call(Method::DELETE, "/api/logs/..%2Fx", None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn bad_sessions_are_rejected() {
+    let h = H::new().await;
+    let t = now() - 4000;
+    let mut unknown_ex = session("a", t);
+    unknown_ex["entries"][0]["exerciseId"] = json!("nope");
+    let mut extra = session("a", t);
+    extra["mood"] = json!("great");
+    for body in [session("zzz", t), unknown_ex, extra, json!({"workoutId": "a"})] {
+        let (s, v) = h.send(Method::POST, "/api/logs", body.clone()).await;
+        assert!(s == StatusCode::BAD_REQUEST || s == StatusCode::UNPROCESSABLE_ENTITY, "{body} → {s} {v}");
+    }
+    assert!(h.get("/api/logs").await.1.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn plate_inventory_defaults_and_updates() {
+    let h = H::new().await;
+    let (s, inv) = h.get("/api/equipment").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(inv["handleKg"], 1.6);
+    assert_eq!(inv["plates"], json!([{"kg": 2.0, "count": 4}, {"kg": 1.0, "count": 8}]));
+
+    let body = json!({"handleKg": 1.6, "collarsKg": 0.4, "dumbbells": 2,
+        "plates": [{"kg": 1.0, "count": 8}, {"kg": 2.5, "count": 4}, {"kg": 2.0, "count": 4}]});
+    let (s, v) = h.send(Method::PUT, "/api/equipment", body).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["plates"][0]["kg"], 2.5, "sorted heaviest first");
+    assert_eq!(h.get("/api/equipment").await.1, v);
+
+    let (s, _) = h.send(Method::PUT, "/api/equipment", json!({"handleKg": 1.6, "collarsKg": 0.4, "dumbbells": 9, "plates": []})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

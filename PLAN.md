@@ -97,26 +97,27 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-10)
+## Status (updated 2026-12-11)
 
 - [x] Phase 1 — foundation (a8786c9) + tests (e7f8b9c)
 - [x] Phase 2 — data + editor (3a0f135): typed model + validation (`api/src/model.rs`), CRUD for
   exercises/workouts/rotation + `/api/library`, program seeded once from the PDF
   (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
   Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
-- [ ] **Next: Phase 3 — tracking.** Agreed plan:
-  1. Build **session mode first** and have the user try it before doing history.
-     Superset-by-superset flow, one-tap logging, difficulty 0–5 slider, countdown for timed items,
-     auto rest timer + haptics (skip / +15 s).
-  2. **Prefill** a set from the last time the exercise was done *in the same workout*,
-     falling back to the last time anywhere.
-  3. **Plate inventory:** seed as in "Equipment" above (user has not bought more plates yet),
-     editable in settings. Plate builder offers only symmetric loads, shows plates per side.
-  4. Logging (`LOG#<iso>`), advance the rotation pointer on finish, suggest addons (F after A/C).
-  5. Progression hints in the PDF order: reps → tempo → unilateral → rest → plates.
-  6. Then history: session calendar, per-exercise charts, PRs. Tests at every layer.
+- [ ] **Phase 3 — tracking (in progress).**
+  - [x] Steps 1–4, session mode (awaiting the user's try-out before history):
+    API `GET/POST /api/logs` (`?advance=true` moves the rotation if that workout was due; a repeated
+    `startedAt` → 409), `DELETE /api/logs/{id}`, `GET/PUT /api/equipment` (`api/src/tracking.rs`).
+    Web: `/session` (`SessionView.vue` + `components/session/*`). The session is kept in localStorage and
+    resumes from Today. Prefill (`lib/session.ts`), plate builder (`lib/plates.ts`, pair/single), plates
+    sheet (Today → dumbbell icon), 3 s get-ready + countdown for timed items (auto-logs at 0), rest overlay
+    with ±15 s / skip, tones + vibration, screen wake lock, finish screen with add-on suggestions.
+  - [ ] Get feedback on session mode from the user, then fix what they report.
+  - [ ] 5. Progression hints in the PDF order: reps → tempo → unilateral → rest → plates.
+  - [ ] 6. History: session calendar, per-exercise charts, PRs. Tests at every layer.
 
 ### Notes for the next session
+- Session mode has not been seen in a browser by Claude. iOS Safari has no `navigator.vibrate`; the tones are the cue there.
 - Phase 2 UI has not been visually reviewed by Claude (no browser tools). The user has used it and
   reported two issues, both fixed (clipped filter chips, theme toggle now flips light/dark each click).
 - Port 5173 is often taken by another app on this machine; Vite falls back to 5174/5175.

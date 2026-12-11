@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { formatKg, loadOptions, nearestLoad } from './plates'
+import type { PlateInventory } from './types'
+
+const domyos: PlateInventory = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 1, count: 8 }, { kg: 2, count: 4 }] }
+
+describe('loadOptions', () => {
+  it('lists symmetric pair loads with the fewest plates', () => {
+    const opts = loadOptions(domyos, 2)
+    // Per side on each of 2 dumbbells: up to 2 × 1 kg and 1 × 2 kg.
+    expect(opts.map((o) => o.kg)).toEqual([2, 4, 6, 8, 10])
+    expect(opts.find((o) => o.kg === 6)!.platesPerSide).toEqual([2])
+    expect(opts.find((o) => o.kg === 10)!.platesPerSide).toEqual([2, 1, 1])
+  })
+
+  it('a single dumbbell can take all the plates', () => {
+    const opts = loadOptions(domyos, 1)
+    expect(opts.at(-1)!.kg).toBe(18)
+    expect(opts.at(-1)!.platesPerSide).toEqual([2, 2, 1, 1, 1, 1])
+    expect(opts).toHaveLength(9)
+  })
+
+  it('handles odd counts, fractional plates and an empty inventory', () => {
+    const inv = { handleKg: 2, collarsKg: 0, dumbbells: 2, plates: [{ kg: 1.25, count: 5 }] }
+    expect(loadOptions(inv, 2).map((o) => o.kg)).toEqual([2, 4.5])
+    expect(loadOptions({ ...inv, plates: [] }, 2)).toEqual([{ kg: 2, platesPerSide: [] }])
+  })
+})
+
+describe('nearestLoad', () => {
+  it('picks the closest, lighter on ties', () => {
+    const opts = loadOptions(domyos, 2)
+    expect(nearestLoad(opts, 7)!.kg).toBe(6)
+    expect(nearestLoad(opts, 7.2)!.kg).toBe(8)
+    expect(nearestLoad(opts, 99)!.kg).toBe(10)
+    expect(nearestLoad([], 5)).toBeUndefined()
+  })
+})
+
+it('formats kg without float noise', () => {
+  expect(formatKg(0.1 + 0.2)).toBe('0.3')
+  expect(formatKg(10)).toBe('10')
+})
