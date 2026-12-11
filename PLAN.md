@@ -97,7 +97,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-11)
+## Status (updated 2026-12-11, end of session)
 
 - [x] Phase 1 — foundation (a8786c9) + tests (e7f8b9c)
 - [x] Phase 2 — data + editor (3a0f135): typed model + validation (`api/src/model.rs`), CRUD for
@@ -105,7 +105,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
   Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
 - [x] **Phase 3 — tracking.** Waiting on feedback from the user's real sessions.
-- [ ] **Phase 4 — animations.** One done, waiting for the user's approval before the rest.
+- [ ] **Phase 4 — animations.** **Next session: keep improving the figure** (the user likes the animation
+  and wants the side/front views, but thinks the figure itself can still look better). Ask what bothers them,
+  render frames and iterate; don't start on the other 25 exercises until the figure is approved.
   3D rig (`web/src/lib/rig.ts`): poses are segment angles (0 = down, 90 = forward, `*Out` = to the side);
   cameras side / front / back project the same pose. Torso from cross-sections, limbs from radius profiles,
   head with jaw + hair, parts drawn back to front with one outline each. Muscles are surface patches;
