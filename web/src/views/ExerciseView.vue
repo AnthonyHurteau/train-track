@@ -13,6 +13,8 @@ import KeyBadge from '@/components/KeyBadge.vue'
 import MuscleChips from '@/components/MuscleChips.vue'
 import MusclePicker from '@/components/editor/MusclePicker.vue'
 import ExerciseProgress from '@/components/history/ExerciseProgress.vue'
+import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
+import { animationFor } from '@/animations'
 import { useLibrary } from '@/stores/library'
 import { ApiError } from '@/lib/api'
 import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
@@ -24,6 +26,11 @@ const router = useRouter()
 
 const isNew = computed(() => props.id === 'new')
 const saved = computed(() => lib.exerciseById.get(props.id))
+const animation = computed(() => (saved.value ? animationFor(saved.value) : undefined))
+/** The tempo from the first workout that sets one for this exercise, else the animation's own. */
+const tempo = computed(() =>
+  lib.workouts.flatMap((w) => w.blocks.flatMap((b) => b.items)).find((i) => i.exerciseId === props.id && i.tempo)?.tempo,
+)
 const editing = ref(false)
 const draft = ref<ExerciseInput | null>(null)
 watch(
@@ -126,10 +133,14 @@ async function confirmDelete() {
         {{ saved.equipment }} · {{ saved.tracking === 'time' ? 'timed' : 'reps' }}<template v-if="saved.perSide"> · per side</template>
       </p>
 
-      <!-- Animation placeholder until Phase 4. -->
-      <div class="relative mt-5 grid aspect-[16/10] place-items-center overflow-hidden rounded-[28px] bg-bg-elev ring-1 ring-border">
+      <div class="relative mt-5 overflow-hidden rounded-[28px] bg-bg-elev ring-1 ring-border">
         <div class="absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,var(--glow),transparent_60%)]" />
-        <p class="relative text-sm text-fg-muted">Animation coming soon</p>
+        <div v-if="animation" class="relative mx-auto max-w-xs px-6 pt-4 pb-4">
+          <ExerciseAnimation :spec="animation" :muscles="saved.muscles" :tempo="tempo" />
+        </div>
+        <div v-else class="relative grid aspect-[16/10] place-items-center">
+          <p class="text-sm text-fg-muted">Animation coming soon</p>
+        </div>
       </div>
 
       <p v-if="saved.description" class="mt-5 leading-relaxed">{{ saved.description }}</p>
