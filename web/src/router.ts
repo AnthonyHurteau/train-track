@@ -22,6 +22,7 @@ export const router = createRouter({
         { path: 'workouts', component: () => import('@/views/WorkoutsView.vue') },
         { path: 'workouts/:id', component: () => import('@/views/WorkoutView.vue'), props: true, meta: { hideTabs: true } },
         { path: 'exercises', component: () => import('@/views/ExercisesView.vue') },
+        { path: 'history', component: () => import('@/views/HistoryView.vue') },
         { path: 'session', component: () => import('@/views/SessionView.vue'), meta: { hideTabs: true } },
         { path: 'exercises/:id', component: () => import('@/views/ExerciseView.vue'), props: true, meta: { hideTabs: true } },
       ],

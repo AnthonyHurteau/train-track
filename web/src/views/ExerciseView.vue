@@ -12,6 +12,7 @@ import Sheet from '@/components/ui/Sheet.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
 import MuscleChips from '@/components/MuscleChips.vue'
 import MusclePicker from '@/components/editor/MusclePicker.vue'
+import ExerciseProgress from '@/components/history/ExerciseProgress.vue'
 import { useLibrary } from '@/stores/library'
 import { ApiError } from '@/lib/api'
 import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
@@ -132,6 +133,8 @@ async function confirmDelete() {
       </div>
 
       <p v-if="saved.description" class="mt-5 leading-relaxed">{{ saved.description }}</p>
+
+      <ExerciseProgress :exercise="saved" />
 
       <section v-if="saved.cues.length" class="mt-6">
         <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Cues</h2>

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -94,8 +94,8 @@ describe('WorkoutView', () => {
     await button(wrapper, 'Split').trigger('click')
     mockFetch({ status: 400, body: { error: 'bad_request', message: 'block 1: unknown exercise' } })
     await button(wrapper, 'Save').trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).toContain('block 1: unknown exercise')
+    // The request hashes its body with crypto.subtle, which settles outside the microtask queue.
+    await vi.waitFor(() => expect(wrapper.text()).toContain('block 1: unknown exercise'))
     expect(button(wrapper, 'Save').exists()).toBe(true)
   })
 })

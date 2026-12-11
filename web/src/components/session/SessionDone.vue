@@ -2,17 +2,21 @@
 /** Finish screen: what you did, and the add-on workouts suggested after this one. */
 import { computed } from 'vue'
 import { motion } from 'motion-v'
-import { Check, Plus } from 'lucide-vue-next'
+import { Check, Plus, Trophy } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
 import { useLibrary } from '@/stores/library'
 import { formatClock, summarize } from '@/lib/session'
 import { formatKg } from '@/lib/plates'
+import { newRecords } from '@/lib/history'
+import { useTraining } from '@/stores/training'
 import type { SessionLog } from '@/lib/types'
 
 const props = defineProps<{ log: SessionLog }>()
 defineEmits<{ addon: [id: string]; close: [] }>()
 const lib = useLibrary()
+const training = useTraining()
+const prs = computed(() => new Set(newRecords(training.logs, props.log).map((r) => r.exerciseId)))
 
 const stats = computed(() => summarize(props.log.entries))
 const addons = computed(() => lib.workoutById.get(props.log.workoutId)?.addons.map((id) => lib.workoutById.get(id)).filter((w) => !!w) ?? [])
@@ -31,7 +35,7 @@ const rows = computed(() =>
       : [best.weightKg !== undefined ? `${formatKg(best.weightKg)} kg` : '', best.reps !== undefined ? `${best.reps}` : '', best.durationSec !== undefined ? formatClock(best.durationSec) : '']
           .filter(Boolean)
           .join(' × ')
-    return { key: `${e.block}-${e.exerciseId}`, name: lib.exerciseById.get(e.exerciseId)?.name ?? e.exerciseId, sets: sets.length, text }
+    return { pr: prs.value.has(e.exerciseId), key: `${e.block}-${e.exerciseId}`, name: lib.exerciseById.get(e.exerciseId)?.name ?? e.exerciseId, sets: sets.length, text }
   }),
 )
 const nextUp = computed(() => lib.nextWorkout)
@@ -68,7 +72,10 @@ const nextUp = computed(() => lib.nextWorkout)
 
     <motion.ul class="mt-6 divide-y divide-border rounded-2xl bg-bg-elev ring-1 ring-border" :initial="{ opacity: 0 }" :animate="{ opacity: 1 }" :transition="{ delay: 0.45 }">
       <li v-for="r in rows" :key="r.key" class="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-        <span class="min-w-0 truncate">{{ r.name }}</span>
+        <span class="flex min-w-0 items-center gap-1.5">
+          <span class="truncate">{{ r.name }}</span>
+          <span v-if="r.pr" class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-gradient-accent px-1.5 py-0.5 text-[10px] font-bold text-white"><Trophy class="size-3" /> PR</span>
+        </span>
         <span class="tabular shrink-0 text-fg-muted">{{ r.sets }} × · best {{ r.text }}</span>
       </li>
     </motion.ul>

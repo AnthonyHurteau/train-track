@@ -104,7 +104,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   exercises/workouts/rotation + `/api/library`, program seeded once from the PDF
   (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
   Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
-- [ ] **Phase 3 — tracking (in progress).**
+- [x] **Phase 3 — tracking.** Waiting on feedback from the user's real sessions.
+- [ ] **Next: Phase 4 — animations** (show one polished animation for approval first).
   - [x] Steps 1–4, session mode (awaiting the user's try-out before history):
     API `GET/POST /api/logs` (`?advance=true` moves the rotation if that workout was due; a repeated
     `startedAt` → 409), `DELETE /api/logs/{id}`, `GET/PUT /api/equipment` (`api/src/tracking.rs`).
@@ -116,7 +117,10 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   - [x] 5. Progression hints (`web/src/lib/progression.ts`), shown on the set screen. Order: reps → tempo →
     unilateral → rest → plates. Tempo, sides and rest aren't logged, so each easy session (effort ≤ 3) at the top
     of the range at the same weight moves one rung; a heavier weight restarts. "Use X kg" applies the next load.
-  - [ ] 6. History: session calendar, per-exercise charts, PRs. Tests at every layer.
+  - [x] 6. History (`web/src/lib/history.ts`): History tab with a month calendar (workout key on session days),
+    week streak, the month's sessions, and a session sheet with delete. Exercise page: progress chart (top weight /
+    best reps / longest hold per session) and records. Finish screen marks new records (first time doesn't count).
+    Logs load capped at 200 (`?limit=200`); page them if history grows past that.
 
 ### Notes for the next session
 - Session mode has not been seen in a browser by Claude. iOS Safari has no `navigator.vibrate`; the tones are the cue there.

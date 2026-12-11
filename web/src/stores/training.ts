@@ -136,8 +136,13 @@ export const useTraining = defineStore('training', () => {
     return saved
   }
 
+  async function deleteLog(id: string) {
+    await api.del(`/logs/${id}`)
+    logs.value = logs.value.filter((l) => l.id !== id)
+  }
+
   return {
-    logs, logsLoaded, inventory, active, workout, steps, step, finished,
+    deleteLog, logs, logsLoaded, inventory, active, workout, steps, step, finished,
     loadLogs, loadInventory, saveInventory, start, logSet, skip, back, endRest, addRest, discard, finish,
   }
 })

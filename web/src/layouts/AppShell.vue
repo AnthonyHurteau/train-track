@@ -3,7 +3,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { motion } from 'motion-v'
-import { Dumbbell, House, ListChecks } from 'lucide-vue-next'
+import { CalendarDays, Dumbbell, House, ListChecks } from 'lucide-vue-next'
 import { useLibrary } from '@/stores/library'
 
 const lib = useLibrary()
@@ -14,6 +14,7 @@ const tabs = [
   { to: '/', label: 'Today', icon: House, match: (p: string) => p === '/' },
   { to: '/workouts', label: 'Workouts', icon: ListChecks, match: (p: string) => p.startsWith('/workouts') },
   { to: '/exercises', label: 'Exercises', icon: Dumbbell, match: (p: string) => p.startsWith('/exercises') },
+  { to: '/history', label: 'History', icon: CalendarDays, match: (p: string) => p.startsWith('/history') },
 ]
 const active = computed(() => tabs.findIndex((t) => t.match(route.path)))
 
@@ -53,7 +54,7 @@ onMounted(load)
 
     <nav
       v-if="!route.meta.hideTabs"
-      class="glass fixed inset-x-0 bottom-4 z-30 mx-auto flex w-[min(22rem,calc(100%-2rem))] rounded-[26px] p-1.5 shadow-xl ring-1 ring-border"
+      class="glass fixed inset-x-0 bottom-4 z-30 mx-auto flex w-[min(26rem,calc(100%-2rem))] rounded-[26px] p-1.5 shadow-xl ring-1 ring-border"
       style="bottom: max(1rem, env(safe-area-inset-bottom))"
       aria-label="Main"
     >

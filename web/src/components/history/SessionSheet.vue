@@ -1,0 +1,73 @@
+<script setup lang="ts">
+/** One logged session in detail, with delete. */
+import { computed, ref } from 'vue'
+import { Trash2 } from 'lucide-vue-next'
+import Sheet from '@/components/ui/Sheet.vue'
+import Button from '@/components/ui/Button.vue'
+import { useLibrary } from '@/stores/library'
+import { useTraining } from '@/stores/training'
+import { formatSet } from '@/lib/history'
+import { formatClock, summarize } from '@/lib/session'
+import type { SessionLog } from '@/lib/types'
+
+const props = defineProps<{ log: SessionLog | null }>()
+const emit = defineEmits<{ close: [] }>()
+const lib = useLibrary()
+const training = useTraining()
+const confirming = ref(false)
+const busy = ref(false)
+const error = ref('')
+
+const open = computed({ get: () => !!props.log, set: (v) => !v && (emit('close'), (confirming.value = false)) })
+const title = computed(() => (props.log ? `${props.log.workoutKey} · ${props.log.workoutName}` : ''))
+const when = computed(() =>
+  props.log
+    ? `${new Date(props.log.startedAt * 1000).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} · ${formatClock(props.log.endedAt - props.log.startedAt)}`
+    : '',
+)
+const stats = computed(() => (props.log ? summarize(props.log.entries) : null))
+
+async function remove() {
+  if (!props.log) return
+  busy.value = true
+  error.value = ''
+  try {
+    await training.deleteLog(props.log.id)
+    emit('close')
+  } catch {
+    error.value = 'Could not delete this session.'
+  } finally {
+    busy.value = false
+    confirming.value = false
+  }
+}
+</script>
+
+<template>
+  <Sheet v-model:open="open" :title="title" :description="when">
+    <div v-if="log" class="space-y-3 pb-4">
+      <p v-if="stats" class="text-sm text-fg-muted">{{ stats.sets }} sets · {{ stats.reps }} reps · {{ stats.volumeKg }} kg lifted</p>
+      <div v-for="e in log.entries" :key="`${e.block}-${e.exerciseId}`" class="rounded-2xl bg-surface p-3 ring-1 ring-border">
+        <RouterLink :to="`/exercises/${e.exerciseId}`" class="font-semibold hover:text-accent">
+          {{ lib.exerciseById.get(e.exerciseId)?.name ?? e.exerciseId }}
+        </RouterLink>
+        <ol class="mt-1.5 flex flex-wrap gap-1.5">
+          <li
+            v-for="(s, i) in e.sets"
+            :key="i"
+            class="tabular rounded-lg px-2 py-1 text-xs ring-1 ring-border"
+            :class="s.skipped ? 'text-fg-muted line-through' : 'bg-bg-elev'"
+          >
+            {{ formatSet(s) }}<span v-if="s.difficulty !== undefined" class="ml-1 text-fg-muted">· {{ s.difficulty }}/5</span>
+          </li>
+        </ol>
+      </div>
+      <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
+      <Button v-if="!confirming" variant="ghost" class="w-full text-danger" @click="confirming = true"><Trash2 class="size-4" /> Delete session</Button>
+      <div v-else class="flex gap-3">
+        <Button variant="secondary" class="flex-1" @click="confirming = false">Keep</Button>
+        <Button class="flex-1" :loading="busy" @click="remove">Delete for good</Button>
+      </div>
+    </div>
+  </Sheet>
+</template>

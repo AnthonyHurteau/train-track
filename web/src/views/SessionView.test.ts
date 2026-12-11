@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -89,8 +89,8 @@ describe('SessionView', () => {
     const saved = { ...LAST, id: '2', entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps: 10, weightKg: 8 }, { round: 2, reps: 9, weightKg: 8 }] }] }
     mockFetch({ status: 201, body: { log: saved, rotation: { order: ['w1'], pointer: 0 } } })
     await button(wrapper, 'Skip this set').trigger('click')
+    await vi.waitFor(() => expect(t.active).toBeNull())
     await flushPromises()
-    expect(t.active).toBeNull()
     expect(wrapper.text()).toContain('Workout done')
     expect(wrapper.text()).toContain('152 kg')
     expect(calls.length).toBe(2)
