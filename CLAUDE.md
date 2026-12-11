@@ -20,4 +20,6 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - Through CloudFront OAC, POST/PUT bodies need `x-amz-content-sha256` (web `lib/api.ts` adds it).
 - Local admin password: `.data/admin-password.txt`. Reset all local data by deleting `.data/`.
 - No AWS account yet: work locally; don't deploy.
+- cargo-lambda is NOT installed. `brew install zig` compiles LLVM from source on this Mac (hours), so don't use it.
+  Before deploying, install with `pip3 install cargo-lambda` (bundles zig) or `cargo install cargo-lambda` + `pip3 install ziglang`.
 - Claude Code sandbox: cargo/pnpm installs and binding local ports need to run outside the sandbox.
