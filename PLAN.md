@@ -96,3 +96,18 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
+
+## Status (updated 2026-12-10)
+
+- [x] Phase 1 — foundation (commit a8786c9)
+- [ ] **Next: Phase 1 tests** — agreed scope:
+  - Rust: auth unit tests (hash/verify, token, cookie parse, sliding expiry, 180-day cap, lockout,
+    unknown-user path, revoke on password change); router tests via `tower::ServiceExt::oneshot`
+    with an in-memory store (CSRF, bad bodies, 401/429, `cache-control: no-store`); a shared
+    `Store` conformance suite (TTL, CreateOnly, prefix query) run against FileStore
+  - Web: Vitest + Vue Test Utils for `lib/api.ts` (CSRF + `x-amz-content-sha256`), auth store,
+    router guards, theme
+  - Infra: CDK `assertions` on security properties (Function URL AWS_IAM, S3 block public,
+    OAC, CSP/HSTS headers, Lambda IAM scoped to table)
+  - Root `pnpm test` running all three
+- [ ] Phase 2 — data + editor (then each later phase ships with its own tests)
