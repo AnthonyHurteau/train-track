@@ -8,7 +8,8 @@
     "preview": "vite preview",
     "typecheck": "vue-tsc -b",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "render:figure": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

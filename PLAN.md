@@ -97,7 +97,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-11, end of session)
+## Status (updated 2026-12-11, end of session 2)
 
 - [x] Phase 1 — foundation (a8786c9) + tests (e7f8b9c)
 - [x] Phase 2 — data + editor (3a0f135): typed model + validation (`api/src/model.rs`), CRUD for
@@ -105,17 +105,28 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
   Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
 - [x] **Phase 3 — tracking.** Waiting on feedback from the user's real sessions.
-- [ ] **Phase 4 — animations.** **Next session: keep improving the figure** (the user likes the animation
-  and wants the side/front views, but thinks the figure itself can still look better). Ask what bothers them,
-  render frames and iterate; don't start on the other 25 exercises until the figure is approved.
+- [ ] **Phase 4 — animations.** **Next session: keep improving the figures, both the animation and the
+  static muscle map.** Don't start on the other 25 exercises until the user approves the figure.
+  Status after 2026-12-11 (session 2): the user said the side view is "actually pretty good"; asked to remove the
+  hair (done); front view looked uncanny at the crotch and the bent arms blobbed (fixed, not yet re-reviewed by the
+  user); hands improved; muscle map improved. Ask what still bothers them before changing more.
+  Known weak spots: front view at the bottom of the squat (foreshortened thighs look stubby), hands still mitten-like,
+  side view hip line ("bikini line" where the trunk outline crosses the thigh), muscle-map figure is low contrast.
   3D rig (`web/src/lib/rig.ts`): poses are segment angles (0 = down, 90 = forward, `*Out` = to the side);
-  cameras side / front / back project the same pose. Torso from cross-sections, limbs from radius profiles,
-  head with jaw + hair, parts drawn back to front with one outline each. Muscles are surface patches;
-  their dots are lit when they face the camera and clipped to their part.
+  cameras side / front / back project the same pose. Torso from cross-sections (`TORSO`), limbs from radius
+  profiles (`PROFILES`), everything else from ellipsoids (`ellipsoidPath`, exact projected outline): head
+  (cranium, face, chin, nose, ears in `HEAD`, bald), deltoids, traps, pecs, glutes, kneecaps, heel + forefoot,
+  palm + fingers + thumb. Parts: `leg-*`, `uarm-*` / `farm-*` (group `arm-*`), `trunk`.
+  Drawing (`FigureSvg.vue`): consecutive parts of a group draw as a run with one silhouette outline and one shading
+  pass; a part's own outline shows over the others at `edge` opacity (forearm only when in front of the upper
+  arm) and fades inside `fade` (front/back: trunk + legs are group `core`, seams fade around the crotch unless the
+  thighs come at the camera). `lines` are faint form lines (collarbones, chest, abs, spine, shoulder blades, glute
+  folds), hidden where the surface turns away. Muscles are surface patches; their dots fade to an oval (`w`).
   Goblet squat in `web/src/animations/index.ts` (built-ins used when `exercise.animation` is null).
   Exercise page: animation with a Side/Front toggle, and a front/back muscle map (`MuscleMap.vue`).
-  To check drawings without a browser: mount with the `at` prop in Vitest, write the HTML (prefix SVG ids
-  per frame, `useId` repeats across separate mounts), screenshot with headless Chrome outside the sandbox.
+  To check drawings without a browser: `RENDER_OUT=/abs/out.html VIEWS=side,front pnpm --filter web render:figure`
+  (`web/scripts/figure.render.ts`: squat frames per view + three muscle maps), then
+  `web/scripts/shot.sh /abs/out.html /abs/out.png` (headless Chrome, outside the sandbox), and look at the PNG.
   - [x] Steps 1–4, session mode (awaiting the user's try-out before history):
     API `GET/POST /api/logs` (`?advance=true` moves the rotation if that workout was due; a repeated
     `startedAt` → 409), `DELETE /api/logs/{id}`, `GET/PUT /api/equipment` (`api/src/tracking.rs`).

@@ -18,9 +18,11 @@ const props = withDefaults(
     blur?: number
     trail?: { a: Vec; b: Vec; o: number; w: number }[]
     shadow?: boolean
+    /** Soft form shading on each part. */
+    shade?: boolean
     viewBox: string
   }>(),
-  { glow: () => [], bells: () => [], blur: 3.2, trail: () => [], shadow: true },
+  { glow: () => [], bells: () => [], blur: 3.2, trail: () => [], shadow: true, shade: true },
 )
 
 const uid = useId()
@@ -30,7 +32,7 @@ const dotsByPart = computed(() => {
   for (const g of props.glow) {
     for (const d of muscleDots(props.fig, props.view, g.muscle)) {
       const list = m.get(d.part) ?? []
-      list.push({ ...d, o: Math.min(1, 0.25 + d.facing) * g.strength })
+      list.push({ ...d, o: Math.min(1, 0.25 + d.facing) * g.strength * d.w })
       m.set(d.part, list)
     }
   }
@@ -60,13 +62,28 @@ const bellDraws = computed<BellDraw[]>(() => {
   })
 })
 
-type Item = { kind: 'part'; part: Figure['parts'][number] } | { kind: 'bell'; bell: BellDraw }
-const items = computed<Item[]>(() =>
-  [
-    ...props.fig.parts.map((part) => ({ kind: 'part' as const, part, depth: part.depth })),
-    ...bellDraws.value.map((bell) => ({ kind: 'bell' as const, bell, depth: bell.depth })),
-  ].sort((a, b) => a.depth - b.depth),
-)
+type Part = Figure['parts'][number]
+/** Consecutive parts of one group draw as a run: one silhouette, one shading pass. */
+type Item = { kind: 'run'; key: string; parts: Part[] } | { kind: 'bell'; key: string; bell: BellDraw }
+const items = computed<Item[]>(() => {
+  const sorted = [
+    ...props.fig.parts.map((part) => ({ part, bell: undefined, depth: part.depth })),
+    ...bellDraws.value.map((bell) => ({ part: undefined, bell, depth: bell.depth })),
+  ].sort((a, b) => a.depth - b.depth)
+  const out: Item[] = []
+  for (const it of sorted) {
+    if (it.bell) {
+      out.push({ kind: 'bell', key: it.bell.key, bell: it.bell })
+      continue
+    }
+    const part = it.part!
+    const last = out.at(-1)
+    if (last?.kind === 'run' && part.group && last.parts[0]!.group === part.group) last.parts.push(part)
+    else out.push({ kind: 'run', key: part.key, parts: [part] })
+  }
+  return out
+})
+const parts = computed(() => props.fig.parts)
 
 const shadowBox = computed(() => {
   const feet = ['l', 'r'].flatMap((s) => {
@@ -94,17 +111,34 @@ const shadowBox = computed(() => {
         <stop offset="0" stop-color="black" stop-opacity="0.32" />
         <stop offset="1" stop-color="black" stop-opacity="0" />
       </radialGradient>
+      <!-- form shading: light from the top left, a soft shadow along the lower right of each silhouette -->
+      <filter :id="`shade${uid}`" x="-10%" y="-10%" width="120%" height="120%">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="2.4" result="b" />
+        <feOffset in="b" dx="-2.2" dy="-1.6" result="o" />
+        <feComposite in="SourceAlpha" in2="o" operator="out" result="rim" />
+        <feFlood flood-color="black" flood-opacity="0.28" />
+        <feComposite in2="rim" operator="in" result="dark" />
+        <feOffset in="b" dx="1.6" dy="1.4" result="o2" />
+        <feComposite in="SourceAlpha" in2="o2" operator="out" result="rim2" />
+        <feFlood flood-color="white" flood-opacity="0.16" />
+        <feComposite in2="rim2" operator="in" result="lite" />
+        <feMerge><feMergeNode in="SourceGraphic" /><feMergeNode in="dark" /><feMergeNode in="lite" /></feMerge>
+      </filter>
       <filter :id="`glow${uid}`" x="-50%" y="-50%" width="200%" height="200%">
         <feGaussianBlur :stdDeviation="blur" />
       </filter>
-      <template v-for="it in items" :key="`c-${it.kind === 'part' ? it.part.key : it.bell.key}`">
-        <clipPath v-if="it.kind === 'part'" :id="`clip-${it.part.key}${uid}`">
-          <path v-for="(d, i) in it.part.paths" :key="i" :d="d" />
-          <circle v-for="(c, i) in it.part.circles" :key="`c${i}`" :cx="c.x" :cy="c.y" :r="c.r" />
+      <radialGradient :id="`fade${uid}`">
+        <stop offset="0.55" stop-color="black" />
+        <stop offset="1" stop-color="black" stop-opacity="0" />
+      </radialGradient>
+      <template v-for="p in parts" :key="`c-${p.key}`">
+        <clipPath :id="`clip-${p.key}${uid}`">
+          <path v-for="(d, i) in p.paths" :key="i" :d="d" />
         </clipPath>
-        <clipPath v-if="it.kind === 'part' && it.part.hair" :id="`head-${it.part.key}${uid}`">
-          <circle :cx="it.part.circles![0]!.x" :cy="it.part.circles![0]!.y" :r="it.part.circles![0]!.r" />
-        </clipPath>
+        <mask v-if="p.fade" :id="`fade-${p.key}${uid}`" maskUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000">
+          <rect x="-1000" y="-1000" width="3000" height="3000" fill="white" />
+          <ellipse :cx="p.fade.x" :cy="p.fade.y" :rx="p.fade.rx" :ry="p.fade.ry" :fill="`url(#fade${uid})`" :opacity="p.fade.strength" />
+        </mask>
       </template>
     </defs>
 
@@ -117,23 +151,31 @@ const shadowBox = computed(() => {
       stroke="var(--accent)" :stroke-opacity="s.o" :stroke-width="s.w" stroke-linecap="round"
     />
 
-    <template v-for="it in items" :key="it.kind === 'part' ? it.part.key : it.bell.key">
-      <g v-if="it.kind === 'part'">
-        <!-- silhouette outline, then the fill, so joints inside a part have no seams -->
+    <template v-for="it in items" :key="it.key">
+      <g v-if="it.kind === 'run'">
+        <!-- silhouette of the whole run, then each part's fill; a part's own outline only where it lies over the others -->
         <g stroke="var(--bg)" stroke-width="2.6" stroke-linejoin="round" fill="var(--bg)">
-          <path v-for="(d, i) in it.part.paths" :key="i" :d="d" />
-          <circle v-for="(c, i) in it.part.circles" :key="`c${i}`" :cx="c.x" :cy="c.y" :r="c.r" />
+          <template v-for="p in it.parts" :key="p.key"><path v-for="(d, i) in p.paths" :key="i" :d="d" /></template>
         </g>
-        <g :fill="`url(#body${uid})`" :opacity="it.part.far ? 0.62 : 1">
-          <path v-for="(d, i) in it.part.paths" :key="i" :d="d" />
-          <circle v-for="(c, i) in it.part.circles" :key="`c${i}`" :cx="c.x" :cy="c.y" :r="c.r" />
-        </g>
-        <g v-if="it.part.hair" :clip-path="`url(#head-${it.part.key}${uid})`">
-          <circle :cx="it.part.hair.x" :cy="it.part.hair.y" :r="it.part.hair.r" fill="var(--fig-hair)" />
-        </g>
-        <g v-if="dotsByPart.get(it.part.key)" :clip-path="`url(#clip-${it.part.key}${uid})`">
-          <g :filter="`url(#glow${uid})`">
-            <circle v-for="(d, i) in dotsByPart.get(it.part.key)" :key="i" :cx="d.x" :cy="d.y" r="3.6" fill="var(--accent)" :opacity="d.o" />
+        <g :filter="shade ? `url(#shade${uid})` : undefined">
+          <g v-for="(p, pi) in it.parts" :key="p.key">
+            <g
+              v-if="pi > 0 && (p.edge ?? 1) > 0.01" stroke="var(--bg)" stroke-width="2.6" stroke-linejoin="round" fill="none"
+              :stroke-opacity="p.edge ?? 1" :mask="p.fade ? `url(#fade-${p.key}${uid})` : undefined"
+            >
+              <path v-for="(d, i) in p.paths" :key="i" :d="d" />
+            </g>
+            <g :fill="`url(#body${uid})`" :opacity="p.far ? 0.62 : 1">
+              <path v-for="(d, i) in p.paths" :key="i" :d="d" />
+            </g>
+            <g v-if="dotsByPart.get(p.key)" :clip-path="`url(#clip-${p.key}${uid})`">
+              <g :filter="`url(#glow${uid})`">
+                <circle v-for="(d, i) in dotsByPart.get(p.key)" :key="i" :cx="d.x" :cy="d.y" r="3.6" fill="var(--accent)" :opacity="d.o" />
+              </g>
+            </g>
+            <g v-if="p.lines?.length" :clip-path="`url(#clip-${p.key}${uid})`" stroke="var(--bg)" stroke-opacity="0.3" stroke-width="0.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path v-for="(d, i) in p.lines" :key="i" :d="d" />
+            </g>
           </g>
         </g>
       </g>

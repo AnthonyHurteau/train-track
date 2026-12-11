@@ -16,7 +16,7 @@ const glow = computed(() => [
 </script>
 
 <template>
-  <div :style="{ '--fig-hi': 'color-mix(in oklch, var(--fg) 34%, var(--bg-elev))', '--fig-lo': 'color-mix(in oklch, var(--fg) 22%, var(--bg-elev))', '--fig-hair': 'color-mix(in oklch, var(--fig-lo) 75%, black)' }">
+  <div :style="{ '--fig-hi': 'color-mix(in oklch, var(--fg) 34%, var(--bg-elev))', '--fig-lo': 'color-mix(in oklch, var(--fg) 22%, var(--bg-elev))' }">
     <div class="mx-auto grid max-w-xs grid-cols-2 gap-4">
       <figure>
         <FigureSvg :fig="front" view="front" :glow="glow" :blur="1.2" :shadow="false" view-box="18 28 84 184" />

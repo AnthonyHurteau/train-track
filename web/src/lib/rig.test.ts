@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ANATOMY_POSE, BONES, MUSCLES, bells, effort, figure, frameAt, muscleDots, phaseDurations, poseAlong, project, solve3, type Pose,
+  ANATOMY_POSE, BONES, MUSCLES, bells, ellipsoidPath, effort, figure, frameAt, muscleDots, phaseDurations, poseAlong, project, solve3, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
 import { BUILT_IN, animationFor } from '@/animations'
@@ -54,7 +54,7 @@ describe('cameras', () => {
     close(f.floor, 200 + BONES.ankleHeight)
     const depths = f.parts.map((p) => p.depth)
     expect(depths).toEqual([...depths].sort((x, y) => x - y))
-    expect(f.parts.at(-1)!.key).toBe('arm-l') // near arm on top
+    expect(f.parts.at(-1)!.key).toBe('farm-l') // near forearm on top
     expect(f.parts.find((p) => p.key === 'leg-r')!.far).toBe(true)
   })
 
@@ -67,12 +67,55 @@ describe('cameras', () => {
   })
 })
 
+describe('drawing', () => {
+  it('outlines an ellipsoid exactly as the camera sees it', () => {
+    const place = (p: { x: number; y: number; z: number }) => project(p, 'front')
+    const sphere = ellipsoidPath({ x: 0, y: 0, z: 0 }, [{ x: 4, y: 0, z: 0 }, { x: 0, y: 4, z: 0 }, { x: 0, y: 0, z: 4 }], place)
+    expect(sphere).toContain('A4.00,4.00')
+    // Long along z, seen from the front: only the x and y radii show.
+    const egg = ellipsoidPath({ x: 0, y: 0, z: 0 }, [{ x: 3, y: 0, z: 0 }, { x: 0, y: 5, z: 0 }, { x: 0, y: 0, z: 9 }], place)
+    expect(egg).toMatch(/A5\.00,3\.00/)
+  })
+
+  it('from the front, trunk and legs share one outline with the crotch seam faded', () => {
+    const front = figure(solve3(ANATOMY_POSE), 'front', 'feet', { x: 0, y: 0 })
+    const core = front.parts.filter((p) => p.group === 'core')
+    expect(core.map((p) => p.key).sort()).toEqual(['leg-l', 'leg-r', 'trunk'])
+    expect(core.every((p) => !p.far && p.fade && p.fade.strength > 0.9)).toBe(true)
+    // Thighs coming at the camera (bottom of a squat) bring the fold back.
+    const squat = figure(solve3(BUILT_IN['goblet-squat']!.keyframes.at(-1)!), 'front', 'feet', { x: 0, y: 0 })
+    expect(squat.parts.find((p) => p.key === 'trunk')!.fade!.strength).toBeLessThan(0.2)
+    // The side view keeps separate outlines.
+    expect(figure(solve3(ANATOMY_POSE), 'side', 'feet', { x: 0, y: 0 }).parts.some((p) => p.group === 'core')).toBe(false)
+  })
+
+  it('a forearm in front of its upper arm gets its own outline', () => {
+    const goblet = figure(solve3(BUILT_IN['goblet-squat']!.keyframes[0]!), 'front', 'feet', { x: 0, y: 0 })
+    expect(goblet.parts.find((p) => p.key === 'farm-l')!.edge).toBeGreaterThan(0.9)
+    const hanging = figure(solve3(ANATOMY_POSE), 'front', 'feet', { x: 0, y: 0 })
+    expect(hanging.parts.find((p) => p.key === 'farm-l')!.edge).toBeLessThan(0.1)
+  })
+
+  it('draws form lines only where they face the camera', () => {
+    const lines = (view: 'front' | 'back') => figure(solve3(ANATOMY_POSE), view, 'feet', { x: 0, y: 0 }).parts.find((p) => p.key === 'trunk')!.lines!
+    expect(lines('front').length).toBeGreaterThan(2)
+    expect(lines('back').length).toBeGreaterThan(2)
+    expect(lines('front').join('')).not.toEqual(lines('back').join(''))
+  })
+})
+
 describe('muscles', () => {
   const b = solve3(ANATOMY_POSE)
   const dots = (view: 'front' | 'back', m: keyof typeof MUSCLES) => muscleDots(figure(b, view, 'feet', { x: 0, y: 0 }), view, m).length
 
   it('every muscle has a place on the body', () => {
     for (const m of ALL) expect(MUSCLES[m].length, m).toBeGreaterThan(0)
+  })
+
+  it('muscles fade towards their edges', () => {
+    const ws = muscleDots(figure(b, 'front', 'feet', { x: 0, y: 0 }), 'front', 'abs').map((d) => d.w)
+    expect(Math.max(...ws)).toBe(1)
+    expect(Math.min(...ws)).toBeLessThan(0.3)
   })
 
   it('front muscles show from the front, back muscles from the back', () => {

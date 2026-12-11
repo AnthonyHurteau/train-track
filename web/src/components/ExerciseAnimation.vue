@@ -73,7 +73,7 @@ defineExpose({ frame })
 </script>
 
 <template>
-  <figure ref="root" class="relative select-none" :style="{ '--fig-hi': 'color-mix(in oklch, var(--fg) 80%, var(--bg))', '--fig-lo': 'color-mix(in oklch, var(--fg) 48%, var(--bg))', '--fig-hair': 'color-mix(in oklch, var(--fig-lo) 55%, black)' }">
+  <figure ref="root" class="relative select-none" :style="{ '--fig-hi': 'color-mix(in oklch, var(--fg) 80%, var(--bg))', '--fig-lo': 'color-mix(in oklch, var(--fg) 48%, var(--bg))' }">
     <button type="button" class="block w-full cursor-pointer" :aria-label="paused ? 'Play animation' : 'Pause animation'" @click="paused = !paused">
       <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trail="trail" :view-box="VIEWBOX" />
     </button>

@@ -11,15 +11,15 @@ const gobletSquat: AnimationSpec = {
   keyframes: [
     {
       lean: 4, neck: -4,
-      near: { upperArm: 22, forearm: 158, thigh: 2, shin: -1, foot: 90, armOut: -10, forearmOut: -15, legOut: 6, shinOut: 6, footOut: 18 },
+      near: { upperArm: 22, forearm: 158, thigh: 2, shin: -1, foot: 90, armOut: -10, forearmOut: -11, legOut: 6, shinOut: 6, footOut: 18 },
     },
     {
       lean: 18, neck: -14,
-      near: { upperArm: 18, forearm: 156, thigh: 50, shin: -22, foot: 90, armOut: -10, forearmOut: -15, legOut: 12, shinOut: 0, footOut: 18 },
+      near: { upperArm: 18, forearm: 156, thigh: 50, shin: -22, foot: 90, armOut: -10, forearmOut: -11, legOut: 12, shinOut: 0, footOut: 18 },
     },
     {
       lean: 33, neck: -26,
-      near: { upperArm: 12, forearm: 150, thigh: 84, shin: -36, foot: 90, armOut: -8, forearmOut: -17, legOut: 18, shinOut: -6, footOut: 18 },
+      near: { upperArm: 12, forearm: 150, thigh: 84, shin: -36, foot: 90, armOut: -8, forearmOut: -13, legOut: 18, shinOut: -6, footOut: 18 },
     },
   ],
   tempo: { down: 3, pauseBottom: 1, up: 1, pauseTop: 0 },

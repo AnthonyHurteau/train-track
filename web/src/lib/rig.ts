@@ -58,7 +58,7 @@ export interface Vec {
 }
 
 export const BONES = {
-  torso: 50, neck: 7, headR: 10.5, upperArm: 29, forearm: 26, hand: 4, thigh: 43, shin: 42, foot: 19, heel: 5,
+  torso: 50, neck: 5, headR: 10.5, upperArm: 29, forearm: 26, hand: 4, thigh: 43, shin: 42, foot: 19, heel: 5,
   ankleHeight: 6, shoulderHalf: 16.5, hipHalf: 8.5,
 }
 
@@ -89,6 +89,10 @@ function footDir(deg: number, out: number, side: 1 | -1): Vec3 {
 // ── Poses ──────────────────────────────────────────────────────────────────
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+export const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
 const LIMB_KEYS = ['upperArm', 'forearm', 'thigh', 'shin', 'foot', 'armOut', 'forearmOut', 'legOut', 'shinOut', 'footOut'] as const
 
 export function limbsOf(p: Pose, side: 'near' | 'far'): Limbs {
@@ -188,7 +192,7 @@ export function project(p: Vec3, view: View): P2 {
 
 /** Torso cross-sections from the pelvis (t = 0) to the neck (t = 1): half-width, half-depth, forward offset. */
 const TORSO: { t: number; w: number; d: number; f: number }[] = [
-  { t: -0.14, w: 12, d: 8, f: 0 },
+  { t: -0.13, w: 9, d: 8, f: -0.5 },
   { t: -0.02, w: 15.5, d: 11.5, f: -1.5 },
   { t: 0.12, w: 15, d: 11, f: -0.5 },
   { t: 0.34, w: 12.8, d: 9.5, f: 0.8 },
@@ -207,7 +211,7 @@ export const PROFILES: Record<'upperArm' | 'forearm' | 'thigh' | 'shin' | 'foot'
   thigh: [{ t: -0.05, r: 10.5, s: -0.5 }, { t: 0.35, r: 9.6, s: 0.8 }, { t: 0.8, r: 7.4, s: 0.6 }, { t: 1, r: 6.4 }],
   shin: [{ t: 0, r: 6 }, { t: 0.28, r: 7, s: -1.6 }, { t: 0.65, r: 5, s: -0.6 }, { t: 1, r: 3.8 }],
   foot: [{ t: 0, r: 4.4 }, { t: 0.45, r: 3.4 }, { t: 1, r: 2.4 }],
-  neck: [{ t: -0.1, r: 6 }, { t: 1, r: 5 }],
+  neck: [{ t: -0.1, r: 6.8 }, { t: 0.5, r: 5.8 }, { t: 1, r: 5.4 }],
 }
 
 /** Front of a limb: perpendicular to it, in the sagittal sense. */
@@ -367,18 +371,73 @@ function torsoOutline(b: Body3, view: View, place: (p: Vec3) => Vec): string {
   return smoothClosed([...left, ...right.reverse()])
 }
 
+/**
+ * Outline of an ellipsoid (centre `c`, semi-axis vectors `e`) as the camera sees it: exact, since an
+ * orthographic projection of an ellipsoid is the ellipse with matrix Σ aᵢaᵢᵀ over the projected axes.
+ */
+export function ellipsoidPath(c: Vec3, e: [Vec3, Vec3, Vec3], place: (p: Vec3) => Vec): string {
+  const o = place(c)
+  let m11 = 0
+  let m12 = 0
+  let m22 = 0
+  for (const ax of e) {
+    const q = place(add(c, ax))
+    const x = q.x - o.x
+    const y = q.y - o.y
+    m11 += x * x
+    m12 += x * y
+    m22 += y * y
+  }
+  // Eigen-decomposition of the 2×2 matrix: radii are the square roots of the eigenvalues.
+  const tr = (m11 + m22) / 2
+  const disc = Math.sqrt(Math.max(0, ((m11 - m22) / 2) ** 2 + m12 * m12))
+  const rx = Math.sqrt(Math.max(1e-6, tr + disc))
+  const ry = Math.sqrt(Math.max(1e-6, tr - disc))
+  const ang = 0.5 * Math.atan2(2 * m12, m11 - m22)
+  const cx = Math.cos(ang) * rx
+  const cy = Math.sin(ang) * rx
+  const f = (v: number) => v.toFixed(2)
+  const deg = f((ang * 180) / Math.PI)
+  return `M${f(o.x + cx)},${f(o.y + cy)}A${f(rx)},${f(ry)} ${deg} 1 0 ${f(o.x - cx)},${f(o.y - cy)}A${f(rx)},${f(ry)} ${deg} 1 0 ${f(o.x + cx)},${f(o.y + cy)}Z`
+}
+
+/** Unit frame along a limb: `u` down it, `f` its front, `o` its outer side. */
+function limbFrame(a: Vec3, b: Vec3, side: 1 | -1) {
+  const u = norm(sub(b, a))
+  const f = limbFront(u)
+  const o0 = norm(cross(u, f))
+  return { u, f, o: dot(o0, X) * side >= 0 ? o0 : mul(o0, -1) }
+}
+
+const HEAD_SCALE = 1.07
+/** Head shapes in the head's frame (x = the figure's right, up, forward), from the head centre. */
+const HEAD = {
+  cranium: { at: [0, 1.6, -0.9], r: [7.7, 9.2, 9.9] },
+  face: { at: [0, -3.6, 2.6], r: [6, 6.6, 6.2] },
+  chin: { at: [0, -7.6, 4.6], r: [3.2, 2.6, 2.8] },
+  nose: { at: [0, -1.4, 8.6], r: [1.25, 2.4, 1.7] },
+  ear: { at: [7.2, -0.6, -0.6], r: [1.3, 3, 2] },
+}
+
 // ── Figure ─────────────────────────────────────────────────────────────────
 
 export interface Part {
   key: string
   /** Shapes drawn together: one outline around their union. */
   paths: string[]
-  circles?: { x: number; y: number; r: number }[]
   depth: number
   /** Behind the body's middle: drawn dimmer. */
   far: boolean
-  /** Hair: a darker disc clipped to the head (first circle). */
-  hair?: { x: number; y: number; r: number }
+  /**
+   * Parts of a group share one silhouette outline, drawn before the first of them. Each part's own
+   * outline then shows over the others at `edge` opacity (default 1), faded out inside `fade`.
+   */
+  group?: string
+  edge?: number
+  /** Screen ellipse where the part's own outline fades away; `strength` 0..1. */
+  fade?: { x: number; y: number; rx: number; ry: number; strength: number }
+  /** Thin form lines (collarbones, spine, folds), drawn over the fill. */
+  lines?: string[]
 }
 
 export interface Bell {
@@ -419,28 +478,129 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   const depthOf = (p: Vec3) => project(p, view).d
   const mid = depthOf(add(body.pelvis, mul(body.spine, BONES.torso / 2)))
   const parts: Part[] = []
-  const limb = (key: string, segs: [Vec3, Vec3, Profile][], extra?: Part['circles']) => {
-    const pts = segs.flatMap(([p, q]) => [p, q])
-    const depth = pts.reduce((s, p) => s + depthOf(p), 0) / pts.length
-    parts.push({ key, paths: segs.map(([p, q, pr]) => limbOutline(p, q, pr, view, place)), circles: extra, depth, far: depth < mid - 3 })
+  const ell = (c: Vec3, e: [Vec3, Vec3, Vec3]) => ellipsoidPath(c, e, place)
+  const avgDepth = (pts: Vec3[]) => pts.reduce((s, p) => s + depthOf(p), 0) / pts.length
+  const limb = (key: string, pts: Vec3[], paths: string[], extra?: Partial<Part>) => {
+    const depth = avgDepth(pts)
+    parts.push({ key, paths, depth, far: depth < mid - 3, ...extra })
   }
-  for (const [name, s] of [['l', body.left], ['r', body.right]] as const) {
-    limb(`leg-${name}`, [[s.hip, s.knee, PROFILES.thigh], [s.knee, s.ankle, PROFILES.shin], [s.heel, s.toe, PROFILES.foot]])
-    const hp = place(s.hand)
-    limb(`arm-${name}`, [[s.shoulder, s.elbow, PROFILES.upperArm], [s.elbow, s.wrist, PROFILES.forearm]], [{ ...hp, r: 4.6 }])
+  const vd = viewDir(view)
+  /** A surface curve as a path, broken where it turns away from the camera. */
+  const curve = (pts: { p: Vec3; n: Vec3 }[]) => {
+    let d = ''
+    let pen = false
+    for (const { p, n } of pts) {
+      if (dot(norm(n), vd) < 0.18) {
+        pen = false
+        continue
+      }
+      const q = place(p)
+      d += `${pen ? 'L' : 'M'}${q.x.toFixed(2)},${q.y.toFixed(2)}`
+      pen = true
+    }
+    return d
   }
-  // Trunk: torso, neck, head (cranium + jaw).
-  const hc = place(body.head)
-  const jaw = place(add(add(body.head, mul(body.headFwd, 3.2)), mul(body.headUp, -5)))
+  const range = (a: number, b: number, n = 12) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n)
+  // Front and back: trunk and legs read as one body. Their seams fade around the crotch, unless the
+  // thighs come towards the camera (a squat seen from the front), where the outline shows the fold.
+  const core = view !== 'side'
+  const thighsAt = Math.max(...[body.left, body.right].map((s) => depthOf(s.knee) - depthOf(s.hip)))
+  const crotch = place(add(body.pelvis, mul(body.spine, -4)))
+  const fade = core ? { ...crotch, rx: 27, ry: 17, strength: 1 - smoothstep(10, 28, thighsAt) } : undefined
+  for (const [name, s, sg] of [['l', body.left, -1], ['r', body.right, 1]] as const) {
+    // Leg: thigh, shin, kneecap, foot (heel + forefoot).
+    const fd = norm(sub(s.toe, s.heel))
+    const lat = norm(cross(fd, v3(0, -1, 0)))
+    const up = cross(lat, fd)
+    const shin = limbFrame(s.knee, s.ankle, sg)
+    const thigh = limbFrame(s.hip, s.knee, sg)
+    const kneeF = norm(add(thigh.f, shin.f))
+    limb(`leg-${name}`, core ? [s.hip, s.knee, s.ankle] : [s.hip, s.knee, s.ankle, s.toe], [
+      limbOutline(s.hip, s.knee, PROFILES.thigh, view, place),
+      limbOutline(s.knee, s.ankle, PROFILES.shin, view, place),
+      ell(add(s.knee, mul(kneeF, 3.4)), [mul(kneeF, 3), mul(lat, 3.6), mul(norm(sub(thigh.u, shin.u)), 3.8)]),
+      ell(add(add(s.ankle, mul(up, -1.6)), mul(fd, -0.6)), [mul(fd, 5.4), mul(lat, 3.5), mul(up, 4.4)]),
+      ell(add(add(s.ankle, mul(up, -3.1)), mul(fd, 9)), [mul(fd, 10.6), mul(lat, 4.4), mul(up, 2.9)]),
+    ], core ? { group: 'core', fade, far: false } : undefined)
+    // Arm: upper arm with the deltoid, then forearm and hand. The forearm gets its own outline only
+    // when it is in front of the upper arm (a bent arm seen from the front), so it never blobs.
+    const ua = limbFrame(s.shoulder, s.elbow, sg)
+    const fa = limbFrame(s.elbow, s.wrist, sg)
+    const palmW = fa.f // palm faces across the forearm; its width runs front to back
+    const upperD = avgDepth([s.shoulder, s.elbow])
+    const foreD = avgDepth([s.elbow, s.wrist])
+    const armFar = (upperD + foreD) / 2 < mid - 3
+    limb(`uarm-${name}`, [s.shoulder, s.elbow], [
+      ell(add(add(s.shoulder, mul(ua.u, 4.2)), mul(ua.o, 1)), [mul(ua.u, 9.6), mul(ua.f, 7.6), mul(ua.o, 7.2)]),
+      limbOutline(s.shoulder, s.elbow, PROFILES.upperArm, view, place),
+    ], { group: `arm-${name}`, far: armFar, depth: Math.min(upperD, foreD) })
+    limb(`farm-${name}`, [s.elbow, s.wrist], [
+      limbOutline(s.elbow, s.wrist, PROFILES.forearm, view, place),
+      // palm, curled fingers, thumb
+      ell(add(s.wrist, mul(fa.u, 3.4)), [mul(fa.u, 3.8), mul(palmW, 3.5), mul(fa.o, 1.7)]),
+      ell(add(add(s.wrist, mul(fa.u, 7)), mul(fa.o, -0.4)), [mul(fa.u, 2.9), mul(palmW, 3.1), mul(fa.o, 1.5)]),
+      ell(add(add(s.wrist, mul(fa.u, 2.8)), mul(palmW, 3.1)), [mul(norm(add(fa.u, mul(palmW, 0.6))), 3), mul(palmW, 1.1), mul(fa.o, 1.1)]),
+    ], { group: `arm-${name}`, far: armFar, depth: Math.max(upperD, foreD) + 0.01, edge: smoothstep(1.5, 6, foreD - upperD) })
+  }
+  // Trunk: torso, glutes, chest, neck, head.
+  const hx = (q: number[]) => add(add(add(body.head, mul(X, q[0]!)), mul(body.headUp, q[1]!)), mul(body.headFwd, q[2]!))
+  const k = HEAD_SCALE
+  const head = (s: { at: number[]; r: number[] }, flip = 1) =>
+    ell(hx([s.at[0]! * flip * k, s.at[1]! * k, s.at[2]! * k]), [mul(X, s.r[0]! * k), mul(body.headUp, s.r[1]! * k), mul(body.headFwd, s.r[2]! * k)])
+  const tx = (x: number, t: number, f: number) => add(add(add(body.pelvis, mul(X, x)), mul(body.spine, t * BONES.torso)), mul(body.chestN, f))
+  const torsoE = (c: Vec3, r: number[]) => ell(c, [mul(X, r[0]!), mul(body.spine, r[1]!), mul(body.chestN, r[2]!)])
   parts.push({
     key: 'trunk',
-    paths: [torsoOutline(body, view, place), limbOutline(body.neckBase, add(body.neckBase, mul(body.headUp, BONES.neck + 3)), PROFILES.neck, view, place)],
-    circles: [{ ...hc, r: BONES.headR }, { ...jaw, r: 7 }],
+    paths: [
+      torsoOutline(body, view, place),
+      torsoE(tx(-5.6, -0.06, -7), [6.6, 7.4, 5.4]),
+      torsoE(tx(5.6, -0.06, -7), [6.6, 7.4, 5.4]),
+      torsoE(tx(-6.8, 0.77, 9.6), [7.2, 5.2, 4.6]),
+      torsoE(tx(6.8, 0.77, 9.6), [7.2, 5.2, 4.6]),
+      // trapezius: the slope from the neck down to the shoulders
+      torsoE(tx(-6.4, 0.97, -1.2), [8.6, 4.6, 6]),
+      torsoE(tx(6.4, 0.97, -1.2), [8.6, 4.6, 6]),
+      limbOutline(add(body.neckBase, mul(body.chestN, 0.6)), add(body.neckBase, mul(body.headUp, BONES.neck + 4)), PROFILES.neck, view, place),
+      head(HEAD.cranium),
+      head(HEAD.face),
+      head(HEAD.chin),
+      head(HEAD.nose),
+      head(HEAD.ear),
+      head(HEAD.ear, -1),
+    ],
     depth: mid,
     far: false,
-    // Seen from the front the hairline sits high; from the back and side it covers more.
-    hair: { ...place(add(add(body.head, mul(body.headFwd, view === 'front' ? -1 : -3.4)), mul(body.headUp, view === 'front' ? 7.5 : 2.6))), r: BONES.headR },
+    ...(core ? { group: 'core', fade } : {}),
+    lines: formLines(),
   })
+
+  function formLines(): string[] {
+    const ts = (t: number, phi: number) => torsoSurface(body, t, phi)
+    const lines: string[] = []
+    for (const sgn of [1, -1]) {
+      // collarbone, lower edge of the chest, shoulder blade
+      lines.push(curve(range(10, 52).map((ph) => ts(0.955 - 0.03 * Math.sin(rad((ph - 10) * 2.2)), sgn * ph))))
+      lines.push(curve(range(10, 58).map((ph) => ts(0.66 + 0.05 * ((ph - 10) / 48) ** 1.6, sgn * ph))))
+      lines.push(curve(range(0, 1, 14).map((u) => ts(0.62 + 0.24 * u, sgn * (162 - 22 * Math.sin(Math.PI * u))))))
+      // fold under each glute, on the glute's own surface
+      const c = tx(sgn * 5.6, -0.06, -7)
+      lines.push(
+        curve(
+          range(-60, 70).map((a) => {
+            const ux = sgn * Math.sin(rad(a)) * 0.92
+            const uy = -Math.cos(rad(a)) * 0.92
+            const uz = -0.38
+            const p = add(add(add(c, mul(X, 6.6 * ux)), mul(body.spine, 7.4 * uy)), mul(body.chestN, 5.4 * uz))
+            return { p, n: add(add(mul(X, ux / 6.6), mul(body.spine, uy / 7.4)), mul(body.chestN, uz / 5.4)) }
+          }),
+        ),
+      )
+    }
+    // centre line of the abs, spine
+    lines.push(curve(range(0.2, 0.64).map((t) => ts(t, 0))))
+    lines.push(curve(range(0.12, 0.98).map((t) => ts(t, 180))))
+    return lines.filter((l) => l.length > 0)
+  }
   // Arms reaching across the front should cover the trunk; sort by depth, stable.
   parts.sort((p, q) => p.depth - q.depth)
   const floorY = Math.max(body.left.ankle.y, body.right.ankle.y) + BONES.ankleHeight
@@ -484,6 +644,8 @@ export interface Dot extends Vec {
   depth: number
   /** Which part it belongs to, to clip it to that part. */
   part: string
+  /** 0..1: weight within the muscle's oval, fading to its edge. */
+  w: number
 }
 
 /** Points covering a muscle's surface patches, with how much each faces the camera. */
@@ -491,31 +653,34 @@ export function muscleDots(fig: Figure, view: View, m: Muscle): Dot[] {
   const b = fig.body
   const vd = viewDir(view)
   const out: Dot[] = []
-  const push = (p: Vec3, n: Vec3, part: string) => {
+  const push = (p: Vec3, n: Vec3, part: string, w: number) => {
     const facing = dot(norm(n), vd)
-    if (facing <= 0.05) return
-    out.push({ ...fig.place(p), facing, depth: fig.depthOf(p), part })
+    if (facing <= 0.05 || w <= 0) return
+    out.push({ ...fig.place(p), facing, depth: fig.depthOf(p), part, w })
   }
   for (const patch of MUSCLES[m]) {
-    const ts = 6
-    const ps = 7
+    const ts = 8
+    const ps = 9
     for (let i = 0; i <= ts; i++)
       for (let j = 0; j <= ps; j++) {
         const t = patch.t[0] + ((patch.t[1] - patch.t[0]) * i) / ts
         const phi = patch.phi[0] + ((patch.phi[1] - patch.phi[0]) * j) / ps
+        // An oval inside the patch, strongest in the middle: muscles have no corners.
+        const r2 = ((2 * i) / ts - 1) ** 2 + ((2 * j) / ps - 1) ** 2
+        const w = Math.min(1, 1.35 * (1 - r2 ** 1.5))
         if (patch.on === 'torso') {
           const s = torsoSurface(b, t, phi)
-          push(s.p, s.n, 'trunk')
+          push(s.p, s.n, 'trunk', w)
           if (patch.sym) {
             const s2 = torsoSurface(b, t, -phi)
-            push(s2.p, s2.n, 'trunk')
+            push(s2.p, s2.n, 'trunk', w)
           }
         } else {
           for (const [name, side, sgn] of [['l', b.left, -1], ['r', b.right, 1]] as const) {
             const [a, z, part] =
-              patch.on === 'upperArm' ? [side.shoulder, side.elbow, 'arm'] : patch.on === 'forearm' ? [side.elbow, side.wrist, 'arm'] : patch.on === 'thigh' ? [side.hip, side.knee, 'leg'] : [side.knee, side.ankle, 'leg']
+              patch.on === 'upperArm' ? [side.shoulder, side.elbow, 'uarm'] : patch.on === 'forearm' ? [side.elbow, side.wrist, 'farm'] : patch.on === 'thigh' ? [side.hip, side.knee, 'leg'] : [side.knee, side.ankle, 'leg']
             const s = limbSurface(a, z, PROFILES[patch.on], t, phi, sgn)
-            push(s.p, s.n, `${part}-${name}`)
+            push(s.p, s.n, `${part}-${name}`, w)
           }
         }
       }
