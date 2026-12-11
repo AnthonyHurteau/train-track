@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { useWakeLock } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
-import { Check, ChevronLeft, History, SkipForward, X } from 'lucide-vue-next'
+import { Check, ChevronLeft, History, SkipForward, TrendingUp, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
@@ -21,6 +21,7 @@ import { useTraining } from '@/stores/training'
 import { blockLabel, formatTarget, formatTempo } from '@/lib/format'
 import { draftFor, formatClock, prefill } from '@/lib/session'
 import { formatKg } from '@/lib/plates'
+import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
 import type { LoggedSet, SessionLog } from '@/lib/types'
 
@@ -76,6 +77,19 @@ const seconds = computed({ get: () => draft.value.durationSec ?? 0, set: (v) => 
 const difficulty = computed({ get: () => draft.value.difficulty ?? 3, set: (v) => (draft.value.difficulty = v) })
 const weight = computed({ get: () => draft.value.weightKg, set: (v) => (draft.value.weightKg = v) })
 const plates = computed({ get: () => draft.value.platesPerSide, set: (v) => (draft.value.platesPerSide = v) })
+
+const hint = computed(() =>
+  step.value && exercise.value && block.value && t.active && t.logsLoaded
+    ? progressionHint({ logs: t.logs, workoutId: t.active.workoutId, exercise: exercise.value, target: step.value.target, block: block.value, inventory: t.inventory })
+    : null,
+)
+function applyHint() {
+  const l = hint.value?.load
+  if (!l) return
+  draft.value.weightKg = l.kg
+  draft.value.platesPerSide = [...l.platesPerSide]
+  if (step.value?.target.repMin !== undefined) draft.value.reps = step.value.target.repMin
+}
 
 const lastText = computed(() => {
   const l = last.value
@@ -206,6 +220,17 @@ function close() {
               <span v-if="step.target.note" class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">{{ step.target.note }}</span>
             </div>
             <p v-if="lastText" class="mt-3 flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
+            <div v-if="hint" class="mt-3 flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
+              <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent" />
+              <p class="flex-1 text-sm">{{ hint.text }}</p>
+              <button
+                v-if="hint.load && draft.weightKg !== hint.load.kg"
+                class="shrink-0 rounded-xl bg-gradient-accent px-3 py-1 text-sm font-semibold text-white transition active:scale-95"
+                @click="applyHint"
+              >
+                Use {{ formatKg(hint.load.kg) }} kg
+              </button>
+            </div>
             <ul v-if="exercise.cues.length" class="mt-3 space-y-1 text-sm text-fg-muted">
               <li v-for="c in exercise.cues.slice(0, 3)" :key="c" class="flex gap-2"><span class="mt-2 size-1 shrink-0 rounded-full bg-accent" />{{ c }}</li>
             </ul>

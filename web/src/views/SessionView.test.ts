@@ -56,6 +56,8 @@ describe('SessionView', () => {
     expect(wrapper.find('[role="radio"][aria-checked="true"]').attributes('aria-label')).toBe('8 kg')
     expect(wrapper.text()).toContain('1 × 2 kg + 1 × 1 kg per side')
     expect(wrapper.find('output').text()).toBe('13')
+    // Target is 10–12 and 13 reps were done, but at difficulty 4: hold.
+    expect(wrapper.text()).toContain('Top of the range, but it was hard')
   })
 
   it('logs sets, rests after the round, and moves through the workout', async () => {

@@ -113,7 +113,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
     sheet (Today → dumbbell icon), 3 s get-ready + countdown for timed items (auto-logs at 0), rest overlay
     with ±15 s / skip, tones + vibration, screen wake lock, finish screen with add-on suggestions.
   - [ ] Get feedback on session mode from the user, then fix what they report.
-  - [ ] 5. Progression hints in the PDF order: reps → tempo → unilateral → rest → plates.
+  - [x] 5. Progression hints (`web/src/lib/progression.ts`), shown on the set screen. Order: reps → tempo →
+    unilateral → rest → plates. Tempo, sides and rest aren't logged, so each easy session (effort ≤ 3) at the top
+    of the range at the same weight moves one rung; a heavier weight restarts. "Use X kg" applies the next load.
   - [ ] 6. History: session calendar, per-exercise charts, PRs. Tests at every layer.
 
 ### Notes for the next session
