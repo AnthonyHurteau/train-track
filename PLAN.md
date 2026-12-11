@@ -105,12 +105,15 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
   Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
 - [x] **Phase 3 — tracking.** Waiting on feedback from the user's real sessions.
-- [ ] **Phase 4 — animations.** One done, waiting for the user's approval before the rest:
-  goblet squat (`web/src/animations/index.ts`), renderer `components/ExerciseAnimation.vue`, math `lib/rig.ts`.
-  Angles are absolute segment directions (0 = down, 90 = forward), torso as `lean`, head as `neck`.
-  Built-in specs are used when `exercise.animation` is null; shown on the exercise page.
-  To check drawings without a browser: mount with the `at` prop in Vitest, write the HTML, screenshot with
-  headless Chrome (needs to run outside the Claude sandbox). Not yet: front view, props (bench etc.), muscle map.
+- [ ] **Phase 4 — animations.** One done, waiting for the user's approval before the rest.
+  3D rig (`web/src/lib/rig.ts`): poses are segment angles (0 = down, 90 = forward, `*Out` = to the side);
+  cameras side / front / back project the same pose. Torso from cross-sections, limbs from radius profiles,
+  head with jaw + hair, parts drawn back to front with one outline each. Muscles are surface patches;
+  their dots are lit when they face the camera and clipped to their part.
+  Goblet squat in `web/src/animations/index.ts` (built-ins used when `exercise.animation` is null).
+  Exercise page: animation with a Side/Front toggle, and a front/back muscle map (`MuscleMap.vue`).
+  To check drawings without a browser: mount with the `at` prop in Vitest, write the HTML (prefix SVG ids
+  per frame, `useId` repeats across separate mounts), screenshot with headless Chrome outside the sandbox.
   - [x] Steps 1–4, session mode (awaiting the user's try-out before history):
     API `GET/POST /api/logs` (`?advance=true` moves the rotation if that workout was due; a repeated
     `startedAt` → 409), `DELETE /api/logs/{id}`, `GET/PUT /api/equipment` (`api/src/tracking.rs`).
