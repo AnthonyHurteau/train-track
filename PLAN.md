@@ -99,14 +99,30 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-10)
 
-- [x] Phase 1 — foundation (commit a8786c9)
-- [x] Phase 1 tests: Rust auth unit tests, router tests (oneshot + MemoryStore), Store
-  conformance suite (Memory + File); web Vitest (api, auth store, router guards, theme);
-  CDK assertions on security properties. Root `pnpm test` runs all three.
-- [x] Phase 2 — data + editor: typed model + validation (`api/src/model.rs`), CRUD routes for
-  exercises/workouts/rotation, `/api/library`, program seeded from the PDF (`api/seed/program.json`:
-  A, B, C, optional D, forearm finisher F; rotation A→B→C→B) on first start. Web: tab shell,
-  Today from the real rotation, workout editor (reorder, superset link/split, targets + tempo,
-  add exercise, duplicate, delete), exercise library + editor, rotation editor. Tests at every layer.
-- [ ] **Next: Phase 3** — tracking (session mode, logging, rest timer, plate builder, history)
-- Known: `cargo build --features aws` needs rustc ≥ 1.94 (aws-sdk); local toolchain is 1.91 → `rustup update` before deploying.
+- [x] Phase 1 — foundation (a8786c9) + tests (e7f8b9c)
+- [x] Phase 2 — data + editor (3a0f135): typed model + validation (`api/src/model.rs`), CRUD for
+  exercises/workouts/rotation + `/api/library`, program seeded once from the PDF
+  (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
+  Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
+- [ ] **Next: Phase 3 — tracking.** Agreed plan:
+  1. Build **session mode first** and have the user try it before doing history.
+     Superset-by-superset flow, one-tap logging, difficulty 0–5 slider, countdown for timed items,
+     auto rest timer + haptics (skip / +15 s).
+  2. **Prefill** a set from the last time the exercise was done *in the same workout*,
+     falling back to the last time anywhere.
+  3. **Plate inventory:** seed as in "Equipment" above (user has not bought more plates yet),
+     editable in settings. Plate builder offers only symmetric loads, shows plates per side.
+  4. Logging (`LOG#<iso>`), advance the rotation pointer on finish, suggest addons (F after A/C).
+  5. Progression hints in the PDF order: reps → tempo → unilateral → rest → plates.
+  6. Then history: session calendar, per-exercise charts, PRs. Tests at every layer.
+
+### Notes for the next session
+- Phase 2 UI has not been visually reviewed by Claude (no browser tools). The user has used it and
+  reported two issues, both fixed (clipped filter chips, theme toggle now flips light/dark each click).
+- Port 5173 is often taken by another app on this machine; Vite falls back to 5174/5175.
+- Local admin password was reset on 2026-12-10 (see `.data/admin-password.txt`); the user must
+  change it on next sign-in. To reset again: stop the API, delete the `USER#admin`/`PROFILE` item
+  from `.data/db.json`, restart.
+- `cargo build --features aws` needs rustc ≥ 1.94 (aws-sdk); local toolchain is 1.91 →
+  `rustup update` before deploying.
+- Run `pnpm test` before every push (see CLAUDE.md).
