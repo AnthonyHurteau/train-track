@@ -1,0 +1,49 @@
+[package]
+name = "train-track-api"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "local"
+path = "src/bin/local.rs"
+
+[[bin]]
+name = "bootstrap"
+path = "src/bin/bootstrap.rs"
+required-features = ["aws"]
+
+[features]
+default = []
+aws = ["dep:lambda_http", "dep:aws-config", "dep:aws-sdk-dynamodb", "dep:aws-sdk-ssm", "dep:serde_dynamo"]
+
+[dependencies]
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+argon2 = "0.5"
+rand = "0.8"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+subtle = "2"
+async-trait = "0.1"
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4"] }
+tower-http = { version = "0.6", features = ["trace", "limit"] }
+
+lambda_http = { version = "0.14", optional = true }
+aws-config = { version = "1", optional = true, features = ["behavior-version-latest"] }
+aws-sdk-dynamodb = { version = "1", optional = true }
+aws-sdk-ssm = { version = "1", optional = true }
+serde_dynamo = { version = "4", optional = true, features = ["aws-sdk-dynamodb+1"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

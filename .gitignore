@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+cdk.out/
+.data/
+*.local
+.DS_Store
+.env
+.env.*
+*.tsbuildinfo

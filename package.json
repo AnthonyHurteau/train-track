@@ -1,0 +1,15 @@
+{
+  "name": "train-track",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c yellow,cyan \"pnpm dev:api\" \"pnpm --filter web dev --open\"",
+    "dev:web": "pnpm --filter web dev",
+    "dev:api": "cd api && cargo run --bin local",
+    "build:web": "pnpm --filter web build",
+    "build:api": "cd api && cargo lambda build --release --arm64 --bin bootstrap",
+    "synth": "pnpm --filter infra synth"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

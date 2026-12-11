@@ -1,0 +1,137 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/space-grotesk';
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Light is the base; .dark overrides. */
+:root {
+  --bg: oklch(0.985 0.004 70);
+  --bg-elev: oklch(1 0 0);
+  --surface: oklch(0.965 0.006 70);
+  --border: oklch(0.9 0.008 70);
+  --fg: oklch(0.2 0.01 60);
+  --fg-muted: oklch(0.5 0.012 60);
+  --accent: oklch(0.68 0.2 42);       /* ember orange */
+  --accent-2: oklch(0.63 0.23 18);    /* hot coral */
+  --accent-fg: oklch(0.99 0 0);
+  --ring: oklch(0.68 0.2 42 / 0.45);
+  --glow: oklch(0.7 0.2 42 / 0.18);
+  --danger: oklch(0.6 0.22 25);
+}
+
+.dark {
+  --bg: oklch(0.13 0.008 280);
+  --bg-elev: oklch(0.17 0.01 280);
+  --surface: oklch(0.2 0.012 280);
+  --border: oklch(0.28 0.014 280);
+  --fg: oklch(0.96 0.005 80);
+  --fg-muted: oklch(0.68 0.012 280);
+  --accent: oklch(0.72 0.19 45);
+  --accent-2: oklch(0.66 0.22 18);
+  --accent-fg: oklch(0.14 0.01 280);
+  --ring: oklch(0.72 0.19 45 / 0.5);
+  --glow: oklch(0.72 0.19 45 / 0.22);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-elev: var(--bg-elev);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-fg: var(--accent-fg);
+  --color-ring: var(--ring);
+  --color-danger: var(--danger);
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Space Grotesk Variable', 'Inter Variable', ui-sans-serif, sans-serif;
+  --ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    font-feature-settings: 'cv11', 'ss01';
+    transition: background-color 0.3s, color 0.3s;
+  }
+  body {
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: var(--ring);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .text-gradient {
+    background: linear-gradient(110deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .bg-gradient-accent {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  }
+  .glass {
+    background: color-mix(in oklch, var(--bg-elev) 72%, transparent);
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  }
+  .shadow-glow {
+    box-shadow: 0 10px 40px -10px var(--glow), 0 0 0 1px color-mix(in oklch, var(--accent) 25%, transparent);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Ambient background: two slow drifting blobs. */
+.ambient::before,
+.ambient::after {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.ambient::before {
+  background: radial-gradient(circle, var(--accent) 0%, transparent 60%);
+  top: -30vmax;
+  right: -20vmax;
+  animation: drift 22s ease-in-out infinite alternate;
+}
+.ambient::after {
+  background: radial-gradient(circle, var(--accent-2) 0%, transparent 60%);
+  bottom: -35vmax;
+  left: -25vmax;
+  opacity: 0.22;
+  animation: drift 28s ease-in-out infinite alternate-reverse;
+}
+:root:not(.dark) .ambient::before { opacity: 0.18; }
+:root:not(.dark) .ambient::after { opacity: 0.12; }
+
+@keyframes drift {
+  to { transform: translate(-8vmax, 6vmax) scale(1.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient::before, .ambient::after { animation: none; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
