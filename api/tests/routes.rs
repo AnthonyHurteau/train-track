@@ -1,0 +1,402 @@
+//! Router tests: the full axum app over an in-memory store, driven with `oneshot`.
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, Response, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tower::ServiceExt;
+use train_track_api::auth::{hash_password, sha256_hex, user_pk, LOCKOUT_SECS, MAX_FAILED_LOGINS, SESSION_IDLE_SECS, SESSION_MAX_SECS};
+use train_track_api::seed::{ensure_admin, SecretSink};
+use train_track_api::store::memory::MemoryStore;
+use train_track_api::store::{now_secs, Item, PutMode, Store};
+use train_track_api::{app, AppState, Config};
+
+const PASSWORD: &str = "initial-password-123";
+const COOKIE: &str = "tt_session";
+
+struct Harness {
+    store: Arc<MemoryStore>,
+    state: AppState,
+}
+
+impl Harness {
+    async fn new() -> Self {
+        let store = Arc::new(MemoryStore::new());
+        let profile = json!({
+            "pk": user_pk("admin"), "sk": "PROFILE", "username": "admin",
+            "passwordHash": hash_password(PASSWORD).unwrap(),
+            "failedLogins": 0, "lockedUntil": 0, "mustChangePassword": true,
+        });
+        store.put(obj(profile), PutMode::Overwrite).await.unwrap();
+        let config = Config { secure_cookies: false, admin_username: "admin".into() };
+        let state = AppState { store: store.clone(), config: Arc::new(config) };
+        Self { store, state }
+    }
+
+    async fn send(&self, req: Request<Body>) -> Response<Body> {
+        app(self.state.clone()).oneshot(req).await.unwrap()
+    }
+
+    async fn login(&self, username: &str, password: &str) -> Response<Body> {
+        self.send(req(Method::POST, "/api/auth/login", None, Some(json!({"username": username, "password": password}))))
+            .await
+    }
+
+    /// Logs in and returns the raw session token.
+    async fn token(&self) -> String {
+        let res = self.login("admin", PASSWORD).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        session_token(&res).expect("login sets a session cookie")
+    }
+
+    async fn session(&self, token: &str) -> Option<Item> {
+        self.store.get(&format!("SESSION#{}", sha256_hex(token)), "SESSION").await.unwrap()
+    }
+
+    async fn profile(&self) -> Item {
+        self.store.get(&user_pk("admin"), "PROFILE").await.unwrap().unwrap()
+    }
+}
+
+fn obj(v: Value) -> Item {
+    let Value::Object(m) = v else { panic!("object") };
+    m
+}
+
+/// A request with the CSRF header set; use `raw` for anything else.
+fn req(method: Method, uri: &str, token: Option<&str>, body: Option<Value>) -> Request<Body> {
+    let mut b = Request::builder().method(method).uri(uri).header("x-requested-with", "train-track");
+    if let Some(t) = token {
+        b = b.header(header::COOKIE, format!("{COOKIE}={t}"));
+    }
+    match body {
+        Some(v) => b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap(),
+        None => b.body(Body::empty()).unwrap(),
+    }
+}
+
+fn session_token(res: &Response<Body>) -> Option<String> {
+    let v = res.headers().get(header::SET_COOKIE)?.to_str().ok()?;
+    let rest = v.strip_prefix(&format!("{COOKIE}="))?;
+    Some(rest.split(';').next()?.to_owned())
+}
+
+async fn json_body(res: Response<Body>) -> Value {
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+}
+
+// ── Middleware ─────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn health_is_public_and_not_cacheable() {
+    let h = Harness::new().await;
+    let res = h.send(Request::get("/api/health").body(Body::empty()).unwrap()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(json_body(res).await, json!({"ok": true}));
+}
+
+#[tokio::test]
+async fn every_response_is_no_store_even_errors() {
+    let h = Harness::new().await;
+    for res in [
+        h.send(Request::get("/api/nope").body(Body::empty()).unwrap()).await,
+        h.send(Request::get("/api/auth/me").body(Body::empty()).unwrap()).await,
+        h.send(Request::post("/api/auth/login").body(Body::empty()).unwrap()).await,
+    ] {
+        assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store", "status {}", res.status());
+    }
+}
+
+#[tokio::test]
+async fn unknown_route_is_json_404() {
+    let h = Harness::new().await;
+    let res = h.send(Request::get("/elsewhere").body(Body::empty()).unwrap()).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json_body(res).await["error"], "not_found");
+}
+
+#[tokio::test]
+async fn csrf_guard_blocks_mutations_without_header() {
+    let h = Harness::new().await;
+    let body = json!({"username": "admin", "password": PASSWORD}).to_string();
+    for header_value in [None, Some("XMLHttpRequest"), Some("")] {
+        let mut b = Request::post("/api/auth/login").header(header::CONTENT_TYPE, "application/json");
+        if let Some(v) = header_value {
+            b = b.header("x-requested-with", v);
+        }
+        let res = h.send(b.body(Body::from(body.clone())).unwrap()).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "header {header_value:?}");
+        assert!(res.headers().get(header::SET_COOKIE).is_none());
+    }
+    for m in [Method::PUT, Method::DELETE, Method::PATCH] {
+        let res = h.send(Request::builder().method(m.clone()).uri("/api/health").body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{m}");
+    }
+}
+
+#[tokio::test]
+async fn oversized_body_is_rejected() {
+    let h = Harness::new().await;
+    let big = json!({"username": "admin", "password": "x".repeat(300 * 1024)});
+    let res = h.send(req(Method::POST, "/api/auth/login", None, Some(big))).await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+// ── Login ──────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn bad_login_bodies_are_rejected() {
+    let h = Harness::new().await;
+    let cases = [
+        Body::from("not json"),
+        Body::from(json!({"username": "admin"}).to_string()),
+        Body::from(json!({"username": "admin", "password": PASSWORD, "admin": true}).to_string()),
+        Body::from(json!({"username": 1, "password": PASSWORD}).to_string()),
+    ];
+    for body in cases {
+        let r = Request::post("/api/auth/login")
+            .header("x-requested-with", "train-track")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .unwrap();
+        let res = h.send(r).await;
+        assert!(res.status().is_client_error(), "got {}", res.status());
+        assert!(res.headers().get(header::SET_COOKIE).is_none());
+    }
+    // Missing content type.
+    let r = Request::post("/api/auth/login")
+        .header("x-requested-with", "train-track")
+        .body(Body::from(json!({"username": "admin", "password": PASSWORD}).to_string()))
+        .unwrap();
+    assert_eq!(h.send(r).await.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
+
+#[tokio::test]
+async fn login_success_sets_hardened_cookie_and_session() {
+    let h = Harness::new().await;
+    let res = h.login("  ADMIN ", PASSWORD).await; // trimmed + case-insensitive
+    assert_eq!(res.status(), StatusCode::OK);
+    let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap().to_owned();
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+    let token = session_token(&res).unwrap();
+    assert_eq!(token.len(), 43);
+    assert_eq!(json_body(res).await, json!({"username": "admin", "mustChangePassword": true}));
+
+    let s = h.session(&token).await.unwrap();
+    assert_eq!(s["username"], "admin");
+    assert_eq!(s["ttl"].as_i64().unwrap() - s["createdAt"].as_i64().unwrap(), SESSION_IDLE_SECS);
+}
+
+#[tokio::test]
+async fn wrong_password_and_unknown_user_look_the_same() {
+    let h = Harness::new().await;
+    let wrong = h.login("admin", "nope").await;
+    let unknown = h.login("mallory", "nope").await;
+    let too_long = h.login(&"a".repeat(65), "nope").await;
+    let empty = h.login("", "nope").await;
+    let mut bodies = vec![];
+    for res in [wrong, unknown, too_long, empty] {
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        assert!(res.headers().get(header::SET_COOKIE).is_none());
+        bodies.push(json_body(res).await);
+    }
+    assert!(bodies.windows(2).all(|w| w[0] == w[1]), "{bodies:?}");
+    assert!(h.store.get(&user_pk("mallory"), "PROFILE").await.unwrap().is_none(), "no record created");
+}
+
+#[tokio::test]
+async fn lockout_after_repeated_failures() {
+    let h = Harness::new().await;
+    for i in 1..MAX_FAILED_LOGINS {
+        assert_eq!(h.login("admin", "wrong").await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(h.profile().await["failedLogins"], i);
+    }
+    assert_eq!(h.login("admin", "wrong").await.status(), StatusCode::UNAUTHORIZED);
+    let p = h.profile().await;
+    assert_eq!(p["failedLogins"], 0);
+    let locked_until = p["lockedUntil"].as_i64().unwrap();
+    assert!((locked_until - now_secs() - LOCKOUT_SECS).abs() <= 2);
+
+    // Even the right password is refused while locked.
+    let res = h.login("admin", PASSWORD).await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    let retry: i64 = res.headers()["retry-after"].to_str().unwrap().parse().unwrap();
+    assert!(retry > 0 && retry <= LOCKOUT_SECS);
+    assert_eq!(json_body(res).await["error"], "too_many_attempts");
+
+    // Once the lock lapses, login works again.
+    let mut p = h.profile().await;
+    p.insert("lockedUntil".into(), (now_secs() - 1).into());
+    h.store.put(p, PutMode::Overwrite).await.unwrap();
+    assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn successful_login_resets_failure_count() {
+    let h = Harness::new().await;
+    h.login("admin", "wrong").await;
+    h.login("admin", "wrong").await;
+    assert_eq!(h.profile().await["failedLogins"], 2);
+    h.token().await;
+    assert_eq!(h.profile().await["failedLogins"], 0);
+}
+
+// ── Sessions ───────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn me_requires_a_valid_session() {
+    let h = Harness::new().await;
+    let fake = "A".repeat(43);
+    for token in [None, Some("short"), Some(fake.as_str())] {
+        let res = h.send(req(Method::GET, "/api/auth/me", token, None)).await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{token:?}");
+        assert_eq!(json_body(res).await["error"], "unauthorized");
+    }
+}
+
+#[tokio::test]
+async fn me_returns_profile_and_reissues_cookie() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+    let res = h.send(req(Method::GET, "/api/auth/me", Some(&token), None)).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(session_token(&res).as_deref(), Some(token.as_str()));
+    assert_eq!(json_body(res).await["username"], "admin");
+}
+
+#[tokio::test]
+async fn session_slides_after_a_day() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+
+    // Fresh session: no write on use.
+    let before = h.session(&token).await.unwrap();
+    h.send(req(Method::GET, "/api/auth/me", Some(&token), None)).await;
+    assert_eq!(h.session(&token).await.unwrap(), before);
+
+    // Last renewed two days ago: expiry moves forward.
+    let mut s = before.clone();
+    let old = now_secs() - 2 * 24 * 3600;
+    s.insert("renewedAt".into(), old.into());
+    s.insert("ttl".into(), (old + SESSION_IDLE_SECS).into());
+    h.store.put(s, PutMode::Overwrite).await.unwrap();
+    assert_eq!(h.send(req(Method::GET, "/api/auth/me", Some(&token), None)).await.status(), StatusCode::OK);
+    let after = h.session(&token).await.unwrap();
+    let renewed = after["renewedAt"].as_i64().unwrap();
+    assert!(renewed >= now_secs() - 2);
+    assert_eq!(after["ttl"].as_i64().unwrap(), renewed + SESSION_IDLE_SECS);
+}
+
+#[tokio::test]
+async fn idle_expired_session_is_rejected() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+    let mut s = h.session(&token).await.unwrap();
+    s.insert("ttl".into(), (now_secs() - 1).into());
+    h.store.put(s, PutMode::Overwrite).await.unwrap();
+    assert_eq!(h.send(req(Method::GET, "/api/auth/me", Some(&token), None)).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn absolute_cap_ends_session_even_when_active() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+    let mut s = h.session(&token).await.unwrap();
+    s.insert("createdAt".into(), (now_secs() - SESSION_MAX_SECS - 1).into());
+    s.insert("renewedAt".into(), now_secs().into());
+    h.store.put(s, PutMode::Overwrite).await.unwrap();
+    assert_eq!(h.send(req(Method::GET, "/api/auth/me", Some(&token), None)).await.status(), StatusCode::UNAUTHORIZED);
+    assert!(h.session(&token).await.is_none(), "capped session is deleted");
+    assert!(h.store.query(&user_pk("admin"), "SESS#").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn logout_deletes_session_and_clears_cookie() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+    let res = h.send(req(Method::POST, "/api/auth/logout", Some(&token), None)).await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert!(res.headers()[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
+    assert!(h.session(&token).await.is_none());
+    assert_eq!(h.send(req(Method::GET, "/api/auth/me", Some(&token), None)).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(h.send(req(Method::POST, "/api/auth/logout", None, None)).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+// ── Password change ────────────────────────────────────────────────────────
+
+fn change(token: &str, current: &str, new: &str) -> Request<Body> {
+    req(Method::POST, "/api/auth/password", Some(token), Some(json!({"currentPassword": current, "newPassword": new})))
+}
+
+#[tokio::test]
+async fn password_change_validates_input() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+    for (cur, new) in [(PASSWORD, "short"), (PASSWORD, &*"x".repeat(257)), ("wrong", "a-long-enough-password")] {
+        let res = h.send(change(&token, cur, new)).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(json_body(res).await["error"], "bad_request");
+    }
+    assert_eq!(h.send(change("A".repeat(43).as_str(), PASSWORD, "a-long-enough-password")).await.status(), StatusCode::UNAUTHORIZED);
+    // 12 multibyte chars is enough: length is counted in characters.
+    assert_eq!(h.send(change(&token, PASSWORD, "ééééééééééé")).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(h.send(change(&token, PASSWORD, "éééééééééééé")).await.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn password_change_revokes_other_sessions() {
+    let h = Harness::new().await;
+    let mine = h.token().await;
+    let other = h.token().await;
+    let new = "brand-new-password-456";
+
+    assert_eq!(h.send(change(&mine, PASSWORD, new)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(h.profile().await["mustChangePassword"], false);
+    assert!(h.session(&mine).await.is_some());
+    assert!(h.session(&other).await.is_none());
+    assert_eq!(h.send(req(Method::GET, "/api/auth/me", Some(&other), None)).await.status(), StatusCode::UNAUTHORIZED);
+
+    let me = h.send(req(Method::GET, "/api/auth/me", Some(&mine), None)).await;
+    assert_eq!(json_body(me).await["mustChangePassword"], false);
+    assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(h.login("admin", new).await.status(), StatusCode::OK);
+}
+
+// ── Seeding ────────────────────────────────────────────────────────────────
+
+#[derive(Default)]
+struct CaptureSink(std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl SecretSink for CaptureSink {
+    async fn store_admin_password(&self, _username: &str, password: &str) -> anyhow::Result<()> {
+        self.0.lock().unwrap().push(password.to_owned());
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn ensure_admin_seeds_once_and_password_works() {
+    let store = Arc::new(MemoryStore::new());
+    let sink = CaptureSink::default();
+    ensure_admin(store.as_ref(), &sink, "admin").await.unwrap();
+    ensure_admin(store.as_ref(), &sink, "admin").await.unwrap();
+    let passwords = sink.0.lock().unwrap().clone();
+    assert_eq!(passwords.len(), 1, "second run is a no-op");
+    let password = &passwords[0];
+    assert_eq!(password.len(), 24);
+
+    let profile = store.get(&user_pk("admin"), "PROFILE").await.unwrap().unwrap();
+    assert!(!profile.values().any(|v| v.as_str() == Some(password)), "plaintext not stored");
+    assert_eq!(profile["mustChangePassword"], true);
+
+    let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into() }) };
+    let res = app(state)
+        .oneshot(req(Method::POST, "/api/auth/login", None, Some(json!({"username": "admin", "password": password}))))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}

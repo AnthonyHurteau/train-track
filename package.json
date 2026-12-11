@@ -7,7 +7,11 @@
     "dev:api": "cd api && cargo run --bin local",
     "build:web": "pnpm --filter web build",
     "build:api": "cd api && cargo lambda build --release --arm64 --bin bootstrap",
-    "synth": "pnpm --filter infra synth"
+    "synth": "pnpm --filter infra synth",
+    "test": "pnpm test:api && pnpm test:web && pnpm test:infra",
+    "test:api": "cd api && cargo test",
+    "test:web": "pnpm --filter web test",
+    "test:infra": "pnpm --filter infra test"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

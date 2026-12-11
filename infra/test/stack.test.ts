@@ -1,0 +1,177 @@
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { App } from 'aws-cdk-lib'
+import { Match, Template } from 'aws-cdk-lib/assertions'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { TrainTrackStack } from '../lib/train-track-stack.js'
+
+let t: Template
+
+beforeAll(() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
+  const api = path.join(dir, 'api')
+  const site = path.join(dir, 'site')
+  fs.mkdirSync(api)
+  fs.mkdirSync(site)
+  fs.writeFileSync(path.join(api, 'bootstrap'), '')
+  fs.writeFileSync(path.join(site, 'index.html'), '')
+  const app = new App()
+  const stack = new TrainTrackStack(app, 'Test', {
+    env: { account: '123456789012', region: 'us-east-1' },
+    apiCodePath: api,
+    siteAssetPath: site,
+  })
+  t = Template.fromStack(stack)
+})
+
+const apiFunction = () =>
+  Object.entries(t.findResources('AWS::Lambda::Function', { Properties: { Handler: 'bootstrap' } }))[0]!
+
+describe('API', () => {
+  it('function URL requires IAM auth', () => {
+    t.resourceCountIs('AWS::Lambda::Url', 1)
+    t.hasResourceProperties('AWS::Lambda::Url', { AuthType: 'AWS_IAM' })
+  })
+
+  it('only CloudFront may invoke the function URL', () => {
+    const perms = t.findResources('AWS::Lambda::Permission', {
+      Properties: { Action: 'lambda:InvokeFunctionUrl' },
+    })
+    const list = Object.values(perms)
+    expect(list.length).toBeGreaterThan(0)
+    for (const p of list) expect(p.Properties.Principal).toBe('cloudfront.amazonaws.com')
+  })
+
+  it('lambda IAM is scoped to the table and the one SSM parameter', () => {
+    const [, fn] = apiFunction()
+    const roleId = fn.Properties.Role['Fn::GetAtt'][0]
+    const policies = Object.values(t.findResources('AWS::IAM::Policy')).filter((p) =>
+      p.Properties.Roles.some((r: { Ref: string }) => r.Ref === roleId),
+    )
+    const statements = policies.flatMap((p) => p.Properties.PolicyDocument.Statement)
+    expect(statements.length).toBeGreaterThan(0)
+    for (const s of statements) {
+      const resources = [s.Resource].flat()
+      expect(resources).not.toContain('*')
+      const actions = [s.Action].flat() as string[]
+      expect(actions.every((a) => a.startsWith('dynamodb:') || a === 'ssm:PutParameter'), actions.join()).toBe(true)
+      expect(actions.some((a) => a.endsWith(':*'))).toBe(false)
+      if (actions.includes('ssm:PutParameter')) {
+        expect(JSON.stringify(s.Resource)).toContain(':parameter/train-track/admin-initial-password')
+      } else {
+        expect(JSON.stringify(resources)).toMatch(/Table/)
+      }
+    }
+  })
+
+  it('never puts secrets in the environment', () => {
+    const [, fn] = apiFunction()
+    const env = fn.Properties.Environment.Variables
+    expect(Object.keys(env).sort()).toEqual(['ADMIN_PASSWORD_PARAM', 'ADMIN_USERNAME', 'RUST_LOG', 'TABLE_NAME'])
+    t.resourceCountIs('AWS::SSM::Parameter', 0)
+  })
+})
+
+describe('data', () => {
+  it('table is retained, protected and backed up', () => {
+    t.hasResource('AWS::DynamoDB::GlobalTable', {
+      DeletionPolicy: 'Retain',
+      Properties: Match.objectLike({
+        TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+        // TableV2 sets these per replica.
+        Replicas: [
+          Match.objectLike({
+            DeletionProtectionEnabled: true,
+            PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+          }),
+        ],
+      }),
+    })
+  })
+})
+
+describe('static site', () => {
+  it('bucket blocks all public access, encrypts and enforces TLS', () => {
+    t.hasResourceProperties('AWS::S3::Bucket', {
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+      BucketEncryption: Match.anyValue(),
+      OwnershipControls: { Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] },
+    })
+    t.hasResourceProperties('AWS::S3::BucketPolicy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Effect: 'Deny', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }),
+        ]),
+      },
+    })
+  })
+
+  it('uses origin access control for both S3 and Lambda origins', () => {
+    const oacs = Object.values(t.findResources('AWS::CloudFront::OriginAccessControl'))
+    const types = oacs.map((o) => o.Properties.OriginAccessControlConfig.OriginAccessControlOriginType).sort()
+    expect(types).toEqual(['lambda', 's3'])
+    for (const o of oacs) expect(o.Properties.OriginAccessControlConfig.SigningBehavior).toBe('always')
+    const dist = Object.values(t.findResources('AWS::CloudFront::Distribution'))[0]!
+    const origins = dist.Properties.DistributionConfig.Origins
+    expect(origins).toHaveLength(2)
+    for (const o of origins) expect(o.OriginAccessControlId).toBeDefined()
+  })
+})
+
+describe('CloudFront', () => {
+  const config = () => Object.values(t.findResources('AWS::CloudFront::Distribution'))[0]!.Properties.DistributionConfig
+
+  it('serves HTTPS only and never caches the API', () => {
+    const c = config()
+    expect(c.DefaultCacheBehavior.ViewerProtocolPolicy).toBe('redirect-to-https')
+    const api = c.CacheBehaviors.find((b: { PathPattern: string }) => b.PathPattern === '/api/*')
+    expect(api.ViewerProtocolPolicy).toBe('https-only')
+    expect(api.CachePolicyId).toBe('4135ea2d-6df8-44a3-9df3-4b5a84be39ad') // Managed-CachingDisabled
+  })
+
+  it('every behavior gets the security headers policy', () => {
+    const c = config()
+    const ids = [c.DefaultCacheBehavior, ...c.CacheBehaviors].map((b) => JSON.stringify(b.ResponseHeadersPolicyId))
+    expect(new Set(ids).size).toBe(1)
+    expect(ids[0]).toContain('SecurityHeaders')
+  })
+
+  it('security headers: strict CSP, HSTS and friends', () => {
+    const [policy] = Object.values(t.findResources('AWS::CloudFront::ResponseHeadersPolicy'))
+    const cfg = policy!.Properties.ResponseHeadersPolicyConfig
+    const sec = cfg.SecurityHeadersConfig
+
+    const csp: string = sec.ContentSecurityPolicy.ContentSecurityPolicy
+    const directives = Object.fromEntries(csp.split('; ').map((d) => [d.split(' ')[0], d]))
+    expect(directives['default-src']).toBe("default-src 'self'")
+    expect(directives['script-src']).toBe("script-src 'self'") // no unsafe-inline / eval
+    expect(directives['object-src']).toBe("object-src 'none'")
+    expect(directives['base-uri']).toBe("base-uri 'none'")
+    expect(directives['frame-ancestors']).toBe("frame-ancestors 'none'")
+    expect(csp).not.toMatch(/unsafe-eval|\*/)
+    expect(sec.ContentSecurityPolicy.Override).toBe(true)
+
+    expect(sec.StrictTransportSecurity).toEqual({
+      AccessControlMaxAgeSec: 730 * 24 * 3600,
+      IncludeSubdomains: true,
+      Preload: true,
+      Override: true,
+    })
+    expect(sec.ContentTypeOptions.Override).toBe(true)
+    expect(sec.FrameOptions.FrameOption).toBe('DENY')
+    expect(sec.ReferrerPolicy.ReferrerPolicy).toBe('no-referrer')
+
+    const custom = Object.fromEntries(
+      cfg.CustomHeadersConfig.Items.map((h: { Header: string; Value: string }) => [h.Header, h.Value]),
+    )
+    expect(custom['Cross-Origin-Opener-Policy']).toBe('same-origin')
+    expect(custom['Permissions-Policy']).toContain('camera=()')
+    expect(cfg.RemoveHeadersConfig.Items).toEqual([{ Header: 'Server' }])
+  })
+})

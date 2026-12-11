@@ -6,6 +6,7 @@
 //! (DynamoDB deletes lazily, so we filter on read too).
 
 pub mod file;
+pub mod memory;
 #[cfg(feature = "aws")]
 pub mod dynamo;
 

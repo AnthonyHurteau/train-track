@@ -47,3 +47,13 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# argon2 is very slow unoptimized; keep tests and dev logins fast.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

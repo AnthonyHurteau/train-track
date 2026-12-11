@@ -10,8 +10,12 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 
 ## Commands
 - `pnpm dev` — API (:8787) + web (:5173, proxies /api) and opens the browser
+- `pnpm test` — all tests (`test:api` cargo, `test:web` / `test:infra` vitest)
 - `pnpm --filter web build` — typecheck + build; `cd api && cargo build --bin local`
 - `cd infra && CDK_DEFAULT_ACCOUNT=123456789012 npx cdk synth -q` — synth without an AWS account
+
+## Rules
+- Run `pnpm test` before every push; all tests must pass. Don't push on a red run.
 
 ## Gotchas
 - TypeScript is pinned to ~5.9: TS 7 breaks vue-tsc.

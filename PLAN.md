@@ -100,14 +100,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 ## Status (updated 2026-12-10)
 
 - [x] Phase 1 — foundation (commit a8786c9)
-- [ ] **Next: Phase 1 tests** — agreed scope:
-  - Rust: auth unit tests (hash/verify, token, cookie parse, sliding expiry, 180-day cap, lockout,
-    unknown-user path, revoke on password change); router tests via `tower::ServiceExt::oneshot`
-    with an in-memory store (CSRF, bad bodies, 401/429, `cache-control: no-store`); a shared
-    `Store` conformance suite (TTL, CreateOnly, prefix query) run against FileStore
-  - Web: Vitest + Vue Test Utils for `lib/api.ts` (CSRF + `x-amz-content-sha256`), auth store,
-    router guards, theme
-  - Infra: CDK `assertions` on security properties (Function URL AWS_IAM, S3 block public,
-    OAC, CSP/HSTS headers, Lambda IAM scoped to table)
-  - Root `pnpm test` running all three
-- [ ] Phase 2 — data + editor (then each later phase ships with its own tests)
+- [x] Phase 1 tests: Rust auth unit tests, router tests (oneshot + MemoryStore), Store
+  conformance suite (Memory + File); web Vitest (api, auth store, router guards, theme);
+  CDK assertions on security properties. Root `pnpm test` runs all three.
+- [ ] **Next: Phase 2** — data + editor (then each later phase ships with its own tests)

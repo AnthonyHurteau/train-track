@@ -191,3 +191,103 @@ impl FromRequestParts<AppState> for CurrentUser {
         Ok(CurrentUser { username, token, token_hash: hash })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::memory::MemoryStore;
+    use crate::Config;
+    use std::sync::Arc;
+
+    fn state(secure: bool) -> AppState {
+        AppState {
+            store: Arc::new(MemoryStore::new()),
+            config: Arc::new(Config { secure_cookies: secure, admin_username: "admin".into() }),
+        }
+    }
+
+    #[test]
+    fn hash_and_verify() {
+        let phc = hash_password("correct horse battery").unwrap();
+        assert!(phc.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+        assert!(verify_password("correct horse battery", &phc));
+        assert!(!verify_password("correct horse batterY", &phc));
+        assert!(!verify_password("", &phc));
+    }
+
+    #[test]
+    fn hashes_are_salted() {
+        assert_ne!(hash_password("same").unwrap(), hash_password("same").unwrap());
+    }
+
+    #[test]
+    fn verify_rejects_garbage_hash() {
+        assert!(!verify_password("x", ""));
+        assert!(!verify_password("x", "not-a-phc-string"));
+        verify_dummy("anything"); // must not panic
+    }
+
+    #[test]
+    fn tokens_are_url_safe_and_unique() {
+        let a = random_token(32);
+        assert_eq!(a.len(), 43);
+        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert_ne!(a, random_token(32));
+    }
+
+    #[test]
+    fn sha256_known_vector() {
+        assert_eq!(sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn read_cookie_parses_multiple_pairs_and_headers() {
+        let mut h = HeaderMap::new();
+        h.append(header::COOKIE, HeaderValue::from_static("a=1; tt_session=abc; b=2"));
+        h.append(header::COOKIE, HeaderValue::from_static("other=x"));
+        assert_eq!(read_cookie(&h, "tt_session"), Some("abc"));
+        assert_eq!(read_cookie(&h, "other"), Some("x"));
+        assert_eq!(read_cookie(&h, "tt"), None, "no prefix match");
+        assert_eq!(read_cookie(&HeaderMap::new(), "tt_session"), None);
+    }
+
+    #[test]
+    fn cookie_attributes_depend_on_secure_flag() {
+        let dev = session_cookie(&state(false), "tok");
+        let dev = dev.to_str().unwrap();
+        assert!(dev.starts_with("tt_session=tok;"));
+        assert!(dev.contains("HttpOnly") && dev.contains("SameSite=Strict") && dev.contains("Path=/"));
+        assert!(dev.contains(&format!("Max-Age={SESSION_IDLE_SECS}")));
+        assert!(!dev.contains("Secure"));
+
+        let prod = session_cookie(&state(true), "tok");
+        let prod = prod.to_str().unwrap();
+        assert!(prod.starts_with("__Host-session=tok;") && prod.ends_with("; Secure"));
+
+        let cleared = clear_cookie(&state(true));
+        let cleared = cleared.to_str().unwrap();
+        assert!(cleared.starts_with("__Host-session=;") && cleared.contains("Max-Age=0"));
+    }
+
+    #[tokio::test]
+    async fn session_lifecycle_and_revocation() {
+        let st = state(false);
+        let t1 = create_session(&st, "alice").await.unwrap();
+        let t2 = create_session(&st, "alice").await.unwrap();
+        let (h1, h2) = (sha256_hex(&t1), sha256_hex(&t2));
+
+        let s1 = st.store.get(&session_pk(&h1), "SESSION").await.unwrap().unwrap();
+        assert_eq!(s1["username"], "alice");
+        assert!(!s1.values().any(|v| v == &Value::from(t1.clone())), "raw token never stored");
+        assert_eq!(st.store.query(&user_pk("alice"), "SESS#").await.unwrap().len(), 2);
+
+        revoke_other_sessions(&st, "alice", Some(&h1)).await.unwrap();
+        assert!(st.store.get(&session_pk(&h1), "SESSION").await.unwrap().is_some());
+        assert!(st.store.get(&session_pk(&h2), "SESSION").await.unwrap().is_none());
+        assert_eq!(st.store.query(&user_pk("alice"), "SESS#").await.unwrap().len(), 1);
+
+        revoke_other_sessions(&st, "alice", None).await.unwrap();
+        assert!(st.store.get(&session_pk(&h1), "SESSION").await.unwrap().is_none());
+        assert!(st.store.query(&user_pk("alice"), "SESS#").await.unwrap().is_empty());
+    }
+}

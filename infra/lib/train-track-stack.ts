@@ -15,6 +15,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 export interface TrainTrackStackProps extends StackProps {
   reservedConcurrency?: number
+  /** Overridable for tests; default to the real build outputs. */
+  apiCodePath?: string
+  siteAssetPath?: string
 }
 
 export class TrainTrackStack extends Stack {
@@ -42,7 +45,7 @@ export class TrainTrackStack extends Stack {
       architecture: lambda.Architecture.ARM_64,
       handler: 'bootstrap',
       // Built by `pnpm build:api` (cargo lambda build --release --arm64).
-      code: lambda.Code.fromAsset(path.join(root, 'api/target/lambda/bootstrap')),
+      code: lambda.Code.fromAsset(props.apiCodePath ?? path.join(root, 'api/target/lambda/bootstrap')),
       memorySize: 512, // argon2 is CPU-bound; more memory = more CPU = faster logins
       timeout: Duration.seconds(10),
       reservedConcurrentExecutions: props.reservedConcurrency,
@@ -156,7 +159,7 @@ export class TrainTrackStack extends Stack {
     })
 
     new s3deploy.BucketDeployment(this, 'DeploySite', {
-      sources: [s3deploy.Source.asset(path.join(root, 'web/dist'))],
+      sources: [s3deploy.Source.asset(props.siteAssetPath ?? path.join(root, 'web/dist'))],
       destinationBucket: siteBucket,
       distribution,
       distributionPaths: ['/index.html', '/theme-init.js'],
