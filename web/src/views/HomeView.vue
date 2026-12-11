@@ -1,23 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { motion } from 'motion-v'
-import { Play, LogOut, Flame } from 'lucide-vue-next'
+import { ChevronRight, Clock, Flame, LogOut, Play, Plus } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
+import KeyBadge from '@/components/KeyBadge.vue'
 import { useAuth } from '@/stores/auth'
-import { useRouter } from 'vue-router'
+import { useLibrary } from '@/stores/library'
+import { estimateWorkoutMin } from '@/lib/format'
 
 const auth = useAuth()
+const lib = useLibrary()
 const router = useRouter()
 
-// Phase 1 placeholder: rotation comes from the API in Phase 2.
-const rotation = [
-  { key: 'A', name: 'Upper body · Push', focus: 'Chest · Shoulders · Triceps' },
-  { key: 'B', name: 'Legs & Core', focus: 'Quads · Glutes · Hamstrings' },
-  { key: 'C', name: 'Upper body · Pull', focus: 'Back · Biceps · Rear delts' },
-  { key: 'B', name: 'Legs & Core', focus: 'Quads · Glutes · Hamstrings' },
-]
-const nextUp = computed(() => rotation[0]!)
+const next = computed(() => lib.nextWorkout)
+const minutes = computed(() => (next.value ? estimateWorkoutMin(next.value, lib.exerciseById) : 0))
+const exerciseCount = computed(() => {
+  const ids = new Set(next.value?.blocks.flatMap((b) => b.items.map((i) => i.exerciseId)))
+  return ids.size
+})
+const addons = computed(() => next.value?.addons.map((id) => lib.workoutById.get(id)).filter((w) => !!w) ?? [])
+const rotation = computed(() => lib.rotation.order.map((id) => lib.workoutById.get(id)))
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -31,7 +35,7 @@ async function logout() {
 </script>
 
 <template>
-  <main class="ambient mx-auto min-h-dvh max-w-lg px-5 pt-6 pb-safe">
+  <main class="mx-auto max-w-lg px-5 pt-6 pb-32">
     <header class="mb-8 flex items-center justify-between">
       <div>
         <p class="text-sm text-fg-muted">{{ greeting }}</p>
@@ -50,6 +54,7 @@ async function logout() {
     </header>
 
     <motion.section
+      v-if="next"
       class="relative overflow-hidden rounded-[32px] bg-bg-elev p-6 ring-1 ring-border"
       :initial="{ opacity: 0, y: 30, scale: 0.97 }"
       :animate="{ opacity: 1, y: 0, scale: 1 }"
@@ -57,29 +62,48 @@ async function logout() {
     >
       <div class="absolute -top-24 -right-24 size-64 rounded-full bg-gradient-accent opacity-20 blur-3xl" />
       <p class="flex items-center gap-1.5 text-sm font-medium text-accent"><Flame class="size-4" /> Next up</p>
-      <div class="mt-3 flex items-end gap-4">
-        <span class="font-display text-8xl leading-none font-bold text-gradient">{{ nextUp.key }}</span>
-        <div class="pb-2">
-          <h2 class="font-display text-2xl font-semibold">{{ nextUp.name }}</h2>
-          <p class="text-sm text-fg-muted">{{ nextUp.focus }}</p>
+      <RouterLink :to="`/workouts/${next.id}`" class="group mt-3 flex items-end gap-4">
+        <span class="font-display text-8xl leading-none font-bold text-gradient">{{ next.key }}</span>
+        <div class="min-w-0 flex-1 pb-2">
+          <h2 class="font-display text-2xl font-semibold">{{ next.name }}</h2>
+          <p class="truncate text-sm text-fg-muted">{{ next.focus }}</p>
         </div>
+        <ChevronRight class="mb-3 size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
+      </RouterLink>
+      <div class="mt-5 flex flex-wrap gap-2 text-sm text-fg-muted">
+        <span class="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 ring-1 ring-border">
+          <Clock class="size-3.5" /> ≈ {{ minutes }} min
+        </span>
+        <span class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">{{ exerciseCount }} exercises</span>
+        <span v-for="a in addons" :key="a.id" class="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 ring-1 ring-border">
+          <Plus class="size-3.5" /> {{ a.name }}
+        </span>
       </div>
-      <Button size="lg" class="mt-6 w-full"><Play class="size-5 fill-current" /> Start workout</Button>
+      <!-- Session mode arrives in Phase 3. -->
+      <Button size="lg" class="mt-6 w-full" disabled><Play class="size-5 fill-current" /> Start workout</Button>
     </motion.section>
 
-    <section class="mt-8">
-      <h3 class="mb-3 text-sm font-medium tracking-wide text-fg-muted uppercase">Rotation</h3>
+    <section v-else class="rounded-[32px] bg-bg-elev p-6 text-center ring-1 ring-border">
+      <p class="text-fg-muted">Your rotation is empty.</p>
+      <RouterLink to="/workouts" class="mt-3 inline-block font-semibold text-accent">Set it up</RouterLink>
+    </section>
+
+    <section v-if="rotation.length" class="mt-8">
+      <div class="mb-3 flex items-baseline justify-between">
+        <h3 class="text-sm font-medium tracking-wide text-fg-muted uppercase">Rotation</h3>
+        <RouterLink to="/workouts" class="text-sm font-medium text-accent">Edit</RouterLink>
+      </div>
       <div class="flex gap-3">
         <motion.div
           v-for="(w, i) in rotation"
           :key="i"
           class="flex flex-1 flex-col items-center rounded-2xl py-4 ring-1"
-          :class="i === 0 ? 'bg-surface ring-accent/60' : 'ring-border'"
+          :class="i === lib.rotation.pointer ? 'bg-surface ring-accent/60' : 'ring-border'"
           :initial="{ opacity: 0, y: 12 }"
           :animate="{ opacity: 1, y: 0 }"
           :transition="{ delay: 0.15 + i * 0.06 }"
         >
-          <span class="font-display text-2xl font-bold" :class="i === 0 && 'text-gradient'">{{ w.key }}</span>
+          <span class="font-display text-2xl font-bold" :class="i === lib.rotation.pointer && 'text-gradient'">{{ w?.key ?? '?' }}</span>
           <span class="mt-0.5 text-[11px] text-fg-muted">Day {{ i + 1 }}</span>
         </motion.div>
       </div>

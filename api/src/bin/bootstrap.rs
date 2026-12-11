@@ -44,6 +44,7 @@ async fn main() -> Result<(), lambda_http::Error> {
 
     let sink = SsmSink { client: aws_sdk_ssm::Client::new(&aws), name: env("ADMIN_PASSWORD_PARAM")? };
     ensure_admin(store.as_ref(), &sink, &config.admin_username).await?;
+    train_track_api::library::ensure_program(store.as_ref(), &config.admin_username).await.map_err(anyhow::Error::from)?;
 
     let state = AppState { store, config: Arc::new(config) };
     lambda_http::run(app(state)).await

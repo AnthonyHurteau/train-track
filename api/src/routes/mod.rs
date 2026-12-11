@@ -1,4 +1,5 @@
 mod auth;
+mod library;
 
 use crate::error::ApiError;
 use crate::AppState;
@@ -17,7 +18,8 @@ pub const CSRF_VALUE: &str = "train-track";
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/health", get(|| async { Json(json!({ "ok": true })) }))
-        .merge(auth::router());
+        .merge(auth::router())
+        .merge(library::router());
 
     Router::new()
         .nest("/api", api)

@@ -7,6 +7,11 @@ const Stub = defineComponent({ render: () => null })
 vi.mock('@/views/LoginView.vue', () => ({ default: Stub }))
 vi.mock('@/views/PasswordView.vue', () => ({ default: Stub }))
 vi.mock('@/views/HomeView.vue', () => ({ default: Stub }))
+vi.mock('@/views/WorkoutsView.vue', () => ({ default: Stub }))
+vi.mock('@/views/WorkoutView.vue', () => ({ default: Stub }))
+vi.mock('@/views/ExercisesView.vue', () => ({ default: Stub }))
+vi.mock('@/views/ExerciseView.vue', () => ({ default: Stub }))
+vi.mock('@/layouts/AppShell.vue', () => ({ default: Stub }))
 
 /** A fresh router + store per test; the first navigation triggers the auth check. */
 async function setup(me: { status: number; body?: unknown }) {
@@ -56,6 +61,22 @@ describe('router guards', () => {
     expect(router.currentRoute.value.path).toBe('/password')
     await router.push('/password')
     expect(router.currentRoute.value.path).toBe('/password')
+  })
+
+  it('signed in: library pages resolve, with tabs hidden on detail pages', async () => {
+    const { router } = await setup(SIGNED_IN)
+    await router.push('/workouts/a')
+    expect(router.currentRoute.value.params).toEqual({ id: 'a' })
+    expect(router.currentRoute.value.meta.hideTabs).toBe(true)
+    await router.push('/exercises')
+    expect(router.currentRoute.value.path).toBe('/exercises')
+    expect(router.currentRoute.value.meta.hideTabs).toBeUndefined()
+  })
+
+  it('signed out: deep links remember where to go', async () => {
+    const { router } = await setup(SIGNED_OUT)
+    await router.push('/workouts/b')
+    expect(router.currentRoute.value.query).toEqual({ next: '/workouts/b' })
   })
 
   it('unknown paths redirect home', async () => {

@@ -17,6 +17,9 @@ pub enum ApiError {
     BadRequest(String),
     #[error("conflict")]
     Conflict,
+    /// Deleting something still referenced elsewhere.
+    #[error("{0}")]
+    InUse(String),
     #[error("too many attempts")]
     TooManyAttempts { retry_after: i64 },
     #[error(transparent)]
@@ -40,6 +43,7 @@ impl IntoResponse for ApiError {
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
             ApiError::Conflict => (StatusCode::CONFLICT, "conflict", self.to_string()),
+            ApiError::InUse(m) => (StatusCode::CONFLICT, "in_use", m.clone()),
             ApiError::TooManyAttempts { .. } => {
                 (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts", self.to_string())
             }

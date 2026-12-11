@@ -17,6 +17,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config { secure_cookies: false, admin_username: "admin".into() };
 
     ensure_admin(store.as_ref(), &FileSink(data_dir.join("admin-password.txt")), &config.admin_username).await?;
+    train_track_api::library::ensure_program(store.as_ref(), &config.admin_username).await.map_err(anyhow::Error::from)?;
 
     let state = AppState { store, config: Arc::new(config) };
     let addr = std::env::var("TT_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".into());

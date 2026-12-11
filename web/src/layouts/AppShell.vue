@@ -1,0 +1,79 @@
+<script setup lang="ts">
+/** Signed-in layout: page content + floating glass tab bar. Loads the library once. */
+import { computed, onMounted, ref } from 'vue'
+import { RouterView, useRoute } from 'vue-router'
+import { motion } from 'motion-v'
+import { Dumbbell, House, ListChecks } from 'lucide-vue-next'
+import { useLibrary } from '@/stores/library'
+
+const lib = useLibrary()
+const route = useRoute()
+const error = ref('')
+
+const tabs = [
+  { to: '/', label: 'Today', icon: House, match: (p: string) => p === '/' },
+  { to: '/workouts', label: 'Workouts', icon: ListChecks, match: (p: string) => p.startsWith('/workouts') },
+  { to: '/exercises', label: 'Exercises', icon: Dumbbell, match: (p: string) => p.startsWith('/exercises') },
+]
+const active = computed(() => tabs.findIndex((t) => t.match(route.path)))
+
+async function load() {
+  error.value = ''
+  try {
+    await lib.load()
+  } catch {
+    error.value = 'Could not load your workouts.'
+  }
+}
+onMounted(load)
+</script>
+
+<template>
+  <div class="ambient min-h-dvh">
+    <div v-if="error" class="grid min-h-dvh place-items-center px-6 text-center">
+      <div>
+        <p class="text-fg-muted">{{ error }}</p>
+        <button class="mt-4 font-semibold text-accent" @click="load">Try again</button>
+      </div>
+    </div>
+    <div v-else-if="!lib.loaded" class="mx-auto max-w-lg space-y-4 px-5 pt-20" aria-busy="true" aria-label="Loading">
+      <div v-for="i in 3" :key="i" class="h-28 animate-pulse rounded-[28px] bg-surface" :style="{ animationDelay: `${i * 120}ms` }" />
+    </div>
+    <RouterView v-else v-slot="{ Component, route: r }">
+      <Transition
+        mode="out-in"
+        enter-active-class="transition duration-300 ease-out"
+        enter-from-class="opacity-0 translate-y-2"
+        leave-active-class="transition duration-150 ease-in"
+        leave-to-class="opacity-0"
+      >
+        <component :is="Component" :key="r.path" />
+      </Transition>
+    </RouterView>
+
+    <nav
+      v-if="!route.meta.hideTabs"
+      class="glass fixed inset-x-0 bottom-4 z-30 mx-auto flex w-[min(22rem,calc(100%-2rem))] rounded-[26px] p-1.5 shadow-xl ring-1 ring-border"
+      style="bottom: max(1rem, env(safe-area-inset-bottom))"
+      aria-label="Main"
+    >
+      <RouterLink
+        v-for="(t, i) in tabs"
+        :key="t.to"
+        :to="t.to"
+        class="relative flex flex-1 flex-col items-center gap-0.5 rounded-[20px] py-2 text-[11px] font-medium transition-colors"
+        :class="active === i ? 'text-fg' : 'text-fg-muted hover:text-fg'"
+        :aria-current="active === i ? 'page' : undefined"
+      >
+        <motion.span
+          v-if="active === i"
+          layout-id="tab-pill"
+          class="absolute inset-0 rounded-[20px] bg-surface ring-1 ring-border"
+          :transition="{ type: 'spring', stiffness: 420, damping: 34 }"
+        />
+        <component :is="t.icon" class="relative size-5" :class="active === i && 'text-accent'" />
+        <span class="relative">{{ t.label }}</span>
+      </RouterLink>
+    </nav>
+  </div>
+</template>

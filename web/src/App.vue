@@ -11,7 +11,7 @@ import { RouterView } from 'vue-router'
       leave-active-class="transition duration-150 ease-in"
       leave-to-class="opacity-0"
     >
-      <component :is="Component" :key="route.path" />
+      <component :is="Component" :key="route.matched[0]?.path ?? route.path" />
     </Transition>
   </RouterView>
 </template>

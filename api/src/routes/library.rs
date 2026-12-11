@@ -1,0 +1,218 @@
+//! CRUD for exercises and workouts, and the rotation. All routes need a session.
+
+use crate::auth::CurrentUser;
+use crate::error::{ApiError, ApiResult};
+use crate::library::Library;
+use crate::model::{valid_id, Exercise, Rotation, Workout};
+use crate::store::{now_secs, PutMode};
+use crate::AppState;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{FromRequest, Path, Request, State};
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/library", get(library))
+        .route("/exercises", get(list_exercises).post(create_exercise))
+        .route("/exercises/{id}", get(get_exercise).put(update_exercise).delete(delete_exercise))
+        .route("/workouts", get(list_workouts).post(create_workout))
+        .route("/workouts/{id}", get(get_workout).put(update_workout).delete(delete_workout))
+        .route("/rotation", get(get_rotation).put(put_rotation))
+}
+
+/// JSON body that rejects unknown top-level fields. (Stored structs can't use
+/// `deny_unknown_fields` because stored items carry `pk`/`sk`.) Detects them by
+/// re-serializing the parsed value: every input key must survive the round trip.
+pub struct Strict<T>(pub T);
+
+impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Strict<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let Json(raw): Json<Value> =
+            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text()))?;
+        let parsed: T = serde_json::from_value(raw.clone()).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        if let (Value::Object(input), Ok(Value::Object(known))) = (&raw, serde_json::to_value(&parsed)) {
+            if let Some(k) = input.keys().find(|k| !known.contains_key(*k)) {
+                return Err(ApiError::BadRequest(format!("unknown field `{k}`")));
+            }
+        }
+        Ok(Strict(parsed))
+    }
+}
+
+fn check_id(id: &str) -> ApiResult<()> {
+    if valid_id(id) { Ok(()) } else { Err(ApiError::NotFound) }
+}
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_owned()
+}
+
+async fn library(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Json<Value>> {
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    Ok(Json(json!({
+        "exercises": lib.exercises().await?,
+        "workouts": lib.workouts().await?,
+        "rotation": lib.rotation().await?,
+    })))
+}
+
+// ── Exercises ──────────────────────────────────────────────────────────────
+
+async fn list_exercises(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Json<Vec<Exercise>>> {
+    Ok(Json(Library::new(s.store.as_ref(), &user.username).exercises().await?))
+}
+
+async fn get_exercise(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Exercise>> {
+    check_id(&id)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    Ok(Json(lib.exercise(&id).await?.ok_or(ApiError::NotFound)?))
+}
+
+async fn create_exercise(
+    State(s): State<AppState>,
+    user: CurrentUser,
+    Strict(mut e): Strict<Exercise>,
+) -> ApiResult<(StatusCode, Json<Exercise>)> {
+    e.validate().map_err(ApiError::BadRequest)?;
+    e.id = new_id();
+    let now = now_secs();
+    (e.created_at, e.updated_at) = (now, now);
+    Library::new(s.store.as_ref(), &user.username).put_exercise(&e, PutMode::CreateOnly).await?;
+    Ok((StatusCode::CREATED, Json(e)))
+}
+
+async fn update_exercise(
+    State(s): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Strict(mut e): Strict<Exercise>,
+) -> ApiResult<Json<Exercise>> {
+    check_id(&id)?;
+    e.validate().map_err(ApiError::BadRequest)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    let old = lib.exercise(&id).await?.ok_or(ApiError::NotFound)?;
+    if old.tracking != e.tracking {
+        // Targets in workouts depend on tracking; re-check them all.
+        let workouts = lib.workouts().await?;
+        for w in workouts.iter().filter(|w| w.exercise_ids().any(|x| x == id)) {
+            for b in &w.blocks {
+                for item in b.items.iter().filter(|i| i.exercise_id == id) {
+                    item.validate(e.tracking).map_err(|err| {
+                        ApiError::BadRequest(format!("used in “{}” with an incompatible target: {err}", w.name))
+                    })?;
+                }
+            }
+        }
+    }
+    e.id = id;
+    e.created_at = old.created_at;
+    e.updated_at = now_secs();
+    lib.put_exercise(&e, PutMode::Overwrite).await?;
+    Ok(Json(e))
+}
+
+async fn delete_exercise(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    check_id(&id)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    lib.exercise(&id).await?.ok_or(ApiError::NotFound)?;
+    let users: Vec<String> =
+        lib.workouts().await?.into_iter().filter(|w| w.exercise_ids().any(|x| x == id)).map(|w| w.name).collect();
+    if !users.is_empty() {
+        return Err(ApiError::InUse(format!("used in {}", users.join(", "))));
+    }
+    lib.delete_exercise(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Workouts ───────────────────────────────────────────────────────────────
+
+async fn list_workouts(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Json<Vec<Workout>>> {
+    Ok(Json(Library::new(s.store.as_ref(), &user.username).workouts().await?))
+}
+
+async fn get_workout(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Workout>> {
+    check_id(&id)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    Ok(Json(lib.workout(&id).await?.ok_or(ApiError::NotFound)?))
+}
+
+/// Validate exercise references and addons against what the user owns.
+async fn validate_workout(lib: &Library<'_>, w: &Workout) -> ApiResult<()> {
+    let tracking: HashMap<String, _> = lib.exercises().await?.into_iter().map(|e| (e.id, e.tracking)).collect();
+    w.validate(|id| tracking.get(id).copied()).map_err(ApiError::BadRequest)?;
+    for a in &w.addons {
+        if lib.workout(a).await?.is_none() {
+            return Err(ApiError::BadRequest(format!("unknown addon workout '{a}'")));
+        }
+    }
+    Ok(())
+}
+
+async fn create_workout(
+    State(s): State<AppState>,
+    user: CurrentUser,
+    Strict(mut w): Strict<Workout>,
+) -> ApiResult<(StatusCode, Json<Workout>)> {
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    w.id = new_id();
+    validate_workout(&lib, &w).await?;
+    let now = now_secs();
+    (w.created_at, w.updated_at) = (now, now);
+    lib.put_workout(&w, PutMode::CreateOnly).await?;
+    Ok((StatusCode::CREATED, Json(w)))
+}
+
+async fn update_workout(
+    State(s): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Strict(mut w): Strict<Workout>,
+) -> ApiResult<Json<Workout>> {
+    check_id(&id)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    let old = lib.workout(&id).await?.ok_or(ApiError::NotFound)?;
+    w.id = id;
+    validate_workout(&lib, &w).await?;
+    w.created_at = old.created_at;
+    w.updated_at = now_secs();
+    lib.put_workout(&w, PutMode::Overwrite).await?;
+    Ok(Json(w))
+}
+
+async fn delete_workout(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    check_id(&id)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    lib.workout(&id).await?.ok_or(ApiError::NotFound)?;
+    if lib.rotation().await?.order.contains(&id) {
+        return Err(ApiError::InUse("remove it from the rotation first".into()));
+    }
+    let parents: Vec<String> =
+        lib.workouts().await?.into_iter().filter(|w| w.addons.contains(&id)).map(|w| w.name).collect();
+    if !parents.is_empty() {
+        return Err(ApiError::InUse(format!("added after {}", parents.join(", "))));
+    }
+    lib.delete_workout(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Rotation ───────────────────────────────────────────────────────────────
+
+async fn get_rotation(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Json<Rotation>> {
+    Ok(Json(Library::new(s.store.as_ref(), &user.username).rotation().await?))
+}
+
+async fn put_rotation(State(s): State<AppState>, user: CurrentUser, Strict(r): Strict<Rotation>) -> ApiResult<Json<Rotation>> {
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    let ids: Vec<String> = lib.workouts().await?.into_iter().map(|w| w.id).collect();
+    r.validate(|id| ids.iter().any(|x| x == id)).map_err(ApiError::BadRequest)?;
+    lib.put_rotation(&r, PutMode::Overwrite).await?;
+    Ok(Json(r))
+}

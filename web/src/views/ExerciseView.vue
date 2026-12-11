@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { motion } from 'motion-v'
+import { ArrowLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
+import Button from '@/components/ui/Button.vue'
+import TextField from '@/components/ui/TextField.vue'
+import TextArea from '@/components/ui/TextArea.vue'
+import Segmented from '@/components/ui/Segmented.vue'
+import Switch from '@/components/ui/Switch.vue'
+import Sheet from '@/components/ui/Sheet.vue'
+import KeyBadge from '@/components/KeyBadge.vue'
+import MuscleChips from '@/components/MuscleChips.vue'
+import MusclePicker from '@/components/editor/MusclePicker.vue'
+import { useLibrary } from '@/stores/library'
+import { ApiError } from '@/lib/api'
+import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
+import type { Equipment, ExerciseInput, Tracking } from '@/lib/types'
+
+const props = defineProps<{ id: string }>()
+const lib = useLibrary()
+const router = useRouter()
+
+const isNew = computed(() => props.id === 'new')
+const saved = computed(() => lib.exerciseById.get(props.id))
+const editing = ref(false)
+const draft = ref<ExerciseInput | null>(null)
+watch(
+  () => props.id,
+  () => {
+    editing.value = isNew.value
+    draft.value = isNew.value ? blankExercise() : null
+  },
+  { immediate: true },
+)
+
+const usedIn = computed(() => (saved.value ? lib.usedIn(saved.value.id) : []))
+const dirty = computed(() => {
+  if (!editing.value || !draft.value) return false
+  return isNew.value || !saved.value || JSON.stringify(cleanInput(draft.value)) !== JSON.stringify(toInput(saved.value))
+})
+const problem = computed(() => (draft.value ? exerciseProblem(draft.value) : ''))
+
+const trackingOptions: { value: Tracking; label: string }[] = [
+  { value: 'reps', label: 'Reps' },
+  { value: 'time', label: 'Time' },
+]
+const equipmentOptions: { value: Equipment; label: string }[] = [
+  { value: 'dumbbell', label: 'Dumbbell' },
+  { value: 'bodyweight', label: 'Body' },
+  { value: 'bike', label: 'Bike' },
+  { value: 'gripper', label: 'Gripper' },
+]
+
+function startEdit() {
+  if (!saved.value) return
+  draft.value = toInput(saved.value)
+  editing.value = true
+}
+function discard() {
+  if (isNew.value) return router.replace('/exercises')
+  editing.value = false
+  draft.value = null
+}
+
+const saving = ref(false)
+const error = ref('')
+async function save() {
+  if (!draft.value || problem.value) return
+  saving.value = true
+  error.value = ''
+  try {
+    const input = cleanInput(draft.value)
+    if (isNew.value) {
+      const e = await lib.createExercise(input)
+      editing.value = false
+      await router.replace(`/exercises/${e.id}`)
+    } else {
+      await lib.updateExercise(props.id, input)
+      editing.value = false
+      draft.value = null
+    }
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : 'Could not save.'
+  } finally {
+    saving.value = false
+  }
+}
+onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm('Discard unsaved changes?') : true))
+
+const deleteOpen = ref(false)
+const deleteError = ref('')
+async function confirmDelete() {
+  deleteError.value = ''
+  try {
+    await lib.deleteExercise(props.id)
+    deleteOpen.value = false
+    router.replace('/exercises')
+  } catch (e) {
+    deleteError.value = e instanceof ApiError ? e.message : 'Could not delete.'
+  }
+}
+</script>
+
+<template>
+  <main class="mx-auto max-w-lg px-5 pt-4" :class="editing ? 'pb-36' : 'pb-16'">
+    <nav class="mb-4 flex items-center justify-between">
+      <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back" @click="router.back()">
+        <ArrowLeft class="size-5" />
+      </button>
+      <div v-if="saved && !editing" class="flex gap-1">
+        <Button variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
+        <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
+      </div>
+    </nav>
+
+    <div v-if="!editing && !saved" class="py-24 text-center text-fg-muted">
+      Exercise not found. <RouterLink to="/exercises" class="font-semibold text-accent">Back</RouterLink>
+    </div>
+
+    <!-- View -->
+    <motion.article v-else-if="!editing && saved" :initial="{ opacity: 0, y: 12 }" :animate="{ opacity: 1, y: 0 }">
+      <h1 class="font-display text-3xl leading-tight font-bold tracking-tight">{{ saved.name }}</h1>
+      <p class="mt-1 text-sm text-fg-muted capitalize">
+        {{ saved.equipment }} · {{ saved.tracking === 'time' ? 'timed' : 'reps' }}<template v-if="saved.perSide"> · per side</template>
+      </p>
+
+      <!-- Animation placeholder until Phase 4. -->
+      <div class="relative mt-5 grid aspect-[16/10] place-items-center overflow-hidden rounded-[28px] bg-bg-elev ring-1 ring-border">
+        <div class="absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,var(--glow),transparent_60%)]" />
+        <p class="relative text-sm text-fg-muted">Animation coming soon</p>
+      </div>
+
+      <p v-if="saved.description" class="mt-5 leading-relaxed">{{ saved.description }}</p>
+
+      <section v-if="saved.cues.length" class="mt-6">
+        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Cues</h2>
+        <ul class="space-y-2">
+          <li v-for="c in saved.cues" :key="c" class="flex gap-3 rounded-2xl bg-bg-elev px-4 py-3 ring-1 ring-border">
+            <span class="mt-2 size-1.5 shrink-0 rounded-full bg-gradient-accent" />{{ c }}
+          </li>
+        </ul>
+      </section>
+
+      <section class="mt-6">
+        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Muscles</h2>
+        <MuscleChips :main="saved.muscles.main" :helps="saved.muscles.helps" size="md" />
+      </section>
+
+      <section v-if="usedIn.length" class="mt-6">
+        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Used in</h2>
+        <div class="space-y-2">
+          <RouterLink v-for="w in usedIn" :key="w.id" :to="`/workouts/${w.id}`" class="group flex items-center gap-3 rounded-[22px] bg-bg-elev p-3 ring-1 ring-border transition hover:ring-accent/40">
+            <KeyBadge :letter="w.key" size="sm" />
+            <span class="flex-1 font-medium">{{ w.name }}</span>
+            <ChevronRight class="size-4 text-fg-muted transition group-hover:translate-x-0.5" />
+          </RouterLink>
+        </div>
+      </section>
+    </motion.article>
+
+    <!-- Edit -->
+    <form v-else-if="draft" class="space-y-4" @submit.prevent="save">
+      <h1 class="font-display text-2xl font-bold">{{ isNew ? 'New exercise' : 'Edit exercise' }}</h1>
+      <TextField v-model="draft.name" label="Name" />
+      <TextArea v-model="draft.description" label="How to do it" :maxlength="600" />
+
+      <div>
+        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">Cues</p>
+        <TransitionGroup tag="ul" class="space-y-2" enter-active-class="transition duration-200" enter-from-class="opacity-0 -translate-y-1" leave-active-class="transition duration-150" leave-to-class="opacity-0">
+          <li v-for="(_, i) in draft.cues" :key="i" class="flex items-center gap-2">
+            <input v-model="draft.cues[i]" maxlength="140" class="h-12 flex-1 rounded-2xl bg-surface px-4 ring-1 ring-border outline-none focus:bg-bg-elev focus:ring-2 focus:ring-accent" :aria-label="`Cue ${i + 1}`" />
+            <button type="button" class="grid size-10 place-items-center rounded-xl text-fg-muted hover:text-danger" aria-label="Remove cue" @click="draft.cues.splice(i, 1)"><X class="size-4" /></button>
+          </li>
+        </TransitionGroup>
+        <button v-if="draft.cues.length < 8" type="button" class="mt-2 inline-flex items-center gap-1.5 px-1 text-sm font-medium text-accent" @click="draft.cues.push('')">
+          <Plus class="size-4" /> Add cue
+        </button>
+      </div>
+
+      <div>
+        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">Tracked by</p>
+        <Segmented v-model="draft.tracking" :options="trackingOptions" label="Tracked by" />
+      </div>
+      <div>
+        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">Equipment</p>
+        <Segmented v-model="draft.equipment" :options="equipmentOptions" label="Equipment" />
+      </div>
+      <Switch v-model="draft.perSide" label="One side at a time" hint="Reps or time are per arm / leg" />
+
+      <div>
+        <p class="mb-2 px-1 text-sm font-medium text-fg-muted">Muscles</p>
+        <MusclePicker v-model="draft.muscles" />
+      </div>
+    </form>
+
+    <Transition enter-active-class="transition duration-[420ms] ease-[var(--ease-spring)]" enter-from-class="translate-y-[150%]"
+      leave-active-class="transition duration-200" leave-to-class="translate-y-[150%]">
+      <div v-if="editing" class="glass fixed inset-x-0 z-30 mx-auto w-[min(32rem,calc(100%-2rem))] rounded-[26px] p-2 shadow-xl ring-1 ring-border"
+        style="bottom: max(1rem, env(safe-area-inset-bottom))">
+        <p v-if="error || (dirty && problem)" class="px-3 pt-1 pb-2 text-sm" :class="error ? 'text-danger' : 'text-fg-muted'" role="status">{{ error || problem }}</p>
+        <div class="flex gap-2">
+          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty ? 'Discard' : 'Done' }}</Button>
+          <Button class="flex-1" :loading="saving" :disabled="!dirty || !!problem" @click="save">Save</Button>
+        </div>
+      </div>
+    </Transition>
+
+    <Sheet v-model:open="deleteOpen" :title="`Delete ${saved?.name ?? 'exercise'}?`">
+      <p v-if="usedIn.length" class="pb-2 text-sm text-fg-muted">Remove it from {{ usedIn.map((w) => w.name).join(', ') }} first.</p>
+      <p v-if="deleteError" class="pb-2 text-sm text-danger" role="alert">{{ deleteError }}</p>
+      <template #footer>
+        <Button variant="secondary" class="flex-1" @click="deleteOpen = false">Cancel</Button>
+        <Button class="flex-1" :disabled="usedIn.length > 0" @click="confirmDelete">Delete</Button>
+      </template>
+    </Sheet>
+  </main>
+</template>

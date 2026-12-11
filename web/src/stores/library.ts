@@ -1,0 +1,82 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import { api } from '@/lib/api'
+import type { Exercise, ExerciseInput, Library, Rotation, Workout, WorkoutInput } from '@/lib/types'
+
+export const useLibrary = defineStore('library', () => {
+  const exercises = ref<Exercise[]>([])
+  const workouts = ref<Workout[]>([])
+  const rotation = ref<Rotation>({ order: [], pointer: 0 })
+  const loaded = ref(false)
+  let inflight: Promise<void> | null = null
+
+  const exerciseById = computed(() => new Map(exercises.value.map((e) => [e.id, e])))
+  const workoutById = computed(() => new Map(workouts.value.map((w) => [w.id, w])))
+
+  const nextWorkout = computed(() => workoutById.value.get(rotation.value.order[rotation.value.pointer] ?? ''))
+
+  /** Workouts that use an exercise (for "Used in" and delete guards). */
+  function usedIn(exerciseId: string): Workout[] {
+    return workouts.value.filter((w) => w.blocks.some((b) => b.items.some((i) => i.exerciseId === exerciseId)))
+  }
+
+  /** Loads once; later calls reuse the result unless `force`. */
+  function load(force = false): Promise<void> {
+    if (loaded.value && !force) return Promise.resolve()
+    inflight ??= api
+      .get<Library>('/library')
+      .then((lib) => {
+        exercises.value = lib.exercises
+        workouts.value = lib.workouts
+        rotation.value = lib.rotation
+        loaded.value = true
+      })
+      .finally(() => (inflight = null))
+    return inflight
+  }
+
+  function upsert<T extends { id: string }>(list: T[], item: T, sort: (a: T, b: T) => number): T[] {
+    return [...list.filter((x) => x.id !== item.id), item].sort(sort)
+  }
+  const byName = (a: Exercise, b: Exercise) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  const byKey = (a: Workout, b: Workout) => a.key.localeCompare(b.key) || a.name.localeCompare(b.name)
+
+  async function createExercise(input: ExerciseInput) {
+    const e = await api.post<Exercise>('/exercises', input)
+    exercises.value = upsert(exercises.value, e, byName)
+    return e
+  }
+  async function updateExercise(id: string, input: ExerciseInput) {
+    const e = await api.put<Exercise>(`/exercises/${id}`, input)
+    exercises.value = upsert(exercises.value, e, byName)
+    return e
+  }
+  async function deleteExercise(id: string) {
+    await api.del(`/exercises/${id}`)
+    exercises.value = exercises.value.filter((e) => e.id !== id)
+  }
+
+  async function createWorkout(input: WorkoutInput) {
+    const w = await api.post<Workout>('/workouts', input)
+    workouts.value = upsert(workouts.value, w, byKey)
+    return w
+  }
+  async function updateWorkout(id: string, input: WorkoutInput) {
+    const w = await api.put<Workout>(`/workouts/${id}`, input)
+    workouts.value = upsert(workouts.value, w, byKey)
+    return w
+  }
+  async function deleteWorkout(id: string) {
+    await api.del(`/workouts/${id}`)
+    workouts.value = workouts.value.filter((w) => w.id !== id)
+  }
+
+  async function saveRotation(r: Rotation) {
+    rotation.value = await api.put<Rotation>('/rotation', r)
+  }
+
+  return {
+    exercises, workouts, rotation, loaded, exerciseById, workoutById, nextWorkout, usedIn, load,
+    createExercise, updateExercise, deleteExercise, createWorkout, updateWorkout, deleteWorkout, saveRotation,
+  }
+})

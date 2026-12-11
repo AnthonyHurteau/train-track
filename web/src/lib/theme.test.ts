@@ -57,15 +57,27 @@ describe('theme', () => {
     expect(isDark()).toBe(false)
   })
 
-  it('cycle goes system → dark → light → system and persists', async () => {
-    stubMatchMedia(false)
-    const { mode, cycle } = await load()
+  it('every toggle flips the look; matching the OS returns to system', async () => {
+    stubMatchMedia(true) // OS is dark
+    const { mode, toggle } = await load()
     const seen: string[] = []
     for (let i = 0; i < 3; i++) {
-      cycle()
+      toggle()
       await nextTick()
       seen.push(`${mode.value}:${isDark()}:${localStorage.getItem('tt-theme')}`)
     }
-    expect(seen).toEqual(['dark:true:dark', 'light:false:light', 'system:false:system'])
+    expect(seen).toEqual(['light:false:light', 'system:true:system', 'light:false:light'])
+  })
+
+  it('from a forced mode that matches the OS, toggling still flips', async () => {
+    stubMatchMedia(false) // OS is light
+    localStorage.setItem('tt-theme', 'light')
+    const { mode, toggle } = await load()
+    toggle()
+    await nextTick()
+    expect([mode.value, isDark()]).toEqual(['dark', true])
+    toggle()
+    await nextTick()
+    expect([mode.value, isDark()]).toEqual(['system', false])
   })
 })

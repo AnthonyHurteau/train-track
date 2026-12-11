@@ -103,4 +103,10 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - [x] Phase 1 tests: Rust auth unit tests, router tests (oneshot + MemoryStore), Store
   conformance suite (Memory + File); web Vitest (api, auth store, router guards, theme);
   CDK assertions on security properties. Root `pnpm test` runs all three.
-- [ ] **Next: Phase 2** — data + editor (then each later phase ships with its own tests)
+- [x] Phase 2 — data + editor: typed model + validation (`api/src/model.rs`), CRUD routes for
+  exercises/workouts/rotation, `/api/library`, program seeded from the PDF (`api/seed/program.json`:
+  A, B, C, optional D, forearm finisher F; rotation A→B→C→B) on first start. Web: tab shell,
+  Today from the real rotation, workout editor (reorder, superset link/split, targets + tempo,
+  add exercise, duplicate, delete), exercise library + editor, rotation editor. Tests at every layer.
+- [ ] **Next: Phase 3** — tracking (session mode, logging, rest timer, plate builder, history)
+- Known: `cargo build --features aws` needs rustc ≥ 1.94 (aws-sdk); local toolchain is 1.91 → `rustup update` before deploying.

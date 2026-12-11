@@ -1,0 +1,76 @@
+import type { Block, BlockItem, Exercise, Tempo, Workout } from './types'
+
+export function formatDuration(sec: number): string {
+  if (sec < 60) return `${sec} sec`
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return s ? `${m}:${String(s).padStart(2, '0')} min` : `${m} min`
+}
+
+export function formatTempo(t: Tempo): string {
+  return `${t.down}-${t.pauseBottom}-${t.up}-${t.pauseTop}`
+}
+
+/** "12–15", "15+", "To failure", "40 sec" — plus "per side" where it applies. */
+export function formatTarget(item: BlockItem, ex?: Pick<Exercise, 'perSide'>): string {
+  let t: string
+  if (item.durationSec !== undefined) t = formatDuration(item.durationSec)
+  else if (item.toFailure) t = 'To failure'
+  else if (item.repMin !== undefined && item.repMax !== undefined && item.repMax !== item.repMin)
+    t = `${item.repMin}–${item.repMax}`
+  else if (item.repMin !== undefined) t = `${item.repMin}`
+  else t = '—'
+  return ex?.perSide && t !== '—' ? `${t} / side` : t
+}
+
+export function blockLabel(b: Block): string {
+  if (b.kind === 'warmup') return 'Warm-up'
+  if (b.kind === 'finisher') return 'Finisher'
+  if (b.items.length >= 3) return 'Circuit'
+  if (b.items.length === 2) return 'Superset'
+  return 'Straight sets'
+}
+
+const DEFAULT_SEC_PER_REP = 3
+const SWITCH_SEC = 10
+
+function tempoSec(t?: Tempo) {
+  return t ? Math.max(1, t.down + t.pauseBottom + t.up + t.pauseTop) : DEFAULT_SEC_PER_REP
+}
+
+/** Rough work + rest time of one pass through an item. */
+function itemSec(item: BlockItem, ex?: Exercise): number {
+  const sides = ex?.perSide ? 2 : 1
+  let work: number
+  if (item.durationSec !== undefined) work = item.durationSec
+  else if (item.toFailure) work = 15 * DEFAULT_SEC_PER_REP
+  else {
+    const reps = ((item.repMin ?? 10) + (item.repMax ?? item.repMin ?? 10)) / 2
+    work = reps * tempoSec(item.tempo)
+  }
+  return work * sides + (sides - 1) * SWITCH_SEC + (item.restSec ?? SWITCH_SEC)
+}
+
+export function estimateBlockSec(b: Block, exercises: Map<string, Exercise>): number {
+  const round = b.items.reduce((s, i) => s + itemSec(i, exercises.get(i.exerciseId)), 0)
+  return b.rounds * round + Math.max(0, b.rounds - 1) * b.restSec
+}
+
+export function estimateWorkoutMin(w: Workout, exercises: Map<string, Exercise>): number {
+  const sec = w.blocks.reduce((s, b) => s + estimateBlockSec(b, exercises), 0)
+  // Transition between blocks.
+  return Math.round((sec + Math.max(0, w.blocks.length - 1) * 60) / 60)
+}
+
+/** "3 supersets · finisher", "1 circuit · finisher", "6 exercises". Warm-ups are left out. */
+export function summarizeBlocks(w: Pick<Workout, 'blocks'>): string {
+  const counts = new Map<string, number>()
+  for (const b of w.blocks) {
+    if (b.kind === 'warmup') continue
+    const label = b.kind === 'finisher' ? 'finisher' : b.items.length === 1 ? 'exercise' : blockLabel(b).toLowerCase()
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  return [...counts]
+    .map(([label, n]) => (label === 'finisher' && n === 1 ? label : `${n} ${label}${n === 1 ? '' : 's'}`))
+    .join(' · ')
+}

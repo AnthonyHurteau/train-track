@@ -1,0 +1,256 @@
+//! Router tests for exercises, workouts and the rotation over the seeded program.
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tower::ServiceExt;
+use train_track_api::auth::{hash_password, user_pk};
+use train_track_api::library::ensure_program;
+use train_track_api::store::memory::MemoryStore;
+use train_track_api::store::{PutMode, Store};
+use train_track_api::{app, AppState, Config};
+
+struct H {
+    state: AppState,
+    token: String,
+}
+
+impl H {
+    async fn new() -> Self {
+        let store = Arc::new(MemoryStore::new());
+        let Value::Object(p) = json!({"pk": user_pk("admin"), "sk": "PROFILE", "username": "admin",
+            "passwordHash": hash_password("pw-for-tests-123").unwrap()}) else { unreachable!() };
+        store.put(p, PutMode::Overwrite).await.unwrap();
+        ensure_program(store.as_ref(), "admin").await.unwrap();
+        let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into() }) };
+        let mut h = H { state, token: String::new() };
+        let res = h.raw(Method::POST, "/api/auth/login", Some(json!({"username": "admin", "password": "pw-for-tests-123"})), false).await;
+        assert_eq!(res.0, StatusCode::OK);
+        h.token = res.2.expect("cookie");
+        h
+    }
+
+    async fn raw(&self, m: Method, uri: &str, body: Option<Value>, auth: bool) -> (StatusCode, Value, Option<String>) {
+        let mut b = Request::builder().method(m).uri(uri).header("x-requested-with", "train-track");
+        if auth {
+            b = b.header(header::COOKIE, format!("tt_session={}", self.token));
+        }
+        let req = match body {
+            Some(v) => b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let res = app(self.state.clone()).oneshot(req).await.unwrap();
+        let status = res.status();
+        let cookie = res.headers().get(header::SET_COOKIE).and_then(|v| v.to_str().ok()).and_then(|v| {
+            v.strip_prefix("tt_session=").map(|r| r.split(';').next().unwrap().to_owned())
+        });
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null), cookie)
+    }
+
+    async fn call(&self, m: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let (s, v, _) = self.raw(m, uri, body, true).await;
+        (s, v)
+    }
+    async fn get(&self, uri: &str) -> (StatusCode, Value) {
+        self.call(Method::GET, uri, None).await
+    }
+}
+
+fn new_exercise() -> Value {
+    json!({"name": "Zottman curl", "muscles": {"main": ["biceps"], "helps": ["forearmExtensors"]},
+           "tracking": "reps", "equipment": "dumbbell", "cues": ["Rotate at the top"]})
+}
+
+#[tokio::test]
+async fn library_routes_require_a_session() {
+    let h = H::new().await;
+    for (m, uri) in [
+        (Method::GET, "/api/library"),
+        (Method::GET, "/api/exercises"),
+        (Method::POST, "/api/exercises"),
+        (Method::GET, "/api/workouts/a"),
+        (Method::PUT, "/api/workouts/a"),
+        (Method::DELETE, "/api/exercises/plank"),
+        (Method::PUT, "/api/rotation"),
+    ] {
+        let (s, _, _) = h.raw(m.clone(), uri, Some(json!({})), false).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{m} {uri}");
+    }
+}
+
+#[tokio::test]
+async fn library_returns_the_seeded_program() {
+    let h = H::new().await;
+    let (s, lib) = h.get("/api/library").await;
+    assert_eq!(s, StatusCode::OK);
+    let keys: Vec<_> = lib["workouts"].as_array().unwrap().iter().map(|w| w["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["A", "B", "C", "D", "F"]);
+    assert_eq!(lib["rotation"], json!({"order": ["a", "b", "c", "b"], "pointer": 0}));
+    let names: Vec<_> = lib["exercises"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap().to_owned()).collect();
+    let mut sorted = names.clone();
+    sorted.sort_by_key(|n| n.to_lowercase());
+    assert_eq!(names, sorted, "exercises sorted by name");
+    assert!(lib["exercises"][0].get("pk").is_none(), "storage keys not leaked");
+}
+
+#[tokio::test]
+async fn exercise_crud() {
+    let h = H::new().await;
+    let (s, created) = h.call(Method::POST, "/api/exercises", Some(new_exercise())).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let id = created["id"].as_str().unwrap().to_owned();
+    assert_eq!(id.len(), 12);
+    assert!(created["createdAt"].as_i64().unwrap() > 0);
+
+    let (s, got) = h.get(&format!("/api/exercises/{id}")).await;
+    assert_eq!((s, &got["name"]), (StatusCode::OK, &json!("Zottman curl")));
+
+    let mut edit = new_exercise();
+    edit["name"] = json!("Zottman curl (slow)");
+    edit["id"] = json!("ignored-client-id");
+    edit["createdAt"] = json!(1);
+    let (s, updated) = h.call(Method::PUT, &format!("/api/exercises/{id}"), Some(edit)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(updated["id"], json!(id), "path id wins");
+    assert_eq!(updated["createdAt"], created["createdAt"], "server-owned timestamp kept");
+    assert_eq!(updated["name"], "Zottman curl (slow)");
+
+    assert_eq!(h.call(Method::DELETE, &format!("/api/exercises/{id}"), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(h.get(&format!("/api/exercises/{id}")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(h.call(Method::DELETE, &format!("/api/exercises/{id}"), None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn exercise_input_is_validated() {
+    let h = H::new().await;
+    let mut unknown = new_exercise();
+    unknown["isAdmin"] = json!(true);
+    let mut bad_muscle = new_exercise();
+    bad_muscle["muscles"]["main"] = json!(["spleen"]);
+    let mut empty_name = new_exercise();
+    empty_name["name"] = json!("");
+    for body in [unknown, bad_muscle, empty_name, json!([]), json!({})] {
+        let (s, v) = h.call(Method::POST, "/api/exercises", Some(body.clone())).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(v["error"], "bad_request");
+    }
+    assert_eq!(h.get("/api/exercises/Not%20An%20Id").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(h.call(Method::PUT, "/api/exercises/missing", Some(new_exercise())).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn exercise_in_use_cannot_be_deleted() {
+    let h = H::new().await;
+    let (s, v) = h.call(Method::DELETE, "/api/exercises/floor-press", None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(v["error"], "in_use");
+    assert!(v["message"].as_str().unwrap().contains("Upper body · Push"));
+}
+
+#[tokio::test]
+async fn changing_tracking_must_keep_workouts_valid() {
+    let h = H::new().await;
+    // Plank is timed in A; making it rep-based would orphan "durationSec: 40"... which reps allow, so OK.
+    let (_, mut plank) = h.get("/api/exercises/plank").await;
+    for k in ["id", "createdAt", "updatedAt"] {
+        plank.as_object_mut().unwrap().remove(k);
+    }
+    plank["tracking"] = json!("reps");
+    assert_eq!(h.call(Method::PUT, "/api/exercises/plank", Some(plank)).await.0, StatusCode::OK);
+
+    // Floor press has a rep range in A; making it timed would break that target.
+    let (_, mut fp) = h.get("/api/exercises/floor-press").await;
+    fp["tracking"] = json!("time");
+    let (s, v) = h.call(Method::PUT, "/api/exercises/floor-press", Some(fp)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(v["message"].as_str().unwrap().contains("Upper body · Push"), "{v}");
+}
+
+fn simple_workout() -> Value {
+    json!({"key": "E", "name": "Arms", "blocks": [
+        {"kind": "main", "rounds": 3, "restSec": 60, "items": [
+            {"exerciseId": "biceps-curl", "repMin": 10, "repMax": 12},
+            {"exerciseId": "overhead-triceps-extension", "repMin": 12, "repMax": 15}]}]})
+}
+
+#[tokio::test]
+async fn workout_crud_and_duplicate() {
+    let h = H::new().await;
+    let (s, w) = h.call(Method::POST, "/api/workouts", Some(simple_workout())).await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    let id = w["id"].as_str().unwrap().to_owned();
+    assert_eq!(w["status"], "active");
+
+    // Duplicate = GET + POST with a new name.
+    let (_, mut a) = h.get("/api/workouts/a").await;
+    a["name"] = json!("Push (copy)");
+    let (s, copy) = h.call(Method::POST, "/api/workouts", Some(a.clone())).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_ne!(copy["id"], json!("a"));
+    assert_eq!(copy["blocks"], a["blocks"]);
+
+    let mut edit = simple_workout();
+    edit["blocks"][0]["rounds"] = json!(4);
+    edit["addons"] = json!(["forearm"]);
+    let (s, updated) = h.call(Method::PUT, &format!("/api/workouts/{id}"), Some(edit)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(updated["blocks"][0]["rounds"], 4);
+    assert_eq!(updated["createdAt"], w["createdAt"]);
+
+    assert_eq!(h.call(Method::DELETE, &format!("/api/workouts/{id}"), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(h.get(&format!("/api/workouts/{id}")).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn workout_input_is_validated() {
+    let h = H::new().await;
+    let mut unknown_ex = simple_workout();
+    unknown_ex["blocks"][0]["items"][0]["exerciseId"] = json!("nope");
+    let mut bad_target = simple_workout();
+    bad_target["blocks"][0]["items"][0] = json!({"exerciseId": "plank", "repMin": 10});
+    let mut bad_addon = simple_workout();
+    bad_addon["addons"] = json!(["ghost"]);
+    let mut extra = simple_workout();
+    extra["blocks"][0]["items"][0]["weight"] = json!(10);
+    let mut no_blocks = simple_workout();
+    no_blocks["blocks"] = json!([]);
+    for body in [unknown_ex, bad_target, bad_addon, extra, no_blocks] {
+        let (s, v) = h.call(Method::POST, "/api/workouts", Some(body.clone())).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{body} → {v}");
+    }
+}
+
+#[tokio::test]
+async fn workout_references_block_deletion() {
+    let h = H::new().await;
+    let (s, v) = h.call(Method::DELETE, "/api/workouts/b", None).await;
+    assert_eq!((s, v["error"].as_str()), (StatusCode::CONFLICT, Some("in_use")));
+    let (s, v) = h.call(Method::DELETE, "/api/workouts/forearm", None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v["message"].as_str().unwrap().contains("added after"));
+    // D is in neither the rotation nor any addons.
+    assert_eq!(h.call(Method::DELETE, "/api/workouts/d", None).await.0, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn rotation_update() {
+    let h = H::new().await;
+    let (s, r) = h.call(Method::PUT, "/api/rotation", Some(json!({"order": ["a", "d", "c"], "pointer": 2}))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["order"], json!(["a", "d", "c"]));
+    assert_eq!(h.get("/api/rotation").await.1, r);
+
+    for body in [
+        json!({"order": [], "pointer": 0}),
+        json!({"order": ["a", "ghost"], "pointer": 0}),
+        json!({"order": ["a"], "pointer": 1}),
+        json!({"order": ["a"], "pointer": 0, "extra": 1}),
+    ] {
+        assert_eq!(h.call(Method::PUT, "/api/rotation", Some(body.clone())).await.0, StatusCode::BAD_REQUEST, "{body}");
+    }
+    // Now that b left the rotation it can be deleted.
+    assert_eq!(h.call(Method::DELETE, "/api/workouts/b", None).await.0, StatusCode::NO_CONTENT);
+}
