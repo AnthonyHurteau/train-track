@@ -216,7 +216,7 @@ function close() {
                 <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" :inventory="t.inventory" @edit-plates="platesOpen = true" />
                 <Stepper v-model="reps" :label="exercise.perSide ? 'Reps per side' : 'Reps'" :min="0" :max="200" />
               </template>
-              <DifficultySlider v-if="!timed || block.kind !== 'warmup'" v-model="difficulty" />
+              <DifficultySlider v-model="difficulty" />
             </div>
           </motion.section>
         </AnimatePresence>

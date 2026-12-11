@@ -32,11 +32,14 @@ const greeting = computed(() => {
 
 const training = useTraining()
 const platesOpen = ref(false)
-const resume = computed(() => (training.active ? training.workout : undefined))
+// Hidden while leaving for /session, or it flashes on the outgoing page.
+const starting = ref(false)
+const resume = computed(() => (training.active && !starting.value ? training.workout : undefined))
 
 function start(id: string) {
   // Starting over replaces an unfinished session; ask first.
   if (training.active && !confirm('Discard the unfinished session and start a new one?')) return
+  starting.value = true
   training.start(id)
   router.push('/session')
 }
