@@ -110,8 +110,11 @@ chair prop) is waiting for the user's OK: get it approved before building the re
 4. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
 For each: check main/helper muscles against standard references (CLAUDE.md), run `audit:figure`, review
 side + 3/4 by eye (arms out where it matters, see the hip lesson below), then get the user's OK.
-User menu done (merged), and its button is on every signed-in screen (87d4ea8). Possible next small task:
-theme mode + accent are per device (`localStorage`); offer to store them on the account so they follow the user.
+User menu done (merged), and its button is on every signed-in screen (87d4ea8). Theme mode + accent now
+follow the account: `GET/PUT /api/preferences` (`PREFS` item, `api/src/preferences.rs`; `{}` = none set, unknown
+values read as not set, PUT needs both). Web (`lib/theme.ts`): local copy first (pre-paint script unchanged);
+`linkAccount()` on sign-in / load when signed in (watch in `main.ts`) applies the account's look without a
+transition, or seeds the account with the local one; changes are saved while signed in; failures stay local.
 
 Decisions from the user (2026-12-12, session 7):
 - No bench at home: the seat prop is a **chair** (seat, backrest, four legs), reused for the split squat and

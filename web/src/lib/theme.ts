@@ -1,5 +1,6 @@
 import { computed, ref, watchEffect } from 'vue'
 import { usePreferredDark } from '@vueuse/core'
+import { api } from './api'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type AccentId = 'ember' | 'ocean' | 'jade' | 'iris' | 'berry'
@@ -20,20 +21,15 @@ export const ACCENTS: { id: AccentId; label: string }[] = [
 export const THEME_KEY = 'tt-theme'
 export const ACCENT_KEY = 'tt-accent'
 const MODES: ThemeMode[] = ['light', 'dark', 'system']
+const ACCENT_IDS = ACCENTS.map((a) => a.id)
 
-const saved = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
-  const v = localStorage.getItem(key) as T | null
-  return v && allowed.includes(v) ? v : fallback
-}
+const valid = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined =>
+  allowed.includes(v as T) ? (v as T) : undefined
+const saved = <T extends string>(key: string, allowed: readonly T[], fallback: T): T =>
+  valid(localStorage.getItem(key), allowed) ?? fallback
 
 const mode = ref<ThemeMode>(saved(THEME_KEY, MODES, 'system'))
-const accent = ref<AccentId>(
-  saved(
-    ACCENT_KEY,
-    ACCENTS.map((a) => a.id),
-    'ember',
-  ),
-)
+const accent = ref<AccentId>(saved(ACCENT_KEY, ACCENT_IDS, 'ember'))
 const prefersDark = usePreferredDark()
 
 const isDark = computed(() => mode.value === 'dark' || (mode.value === 'system' && prefersDark.value))
@@ -63,9 +59,64 @@ function change(update: () => void) {
   else run()
 }
 
+/*
+ * Account sync. The local copy (localStorage, applied pre-paint by `public/theme-init.js`) always
+ * comes first; when signed in, the account's saved look wins once it arrives, and every change is
+ * saved to the account. Any failure just leaves the local look: theming never depends on the API.
+ */
+interface AccountPrefs {
+  theme?: string
+  accent?: string
+}
+
+let linked = false
+/** Counts local changes, so a fetch still in flight doesn't undo one the user just made. */
+let edits = 0
+let saving: Promise<unknown> = Promise.resolve()
+
+/** Saves the current look to the account (in order, silently). */
+function save(): Promise<unknown> {
+  if (!linked) return saving
+  const body = { theme: mode.value, accent: accent.value }
+  saving = saving.then(() => api.put('/preferences', body)).catch(() => {})
+  return saving
+}
+
+/**
+ * Signed in: load the account's look and apply it (no transition), or seed the account with the
+ * local one if it has none yet. From now on, changes are saved to the account.
+ */
+export async function linkAccount(): Promise<void> {
+  linked = true
+  const before = edits
+  let prefs: AccountPrefs
+  try {
+    prefs = await api.get<AccountPrefs>('/preferences')
+  } catch {
+    return
+  }
+  if (!linked || edits !== before) return // signed out meanwhile, or the user's newer change was saved
+  const m = valid(prefs?.theme, MODES)
+  const a = valid(prefs?.accent, ACCENT_IDS)
+  if (m) mode.value = m
+  if (a) accent.value = a
+  apply()
+  if (!m || !a) await save()
+}
+
+/** Signed out: keep the look, stop saving it to an account. */
+export function unlinkAccount() {
+  linked = false
+}
+
+function changed() {
+  edits++
+  void save()
+}
+
 export function useTheme() {
-  const setMode = (m: ThemeMode) => m !== mode.value && change(() => (mode.value = m))
-  const setAccent = (a: AccentId) => a !== accent.value && change(() => (accent.value = a))
+  const setMode = (m: ThemeMode) => m !== mode.value && (change(() => (mode.value = m)), changed())
+  const setAccent = (a: AccentId) => a !== accent.value && (change(() => (accent.value = a)), changed())
   /**
    * Flip what you see. If the result matches the OS preference, go back to
    * following the OS, so the app tracks it again (e.g. automatic dark at night).
