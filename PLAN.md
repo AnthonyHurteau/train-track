@@ -99,9 +99,20 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-12, end of session 8)
 
-**Next session:** first ask the user for their review of what session 8 shipped (awaiting it): the last 9
-built-in animations (all 26 seed exercises now have one) and theme mode + accent stored on the account.
-Fix what they report. State: all committed on main (`pnpm test` green); the user pushes it themselves.
+**Next session:** first ask the user for their review of what session 8 shipped (awaiting it). List these
+9 new built-in animations to them **by name**, so they can review each one (all 26 seed exercises now have
+one):
+1. Wrist curl (seated, forearms on thighs, palms up; views side + front, close-up)
+2. Reverse wrist curl (same, palms down)
+3. Overhead triceps extension (seated, one bell in both hands)
+4. Gripper (seated, new hand-gripper prop)
+5. Hammer tilts (standing, bell held at one end, wrist tilts it)
+6. Wrist rotations (standing, elbow at 90°, bell turned out flat; views front + 3/4)
+7. Bulgarian split squat (rear foot on the chair seat)
+8. One-arm row (free hand flat on the chair seat)
+9. Stationary bike (new bike prop, pedalling loop)
+Also ask about theme mode + accent now stored on the account (follows them across devices). Fix what they
+report. State: all committed on main (`pnpm test` green); the user pushes it themselves.
 The user approved session 7 (seated press, user menu, fixed dumbbells) at the start of session 8.
 
 Session 8 animations (awaiting review; muscles checked against standard references, seed unchanged):
