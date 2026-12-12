@@ -14,7 +14,7 @@ import { BUILT_IN } from '@/animations'
 import { bells, figure, frameAt, frameBox, poseAlong, solve3, type Vec } from '@/lib/rig'
 
 const OUT = process.env.RENDER_OUT!
-const VIEWS = (process.env.VIEWS ?? 'side,front').split(',') as ('side' | 'quarter' | 'front')[]
+const VIEWS = (process.env.VIEWS ?? 'side,front').split(',') as ('side' | 'quarter' | 'rear' | 'front')[]
 /** Seconds into the rep to draw (tempo 3-1-1-0: 0 top, 3 bottom). */
 const AT = (process.env.AT ?? '0.01,1.5,3.2').split(',').map(Number)
 const MAPS = process.env.MAPS !== '0'

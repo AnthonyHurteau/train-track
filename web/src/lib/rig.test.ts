@@ -387,3 +387,34 @@ describe('dumbbells loaded with the set’s plates', () => {
     expect(g.center.y - handsY).toBeCloseTo(8.6, 5) // the top side's inner plate face sits 1.4 below the hands
   })
 })
+
+describe('arm draw order through a rep', () => {
+  // a hand hanging under a hinged torso sits about level with the body: its forearm must not hop
+  // over the trunk and legs partway through the rep (the far arm "popping" in the 3/4 row)
+  it.each(['bent-over-row', 'romanian-deadlift', 'rear-delt-fly'])('%s 3/4: the order never changes', (id) => {
+    const s = BUILT_IN[id]!
+    const orders = new Set<string>()
+    for (let i = 0; i <= 100; i++) {
+      const f = figureFor(s, solve3(poseAlong(s.keyframes, i / 100)), 'quarter', { x: 114, y: 206 })
+      orders.add(f.parts.map((p) => p.key).join(' '))
+    }
+    expect([...orders]).toHaveLength(1)
+  })
+  it('a far arm dims smoothly, not in one step', () => {
+    const s = BUILT_IN['bent-over-row']!
+    const dims = Array.from({ length: 101 }, (_, i) =>
+      figureFor(s, solve3(poseAlong(s.keyframes, i / 100)), 'quarter', { x: 114, y: 206 }).parts.find((p) => p.key === 'farm-r')!.dim!)
+    for (let i = 1; i < dims.length; i++) expect(Math.abs(dims[i]! - dims[i - 1]!)).toBeLessThan(0.08)
+  })
+})
+
+describe('rear 3/4 camera', () => {
+  it('sees the body from behind-left, drawn with the front of the body to the right like the others', () => {
+    // a point in front of the body lands right of one behind it; the left side is nearer the camera
+    expect(project({ x: 0, y: 0, z: 10 }, 'rear').x).toBeGreaterThan(project({ x: 0, y: 0, z: -10 }, 'rear').x)
+    // the left (near) side is -x, as in the front 3/4
+    expect(project({ x: -10, y: 0, z: 0 }, 'rear').d).toBeGreaterThan(project({ x: 10, y: 0, z: 0 }, 'rear').d)
+    expect(Math.sign(project({ x: -10, y: 0, z: 0 }, 'quarter').d)).toBe(1)
+    expect(project({ x: 0, y: 0, z: -10 }, 'rear').d).toBeGreaterThan(project({ x: 0, y: 0, z: 10 }, 'rear').d)
+  })
+})

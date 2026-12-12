@@ -228,7 +228,14 @@ function deadBug(): AnimationSpec {
     return lowest(b, 'trunk') - lowest(b, 'foot', 'r') - 3
   }, 150, 70)
   const bottom: Pose = { ...SUPINE, near: { ...table, upperArm: reachArm, forearm: reachArm - 4 }, far: { ...table, thigh: reachLeg, shin: reachLeg - 2, foot: reachLeg + 40 } }
-  return { anchor: 'floor', keyframes: [top, bottom], tempo: { down: 2, pauseBottom: 1, up: 1.5, pauseTop: 0.5 } }
+  return {
+    anchor: 'floor',
+    // 3/4 from the head end: the reaching arm comes at the camera and the long leg goes away from it
+    // (from the feet end the arm reaches away behind the head and reads as the far one)
+    views: ['side', 'rear'],
+    keyframes: [top, bottom],
+    tempo: { down: 2, pauseBottom: 1, up: 1.5, pauseTop: 0.5 },
+  }
 }
 
 export const FLOOR: Record<string, AnimationSpec> = {

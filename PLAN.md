@@ -133,6 +133,12 @@ Session 6 (2026-12-12), awaiting review:
   ~0.8, hip/shoulder ~0.8), width only (side view unchanged). Thigh top in front/3/4 now runs along the groin
   crease (`limbOutline` `slant`: outer side starts high, inner low), fading out as the thigh comes at the
   camera or the hip folds (hinge/squat keep the full rounded top).
+- Arms popping (bent-over row 3/4): the far forearm hopped over the trunk/legs mid-rep (depth alone flips a
+  hand hanging level with the body). A far-shoulder forearm now stays behind unless it's well in front
+  (> mid + 2, e.g. goblet at the chest), and arm dimming fades with depth (`Part.dim`) instead of snapping.
+- Dead bug: new `rear` camera (3/4 from behind-left, 58° off the back; head end for a lying body, label "3/4").
+  From the feet end the reaching arm went away behind the head and read as the far one; the dead bug uses
+  views side + rear.
 
 Backlog from the user (2026-12-12), not started:
 - User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),

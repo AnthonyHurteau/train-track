@@ -250,10 +250,10 @@ const shadowBox = computed(() => {
             >
               <path v-for="(d, i) in p.paths" :key="i" :d="d" />
             </g>
-            <g :fill="`url(#body${uid})`" :opacity="p.far ? 0.62 : 1">
+            <g :fill="`url(#body${uid})`" :opacity="p.dim ?? (p.far ? 0.62 : 1)">
               <path v-for="(d, i) in p.paths" :key="i" :d="d" />
             </g>
-            <g v-if="shapesByPart.get(p.key)" :clip-path="`url(#clip-${p.key}${uid})`" :opacity="p.far ? 0.62 : 1">
+            <g v-if="shapesByPart.get(p.key)" :clip-path="`url(#clip-${p.key}${uid})`" :opacity="p.dim ?? (p.far ? 0.62 : 1)">
               <template v-for="(r, i) in shapesByPart.get(p.key)" :key="i">
                 <radialGradient v-if="r.stops" :id="`mg-${p.key}-${i}${uid}`" gradientUnits="userSpaceOnUse" :cx="r.hot.x" :cy="r.hot.y" :r="r.hot.r * 1.7">
                   <stop offset="0" :stop-color="r.stops[0]" />

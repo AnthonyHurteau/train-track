@@ -39,7 +39,8 @@ export interface Pose {
   roll?: number
 }
 
-export type View = 'side' | 'quarter' | 'front' | 'back'
+/** `rear`: 3/4 from behind-left (from the head end for a body lying on its back). */
+export type View = 'side' | 'quarter' | 'rear' | 'front' | 'back'
 
 export interface AnimationSpec {
   /** Cameras worth showing, best first. Default: `DEFAULT_VIEWS`. */
@@ -228,15 +229,19 @@ export interface P2 extends Vec {
 }
 /** Side shows the movement's profile; 3/4 shows depth and both sides without foreshortening the limbs to nothing. */
 export const DEFAULT_VIEWS: View[] = ['side', 'quarter']
-export const VIEW_LABEL: Record<View, string> = { side: 'Side', quarter: '3/4', front: 'Front', back: 'Back' }
+export const VIEW_LABEL: Record<View, string> = { side: 'Side', quarter: '3/4', rear: '3/4', front: 'Front', back: 'Back' }
 /** The 3/4 camera's angle from the front towards the figure's left side. */
 export const QUARTER_DEG = 38
 const QC = Math.cos(rad(QUARTER_DEG))
 const QS = Math.sin(rad(QUARTER_DEG))
+/** The rear 3/4 camera's angle from straight behind towards the figure's left side: nearer the side than the front 3/4, so an arm reaching back along the floor doesn't cover the head. */
+export const REAR_DEG = 58
+const RC = Math.cos(rad(REAR_DEG))
+const RS = Math.sin(rad(REAR_DEG))
 
 /** Direction from the figure towards the viewer. */
 export function viewDir(view: View): Vec3 {
-  return view === 'side' ? v3(-1, 0, 0) : view === 'quarter' ? v3(-QS, 0, QC) : view === 'front' ? v3(0, 0, 1) : v3(0, 0, -1)
+  return view === 'side' ? v3(-1, 0, 0) : view === 'quarter' ? v3(-QS, 0, QC) : view === 'rear' ? v3(-RS, 0, -RC) : view === 'front' ? v3(0, 0, 1) : v3(0, 0, -1)
 }
 /**
  * Screen position and depth (`d` = distance towards the viewer, always along `viewDir`). Like the side
@@ -245,6 +250,8 @@ export function viewDir(view: View): Vec3 {
 export function project(p: Vec3, view: View): P2 {
   if (view === 'side') return { x: p.z, y: p.y, d: -p.x }
   if (view === 'quarter') return { x: p.x * QC + p.z * QS, y: p.y, d: -p.x * QS + p.z * QC }
+  // drawn mirrored like side and 3/4, so the body keeps the same layout (front of the figure to the right)
+  if (view === 'rear') return { x: -p.x * RC + p.z * RS, y: p.y, d: -p.x * RS - p.z * RC }
   if (view === 'front') return { x: -p.x, y: p.y, d: p.z }
   return { x: p.x, y: p.y, d: -p.z }
 }
@@ -525,6 +532,8 @@ export interface Part {
   depth: number
   /** Behind the body's middle: drawn dimmer. */
   far: boolean
+  /** Opacity for how far behind the body it is (default: 0.62 if `far`, else 1); arms fade smoothly. */
+  dim?: number
   /**
    * Parts of a group share one silhouette outline, drawn before the first of them. Each part's own
    * outline then shows over the others at `edge` opacity (default 1), faded out inside `fade`.
@@ -878,15 +887,21 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     const shoulderMid = add(body.pelvis, mul(body.spine, BONES.torso - 7))
     const farShoulder = depthOf(s.shoulder) < depthOf(shoulderMid) - 4
     const upperDepth = farShoulder ? Math.min(upperD, foreD, mid - 0.5) : Math.min(upperD, foreD)
+    // ...and so does its forearm, unless it comes well out in front (a goblet held at the chest): a far
+    // hand hanging under a hinged torso sits about level with the body, and depth alone flips it over
+    // the trunk and legs partway through the rep.
+    const foreDepth = farShoulder && foreD < mid + 2 ? upperDepth + 0.01 : Math.max(upperD, foreD) + 0.01
+    // behind the body = dimmer, fading in and out with depth rather than switching
+    const dim = lerp(0.62, 1, smoothstep(mid - 6, mid, (upperD + foreD) / 2))
     limb(`uarm-${name}`, [s.shoulder, s.elbow], [
       ell(add(add(s.shoulder, mul(ua.u, 4.2)), mul(ua.o, 1)), [mul(ua.u, 9.6), mul(ua.f, 7.6), mul(ua.o, 7.2)]),
       limbOutline(s.shoulder, s.elbow, PROFILES.upperArm, view, place),
-    ], { group: `arm-${name}`, far: armFar, depth: upperDepth })
+    ], { group: `arm-${name}`, far: armFar, dim, depth: upperDepth })
     limb(`farm-${name}`, [s.elbow, s.wrist], [
       limbOutline(s.elbow, s.wrist, PROFILES.forearm, view, place),
       // open hands only where they rest on the floor; a raised hand stays a fist
       ...handShapes(s, sg, hands === 'flat' && dot(s.wrist, down) > floorY - 12 ? 'flat' : 'fist', down).map((h) => ell(h.c, h.e)),
-    ], { group: `arm-${name}`, far: armFar, depth: Math.max(upperD, foreD) + 0.01, edge: smoothstep(1.5, 6, foreD - upperD) })
+    ], { group: `arm-${name}`, far: armFar, dim, depth: foreDepth, edge: smoothstep(1.5, 6, foreD - upperD) })
   }
   // Trunk: torso, glutes, chest, neck, head.
   const hx = (q: number[]) => add(add(add(body.head, mul(X, q[0]!)), mul(body.headUp, q[1]!)), mul(body.headFwd, q[2]!))
