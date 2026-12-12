@@ -30,7 +30,7 @@ const durations = computed(() => phaseDurations(tempo.value))
 const seconds = computed(() => (props.at !== undefined ? props.at : reduced.value === 'reduce' ? durations.value.down : (now.value - start) / 1000))
 const frame = computed(() => frameAt(tempo.value, seconds.value))
 
-const ORIGIN = computed(() => (props.view === 'side' ? { x: 116, y: 206 } : { x: 120, y: 206 }))
+const ORIGIN = computed(() => (props.view === 'side' ? { x: 116, y: 206 } : props.view === 'quarter' ? { x: 114, y: 206 } : { x: 120, y: 206 }))
 const VIEWBOX = '34 18 172 204'
 const layout = (sec: number) => {
   const body = solve3(poseAlong(props.spec.keyframes, frameAt(tempo.value, sec).depth))
@@ -39,10 +39,12 @@ const layout = (sec: number) => {
 const fig = computed(() => layout(seconds.value))
 const bellList = computed(() => (props.spec.dumbbell ? bells(fig.value.body, props.spec.dumbbell.grip) : []))
 
-const pulse = computed(() => effort(frame.value))
+/** 0 at rest, 1 at the hardest point (bottom and drive): a wide range so the flex reads. */
+const pulse = computed(() => Math.min(1, Math.max(0, (effort(frame.value) - 0.35) / 0.65)))
 const glow = computed(() => [
-  ...(props.muscles?.helps ?? []).map((muscle) => ({ muscle, strength: 0.12 + 0.25 * pulse.value })),
-  ...(props.muscles?.main ?? []).map((muscle) => ({ muscle, strength: 0.3 + 0.7 * pulse.value })),
+  // helpers: a pale wash that breathes a little; main movers: dim at rest, full at the hardest point
+  ...(props.muscles?.helps ?? []).map((muscle) => ({ muscle, strength: 0.12 + 0.13 * pulse.value })),
+  ...(props.muscles?.main ?? []).map((muscle) => ({ muscle, strength: 0.2 + 0.8 * pulse.value })),
 ])
 
 /** Fading trail behind the first dumbbell. */
@@ -55,9 +57,16 @@ const trail = computed(() => {
     if (b) pts.push(f.place(b.center))
   }
   if (Math.hypot(pts[0]!.x - pts.at(-1)!.x, pts[0]!.y - pts.at(-1)!.y) < 1.5) return []
-  return pts.slice(1).map((p, i) => ({ a: pts[i]!, b: p, o: (1 - i / 16) * 0.5, w: 7 * (1 - i / 16) + 1 }))
+  return pts.slice(1).map((p, i) => ({ a: pts[i]!, b: p, o: (1 - i / 16) * 0.55, w: 7 * (1 - i / 16) + 1 }))
 })
 
+/** Same tones as the muscle map: dark skin, lighter muscles, grooves between them. */
+const FIG_TONES = {
+  '--fig-hi': 'color-mix(in oklch, var(--fg) 20%, var(--bg-elev))',
+  '--fig-lo': 'color-mix(in oklch, var(--fg) 13%, var(--bg-elev))',
+  '--fig-muscle': 'color-mix(in oklch, var(--fg) 36%, var(--bg-elev))',
+  '--fig-groove': 'color-mix(in oklch, var(--fg) 9%, var(--bg-elev))',
+}
 const PHASE_LABEL: Record<Phase, string> = { down: 'Lower', pauseBottom: 'Hold', up: 'Drive', pauseTop: 'Reset' }
 const bars = computed(() =>
   PHASES.filter((p) => p === 'down' || p === 'up' || tempo.value[p] > 0).map((p) => ({
@@ -73,7 +82,7 @@ defineExpose({ frame })
 </script>
 
 <template>
-  <figure ref="root" class="relative select-none" :style="{ '--fig-hi': 'color-mix(in oklch, var(--fg) 80%, var(--bg))', '--fig-lo': 'color-mix(in oklch, var(--fg) 48%, var(--bg))' }">
+  <figure ref="root" class="relative select-none" :style="FIG_TONES">
     <button type="button" class="block w-full cursor-pointer" :aria-label="paused ? 'Play animation' : 'Pause animation'" @click="paused = !paused">
       <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trail="trail" :view-box="VIEWBOX" />
     </button>

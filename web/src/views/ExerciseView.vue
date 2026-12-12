@@ -16,7 +16,7 @@ import ExerciseProgress from '@/components/history/ExerciseProgress.vue'
 import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
 import { animationFor } from '@/animations'
 import MuscleMap from '@/components/MuscleMap.vue'
-import type { View } from '@/lib/rig'
+import { DEFAULT_VIEWS, VIEW_LABEL, type View } from '@/lib/rig'
 import { useLibrary } from '@/stores/library'
 import { ApiError } from '@/lib/api'
 import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
@@ -29,7 +29,7 @@ const router = useRouter()
 const isNew = computed(() => props.id === 'new')
 const saved = computed(() => lib.exerciseById.get(props.id))
 const animation = computed(() => (saved.value ? animationFor(saved.value) : undefined))
-const views = computed<View[]>(() => animation.value?.views ?? ['side', 'front'])
+const views = computed<View[]>(() => animation.value?.views ?? DEFAULT_VIEWS)
 const camera = ref<View>('side')
 watch(views, (v) => (camera.value = v[0] ?? 'side'), { immediate: true })
 /** The tempo from the first workout that sets one for this exercise, else the animation's own. */
@@ -143,7 +143,7 @@ async function confirmDelete() {
         <div v-if="animation" class="relative mx-auto max-w-xs px-6 pt-4 pb-4">
           <ExerciseAnimation :key="camera" :spec="animation" :view="camera" :muscles="saved.muscles" :tempo="tempo" />
           <div v-if="views.length > 1" class="mx-auto mt-3 max-w-48">
-            <Segmented v-model="camera" label="Camera" :options="views.map((v) => ({ value: v, label: v === 'side' ? 'Side' : v === 'front' ? 'Front' : 'Back' }))" />
+            <Segmented v-model="camera" label="Camera" :options="views.map((v) => ({ value: v, label: VIEW_LABEL[v] }))" />
           </div>
         </div>
         <div v-else class="relative grid aspect-[16/10] place-items-center">

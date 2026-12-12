@@ -1,35 +1,86 @@
 <script setup lang="ts">
-/** Front and back of a standing body with the trained muscles lit: main strong, helpers soft. */
-import { computed } from 'vue'
-import FigureSvg from './FigureSvg.vue'
-import { ANATOMY_POSE, figure, solve3 } from '@/lib/rig'
+/**
+ * Front and back anatomy chart with the trained muscles shaded by how much they work:
+ * main muscles deep, helpers lighter (or any 0..1 `weights`, e.g. weekly volume).
+ */
+import { computed, useId } from 'vue'
+import { chart, muscleWeights, type ChartView } from '@/lib/anatomy'
 import type { Muscle } from '@/lib/types'
 
-const props = defineProps<{ main: Muscle[]; helps: Muscle[] }>()
-const body = solve3(ANATOMY_POSE)
-const front = figure(body, 'front', 'feet', { x: 60, y: 200 })
-const back = figure(body, 'back', 'feet', { x: 60, y: 200 })
-const glow = computed(() => [
-  ...props.helps.map((muscle) => ({ muscle, strength: 0.42 })),
-  ...props.main.map((muscle) => ({ muscle, strength: 1 })),
-])
+const props = defineProps<{ main: Muscle[]; helps: Muscle[]; weights?: Partial<Record<Muscle, number>> }>()
+const uid = useId()
+const charts = { front: chart('front'), back: chart('back') }
+const weight = computed(() => muscleWeights(props.main, props.helps, props.weights))
+/** Inline (not scoped CSS) so the render script's markup keeps the colours. */
+const TONES = {
+  '--mm-skin': 'color-mix(in oklch, var(--fg) 17%, var(--bg-elev))',
+  '--mm-muscle': 'color-mix(in oklch, var(--fg) 27%, var(--bg-elev))',
+  '--mm-groove': 'color-mix(in oklch, var(--fg) 9%, var(--bg-elev))',
+  '--mm-edge': 'color-mix(in oklch, var(--fg) 4%, var(--bg-elev))',
+}
+const views: { view: ChartView; label: string }[] = [
+  { view: 'front', label: 'Front' },
+  { view: 'back', label: 'Back' },
+]
+/** Accent mixed into the muscle tone: a pale tint for light work, the full accent for the main movers. */
+const fillFor = (w: number) => (w > 0 ? `color-mix(in oklab, var(--accent) ${Math.round(30 + 70 * w)}%, var(--mm-muscle))` : 'var(--mm-muscle)')
 </script>
 
 <template>
-  <div :style="{ '--fig-hi': 'color-mix(in oklch, var(--fg) 34%, var(--bg-elev))', '--fig-lo': 'color-mix(in oklch, var(--fg) 22%, var(--bg-elev))' }">
-    <div class="mx-auto grid max-w-xs grid-cols-2 gap-4">
-      <figure>
-        <FigureSvg :fig="front" view="front" :glow="glow" :blur="1.2" :shadow="false" view-box="18 28 84 184" />
-        <figcaption class="mt-1 text-center text-[11px] tracking-wide text-fg-muted uppercase">Front</figcaption>
-      </figure>
-      <figure>
-        <FigureSvg :fig="back" view="back" :glow="glow" :blur="1.2" :shadow="false" view-box="18 28 84 184" />
-        <figcaption class="mt-1 text-center text-[11px] tracking-wide text-fg-muted uppercase">Back</figcaption>
+  <div :style="TONES">
+    <div class="mx-auto grid max-w-[18rem] grid-cols-2 gap-5">
+      <figure v-for="v in views" :key="v.view">
+        <svg viewBox="-38 -3 76 207" class="block w-full" aria-hidden="true">
+          <defs>
+            <linearGradient :id="`mm-light${uid}`" gradientUnits="userSpaceOnUse" x1="-30" y1="0" x2="30" y2="200">
+              <stop offset="0" stop-color="white" stop-opacity="0.14" />
+              <stop offset="0.55" stop-color="white" stop-opacity="0" />
+              <stop offset="1" stop-color="black" stop-opacity="0.18" />
+            </linearGradient>
+            <filter :id="`mm-hot${uid}`" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="1.6" />
+            </filter>
+          </defs>
+          <!-- silhouette: one outline around the union, then the skin -->
+          <g fill="var(--mm-edge)" stroke="var(--mm-edge)" stroke-width="2" stroke-linejoin="round">
+            <path v-for="(d, i) in charts[v.view].body" :key="i" :d="d" />
+          </g>
+          <g fill="var(--mm-skin)">
+            <path v-for="(d, i) in charts[v.view].body" :key="i" :d="d" />
+          </g>
+          <!-- muscles: the gaps between them read as grooves -->
+          <g fill="var(--mm-muscle)" stroke="var(--mm-groove)" stroke-width="0.5" stroke-linejoin="round">
+            <path v-for="(d, i) in charts[v.view].neutral" :key="i" :d="d" />
+          </g>
+          <g v-for="m in charts[v.view].muscles" :key="m.muscle" :data-muscle="m.muscle" :data-weight="weight.get(m.muscle) ?? 0">
+            <g v-if="(weight.get(m.muscle) ?? 0) > 0.6" :filter="`url(#mm-hot${uid})`" opacity="0.55">
+              <path v-for="(d, i) in m.paths" :key="i" :d="d" fill="var(--accent)" />
+            </g>
+            <path
+              v-for="(d, i) in m.paths" :key="`p${i}`" :d="d" :fill="fillFor(weight.get(m.muscle) ?? 0)"
+              stroke="var(--mm-groove)" stroke-width="0.5" stroke-linejoin="round" class="transition-[fill] duration-500"
+            />
+          </g>
+          <path
+            v-if="v.view === 'front' && weight.get('cardio')" :d="charts.front.heart" data-muscle="cardio"
+            :fill="fillFor(weight.get('cardio')!)" stroke="var(--mm-groove)" stroke-width="0.5"
+          />
+          <g fill="none" stroke="var(--mm-groove)" stroke-width="0.45" stroke-linecap="round" opacity="0.8">
+            <path v-for="(d, i) in charts[v.view].lines" :key="i" :d="d" />
+          </g>
+          <!-- light from above, over everything -->
+          <g :fill="`url(#mm-light${uid})`" style="mix-blend-mode: soft-light">
+            <path v-for="(d, i) in charts[v.view].body" :key="i" :d="d" />
+          </g>
+        </svg>
+        <figcaption class="mt-1.5 text-center text-[11px] tracking-wide text-fg-muted uppercase">{{ v.label }}</figcaption>
       </figure>
     </div>
-    <ul class="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
+    <ul class="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
       <li class="flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-accent" /> Main</li>
-      <li v-if="helps.length" class="flex items-center gap-1.5 text-fg-muted"><span class="size-2.5 rounded-full bg-accent/40" /> Helps</li>
+      <li v-if="helps.length" class="flex items-center gap-1.5 text-fg-muted">
+        <span class="size-2.5 rounded-full" :style="{ background: fillFor(0.4) }" /> Helps
+      </li>
     </ul>
   </div>
 </template>

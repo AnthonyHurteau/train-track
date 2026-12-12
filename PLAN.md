@@ -107,13 +107,38 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - [x] **Phase 3 — tracking.** Waiting on feedback from the user's real sessions.
 - [ ] **Phase 4 — animations.** **Next session: keep improving the figures, both the animation and the
   static muscle map.** Don't start on the other 25 exercises until the user approves the figure.
-  Status after 2026-12-11 (session 2): the user said the side view is "actually pretty good"; asked to remove the
-  hair (done); front view looked uncanny at the crotch and the bent arms blobbed (fixed, not yet re-reviewed by the
-  user); hands improved; muscle map improved. Ask what still bothers them before changing more.
+  Status after 2026-12-11 (session 3): fixed the side-view hip seam (trunk + legs are one group `core` in every
+  view; side-view legs pinned just behind/in front of the trunk so arms never split the run; seams fade around
+  the hip) and the front-view "joint popping in" (the legs used to sort in front of the trunk partway down and
+  their thigh tops showed; now the trunk always draws over the thighs and its lower edge fades in as the crease;
+  glutes left out of the front view). Muscle map replaced: a drawn anatomy chart (`web/src/lib/anatomy.ts`,
+  half-body shapes mirrored), muscles shaded by weight (main 1, helps 0.4, or any `weights`, e.g. weekly volume
+  later). The user loved the chart and asked for the animated figure in the same style: the rig now draws every
+  muscle as its own shape traced from its surface patch (`muscleRegions` / `neutralRegions` in rig.ts, spindle
+  taper, heads split: quads ×3, hamstrings ×2, calves ×2, abs rows), in the chart's tones (`FIG_TONES` in
+  ExerciseAnimation), worked muscles filled with the accent by strength (pulsing with effort) instead of the old
+  blurred glow. Then (user feedback): glow made prominent again (pulse 0 at rest → 1 at bottom/drive; main 0.2–1;
+  a blurred glow + hot core blended with `screen`), and the front legs no longer hidden by the pelvis: the front view
+  draws legs over the trunk in a fixed order, and the thigh's top cap flattens as the thigh comes at the camera
+  (`limbOutline` `startCap`), so no dome pops over the belly. Back view: trunk over the legs. Awaiting review.
+  Fixed the flaky WorkoutView save test (waited with flushPromises on crypto.subtle; now `vi.waitFor`).
+  Then: 3/4 camera (`quarter`, 38° from the front towards the left, mirrored to face right like the side view;
+  `DEFAULT_VIEWS` = side + 3/4 for every exercise, specs only set `views` to override; front/back still exist).
+  Glow with volume: each muscle shape carries a highlight (`Region.hot`: most camera-facing point, size, facing);
+  worked muscles fill with a radial gradient (hot → lit → darker rim), swell up to 5% at peak, and glow from the
+  highlight (wide blur + hot core, `screen`). Thigh top flattens up to 60% as it comes at the camera.
+  Fixed: far upper arm popped over the trunk on the last frames in 3/4 (depth crossed the trunk's as the torso
+  leans); an upper arm whose shoulder is on the far side of the torso now always draws behind it.
+  Abs highlighted on the goblet squat = seed data (helps: abs, upperBack), not a drawing bug.
+  Helpers now a pale wash (strength 0.12–0.25, tint follows strength, hot centre scales with w², glow only from
+  w ≈ 0.3 up so only main movers glow). Torso base rounded (more TORSO sections below the hips: no corner when the
+  torso tips forward); 3/4 thigh top flattens only 30% (front 60%) so the buttock rounds into the thigh.
+  Dumbbell trail now draws over the body as one comet shape (round head at the weight, tapering tail, gradient
+  fade; `screen` blend, slight blur) instead of under it as line segments. Preview it with `TRAIL=1` in render:figure.
   Known weak spots: front view at the bottom of the squat (foreshortened thighs look stubby), hands still mitten-like,
-  side view hip line ("bikini line" where the trunk outline crosses the thigh), muscle-map figure is low contrast.
+  chart legs still read a bit like separate strips.
   3D rig (`web/src/lib/rig.ts`): poses are segment angles (0 = down, 90 = forward, `*Out` = to the side);
-  cameras side / front / back project the same pose. Torso from cross-sections (`TORSO`), limbs from radius
+  cameras side / quarter (3/4) / front / back project the same pose. Torso from cross-sections (`TORSO`), limbs from radius
   profiles (`PROFILES`), everything else from ellipsoids (`ellipsoidPath`, exact projected outline): head
   (cranium, face, chin, nose, ears in `HEAD`, bald), deltoids, traps, pecs, glutes, kneecaps, heel + forefoot,
   palm + fingers + thumb. Parts: `leg-*`, `uarm-*` / `farm-*` (group `arm-*`), `trunk`.
@@ -123,8 +148,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   thighs come at the camera). `lines` are faint form lines (collarbones, chest, abs, spine, shoulder blades, glute
   folds), hidden where the surface turns away. Muscles are surface patches; their dots fade to an oval (`w`).
   Goblet squat in `web/src/animations/index.ts` (built-ins used when `exercise.animation` is null).
-  Exercise page: animation with a Side/Front toggle, and a front/back muscle map (`MuscleMap.vue`).
-  To check drawings without a browser: `RENDER_OUT=/abs/out.html VIEWS=side,front pnpm --filter web render:figure`
+  Exercise page: animation with a Side/Front toggle, and a front/back muscle map (`MuscleMap.vue`, from `anatomy.ts`;
+  `ANATOMY_POSE` is only used by tests now).
+  To check drawings without a browser: `RENDER_OUT=/abs/out.html VIEWS=side,quarter [AT=0.01,0.8,3.2] [MAPS=0] [TRAIL=1] pnpm --filter web render:figure`
   (`web/scripts/figure.render.ts`: squat frames per view + three muscle maps), then
   `web/scripts/shot.sh /abs/out.html /abs/out.png` (headless Chrome, outside the sandbox), and look at the PNG.
   - [x] Steps 1–4, session mode (awaiting the user's try-out before history):

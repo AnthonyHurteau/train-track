@@ -8,7 +8,8 @@
  * and the head `neck` on top of it. `near` limbs are the figure's left (towards the viewer
  * in side view), `far` its right (defaults to `near`).
  *
- * Views are cameras on the same pose: side (from the figure's left), front, back.
+ * Views are cameras on the same pose: side (from the figure's left), quarter (3/4: from the front-left,
+ * between front and side), front, back.
  */
 import type { Muscle, Tempo } from './types'
 
@@ -33,10 +34,10 @@ export interface Pose {
   far?: Partial<Limbs>
 }
 
-export type View = 'side' | 'front' | 'back'
+export type View = 'side' | 'quarter' | 'front' | 'back'
 
 export interface AnimationSpec {
-  /** Cameras worth showing, best first. Default: side, front. */
+  /** Cameras worth showing, best first. Default: `DEFAULT_VIEWS`. */
   views?: View[]
   /** What stays put: the feet (squats, standing) or the pelvis (seated, lying). */
   anchor: 'feet' | 'pelvis'
@@ -178,12 +179,25 @@ export interface P2 extends Vec {
   /** Towards the viewer = larger. */
   d: number
 }
+/** Side shows the movement's profile; 3/4 shows depth and both sides without foreshortening the limbs to nothing. */
+export const DEFAULT_VIEWS: View[] = ['side', 'quarter']
+export const VIEW_LABEL: Record<View, string> = { side: 'Side', quarter: '3/4', front: 'Front', back: 'Back' }
+/** The 3/4 camera's angle from the front towards the figure's left side. */
+export const QUARTER_DEG = 38
+const QC = Math.cos(rad(QUARTER_DEG))
+const QS = Math.sin(rad(QUARTER_DEG))
+
 /** Direction from the figure towards the viewer. */
 export function viewDir(view: View): Vec3 {
-  return view === 'side' ? v3(-1, 0, 0) : view === 'front' ? v3(0, 0, 1) : v3(0, 0, -1)
+  return view === 'side' ? v3(-1, 0, 0) : view === 'quarter' ? v3(-QS, 0, QC) : view === 'front' ? v3(0, 0, 1) : v3(0, 0, -1)
 }
+/**
+ * Screen position and depth (`d` = distance towards the viewer, always along `viewDir`). Like the side
+ * view, the 3/4 view is drawn mirrored so the figure faces right.
+ */
 export function project(p: Vec3, view: View): P2 {
   if (view === 'side') return { x: p.z, y: p.y, d: -p.x }
+  if (view === 'quarter') return { x: p.x * QC + p.z * QS, y: p.y, d: -p.x * QS + p.z * QC }
   if (view === 'front') return { x: -p.x, y: p.y, d: p.z }
   return { x: p.x, y: p.y, d: -p.z }
 }
@@ -192,7 +206,11 @@ export function project(p: Vec3, view: View): P2 {
 
 /** Torso cross-sections from the pelvis (t = 0) to the neck (t = 1): half-width, half-depth, forward offset. */
 const TORSO: { t: number; w: number; d: number; f: number }[] = [
-  { t: -0.13, w: 9, d: 8, f: -0.5 },
+  // the base rounds off over several sections, so it never shows a corner when the torso tips forward
+  { t: -0.175, w: 5, d: 4.5, f: -0.6 },
+  { t: -0.15, w: 9.5, d: 7.8, f: -0.9 },
+  { t: -0.11, w: 13, d: 10, f: -1.2 },
+  { t: -0.06, w: 15, d: 11.2, f: -1.5 },
   { t: -0.02, w: 15.5, d: 11.5, f: -1.5 },
   { t: 0.12, w: 15, d: 11, f: -0.5 },
   { t: 0.34, w: 12.8, d: 9.5, f: 0.8 },
@@ -291,8 +309,12 @@ export function smoothClosed(pts: Vec[]): string {
   return d + 'Z'
 }
 
-/** Outline of a limb with a profile, as seen by the camera: sides from the profile, round ends. */
-function limbOutline(a: Vec3, b: Vec3, prof: Profile, view: View, place: (p: Vec3) => Vec): string {
+/**
+ * Outline of a limb with a profile, as seen by the camera: sides from the profile, round ends.
+ * `startCap` scales how far the near end bulges past its joint (0 = flat): the thigh's top flattens as
+ * the thigh swings towards the camera, so it never domes up over the belly.
+ */
+function limbOutline(a: Vec3, b: Vec3, prof: Profile, view: View, place: (p: Vec3) => Vec, startCap = 1): string {
   const u = norm(sub(b, a))
   const f = limbFront(u)
   const A = place(a)
@@ -322,11 +344,12 @@ function limbOutline(a: Vec3, b: Vec3, prof: Profile, view: View, place: (p: Vec
     right.push({ x: c.x - nx * r, y: c.y - ny * r })
   }
   // Round caps: a few points around each end.
-  const cap = (c: Vec, r: number, dir: 1 | -1) => {
+  const cap = (c: Vec, r: number, dir: 1 | -1, k0 = 1) => {
     const out: Vec[] = []
     for (const k of [0.35, 0.65]) {
       const ang = Math.PI * k
-      out.push({ x: c.x + dir * sx * r * Math.sin(ang) + nx * r * Math.cos(ang), y: c.y + dir * sy * r * Math.sin(ang) + ny * r * Math.cos(ang) })
+      const reach = r * Math.sin(ang) * k0
+      out.push({ x: c.x + dir * sx * reach + nx * r * Math.cos(ang), y: c.y + dir * sy * reach + ny * r * Math.cos(ang) })
     }
     return out
   }
@@ -335,7 +358,7 @@ function limbOutline(a: Vec3, b: Vec3, prof: Profile, view: View, place: (p: Vec
   const cEnd = place(add(add(a, mul(sub(b, a), T1)), mul(f, end.s)))
   const cStart = place(add(add(a, mul(sub(b, a), T0)), mul(f, start.s)))
   const capEnd = cap(cEnd, end.r, 1)
-  const capStart = cap(cStart, start.r, -1).reverse()
+  const capStart = cap(cStart, start.r, -1, startCap).reverse()
   void view
   return smoothClosed([...left, ...capEnd, ...right.reverse(), ...capStart])
 }
@@ -501,12 +524,18 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     return d
   }
   const range = (a: number, b: number, n = 12) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n)
-  // Front and back: trunk and legs read as one body. Their seams fade around the crotch, unless the
-  // thighs come towards the camera (a squat seen from the front), where the outline shows the fold.
+  // Trunk and legs read as one body (group `core`), in a fixed order so nothing pops mid-rep.
+  // Front and 3/4: the legs draw over the trunk (thighs come at the camera in a squat; their flat tops
+  // never dome over the belly), the near leg over the far one. Back: the trunk draws over them. The seam fades around the crotch and comes
+  // in partly as the thighs come forward: the crease of a squat seen from the front.
+  // Side: the legs sit just behind and in front of the trunk, so arms never split the group, and the
+  // seams fade around the hip, so the buttock runs into the thigh.
   const core = view !== 'side'
+  const legsOver = view === 'front' || view === 'quarter'
   const thighsAt = Math.max(...[body.left, body.right].map((s) => depthOf(s.knee) - depthOf(s.hip)))
   const crotch = place(add(body.pelvis, mul(body.spine, -4)))
-  const fade = core ? { ...crotch, rx: 27, ry: 17, strength: 1 - smoothstep(10, 28, thighsAt) } : undefined
+  const hip = place(add(add(body.pelvis, mul(body.chestN, -2)), mul(body.spine, 1)))
+  const fade = core ? { ...crotch, rx: 32, ry: 20, strength: 1 - 0.4 * smoothstep(6, 36, thighsAt) } : { ...hip, rx: 23, ry: 18, strength: 1 }
   for (const [name, s, sg] of [['l', body.left, -1], ['r', body.right, 1]] as const) {
     // Leg: thigh, shin, kneecap, foot (heel + forefoot).
     const fd = norm(sub(s.toe, s.heel))
@@ -516,12 +545,13 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     const thigh = limbFrame(s.hip, s.knee, sg)
     const kneeF = norm(add(thigh.f, shin.f))
     limb(`leg-${name}`, core ? [s.hip, s.knee, s.ankle] : [s.hip, s.knee, s.ankle, s.toe], [
-      limbOutline(s.hip, s.knee, PROFILES.thigh, view, place),
+      // the top rounds off over the hip, flattening as the thigh comes at the camera
+      limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, 1 - (view === 'front' ? 0.6 : 0.3) * smoothstep(4, 30, Math.abs(depthOf(s.knee) - depthOf(s.hip)))),
       limbOutline(s.knee, s.ankle, PROFILES.shin, view, place),
       ell(add(s.knee, mul(kneeF, 3.4)), [mul(kneeF, 3), mul(lat, 3.6), mul(norm(sub(thigh.u, shin.u)), 3.8)]),
       ell(add(add(s.ankle, mul(up, -1.6)), mul(fd, -0.6)), [mul(fd, 5.4), mul(lat, 3.5), mul(up, 4.4)]),
       ell(add(add(s.ankle, mul(up, -3.1)), mul(fd, 9)), [mul(fd, 10.6), mul(lat, 4.4), mul(up, 2.9)]),
-    ], core ? { group: 'core', fade, far: false } : undefined)
+    ], core ? { group: 'core', fade, far: false, depth: (legsOver ? mid + 1 : mid - 1) - sg * 0.01 } : { group: 'core', fade, depth: mid + sg * -0.5 })
     // Arm: upper arm with the deltoid, then forearm and hand. The forearm gets its own outline only
     // when it is in front of the upper arm (a bent arm seen from the front), so it never blobs.
     const ua = limbFrame(s.shoulder, s.elbow, sg)
@@ -530,10 +560,15 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     const upperD = avgDepth([s.shoulder, s.elbow])
     const foreD = avgDepth([s.elbow, s.wrist])
     const armFar = (upperD + foreD) / 2 < mid - 3
+    // An upper arm hanging from the far side of the torso stays behind the trunk, however the torso
+    // leans (depth alone flips it on top at the bottom of a squat seen from 3/4).
+    const shoulderMid = add(body.pelvis, mul(body.spine, BONES.torso - 7))
+    const farShoulder = depthOf(s.shoulder) < depthOf(shoulderMid) - 4
+    const upperDepth = farShoulder ? Math.min(upperD, foreD, mid - 0.5) : Math.min(upperD, foreD)
     limb(`uarm-${name}`, [s.shoulder, s.elbow], [
       ell(add(add(s.shoulder, mul(ua.u, 4.2)), mul(ua.o, 1)), [mul(ua.u, 9.6), mul(ua.f, 7.6), mul(ua.o, 7.2)]),
       limbOutline(s.shoulder, s.elbow, PROFILES.upperArm, view, place),
-    ], { group: `arm-${name}`, far: armFar, depth: Math.min(upperD, foreD) })
+    ], { group: `arm-${name}`, far: armFar, depth: upperDepth })
     limb(`farm-${name}`, [s.elbow, s.wrist], [
       limbOutline(s.elbow, s.wrist, PROFILES.forearm, view, place),
       // palm, curled fingers, thumb
@@ -553,8 +588,8 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     key: 'trunk',
     paths: [
       torsoOutline(body, view, place),
-      torsoE(tx(-5.6, -0.06, -7), [6.6, 7.4, 5.4]),
-      torsoE(tx(5.6, -0.06, -7), [6.6, 7.4, 5.4]),
+      // glutes: behind the body, so not from the front, where they would hang below the crotch
+      ...(view === 'front' ? [] : [torsoE(tx(-5.6, -0.06, -7), [6.6, 7.4, 5.4]), torsoE(tx(5.6, -0.06, -7), [6.6, 7.4, 5.4])]),
       torsoE(tx(-6.8, 0.77, 9.6), [7.2, 5.2, 4.6]),
       torsoE(tx(6.8, 0.77, 9.6), [7.2, 5.2, 4.6]),
       // trapezius: the slope from the neck down to the shoulders
@@ -570,7 +605,8 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     ],
     depth: mid,
     far: false,
-    ...(core ? { group: 'core', fade } : {}),
+    group: 'core',
+    fade,
     lines: formLines(),
   })
 
@@ -609,83 +645,148 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
 
 // ── Muscles ────────────────────────────────────────────────────────────────
 
+/**
+ * A muscle's area on the body surface: a range along the segment (`t`) and around it (`phi`).
+ * `taper` (default 1) narrows the ends into a spindle; blocks like the abs use less.
+ */
 type Patch =
-  | { on: 'torso'; t: [number, number]; phi: [number, number]; sym?: boolean }
-  | { on: 'upperArm' | 'forearm' | 'thigh' | 'shin'; t: [number, number]; phi: [number, number] }
+  | { on: 'torso'; t: [number, number]; phi: [number, number]; sym?: boolean; taper?: number }
+  | { on: 'upperArm' | 'forearm' | 'thigh' | 'shin'; t: [number, number]; phi: [number, number]; taper?: number }
 
-/** Where each muscle lies on the body surface. Limb patches apply to both sides. */
+const absRow = (t: [number, number]): Patch => ({ on: 'torso', t, phi: [2.5, 17], sym: true, taper: 0.15 })
+
+/**
+ * Where each muscle lies on the body surface, split into heads where it helps the shape read.
+ * Limb patches apply to both sides (phi 0 = front, 90 = outer side, 180 = back, -90 = inner).
+ */
 export const MUSCLES: Record<Muscle, Patch[]> = {
-  chest: [{ on: 'torso', t: [0.7, 0.92], phi: [8, 62], sym: true }],
-  abs: [{ on: 'torso', t: [0.12, 0.64], phi: [-20, 20] }],
-  obliques: [{ on: 'torso', t: [0.14, 0.58], phi: [42, 88], sym: true }],
-  lats: [{ on: 'torso', t: [0.45, 0.85], phi: [100, 145], sym: true }],
-  upperBack: [{ on: 'torso', t: [0.62, 0.9], phi: [150, 180], sym: true }],
-  traps: [{ on: 'torso', t: [0.88, 1.04], phi: [135, 180], sym: true }],
-  lowerBack: [{ on: 'torso', t: [0.1, 0.42], phi: [160, 180], sym: true }],
-  glutes: [{ on: 'torso', t: [-0.12, 0.12], phi: [115, 175], sym: true }, { on: 'thigh', t: [-0.05, 0.12], phi: [130, 200] }],
-  hipFlexors: [{ on: 'thigh', t: [-0.02, 0.2], phi: [-30, 30] }],
-  quads: [{ on: 'thigh', t: [0.12, 0.9], phi: [-50, 60] }],
-  hamstrings: [{ on: 'thigh', t: [0.2, 0.88], phi: [145, 215] }],
-  calves: [{ on: 'shin', t: [0.1, 0.55], phi: [140, 220] }],
-  frontDelts: [{ on: 'upperArm', t: [-0.08, 0.22], phi: [-30, 40] }],
-  sideDelts: [{ on: 'upperArm', t: [-0.08, 0.22], phi: [55, 115] }],
-  rearDelts: [{ on: 'upperArm', t: [-0.08, 0.22], phi: [140, 200] }],
-  biceps: [{ on: 'upperArm', t: [0.3, 0.85], phi: [-35, 35] }],
-  triceps: [{ on: 'upperArm', t: [0.25, 0.85], phi: [145, 215] }],
-  forearmFlexors: [{ on: 'forearm', t: [0.08, 0.65], phi: [-40, 40] }],
-  forearmExtensors: [{ on: 'forearm', t: [0.08, 0.65], phi: [140, 220] }],
-  grip: [{ on: 'forearm', t: [0.55, 1], phi: [-90, 90] }],
-  cardio: [{ on: 'torso', t: [0.62, 0.8], phi: [-25, 25] }],
+  chest: [{ on: 'torso', t: [0.68, 0.93], phi: [6, 66], sym: true, taper: 0.6 }],
+  abs: [absRow([0.14, 0.29]), absRow([0.31, 0.43]), absRow([0.45, 0.55]), absRow([0.57, 0.66])],
+  obliques: [{ on: 'torso', t: [0.12, 0.6], phi: [24, 84], sym: true }],
+  lats: [{ on: 'torso', t: [0.4, 0.86], phi: [94, 150], sym: true }],
+  upperBack: [{ on: 'torso', t: [0.6, 0.9], phi: [152, 178], sym: true, taper: 0.6 }],
+  traps: [{ on: 'torso', t: [0.86, 1.04], phi: [128, 179], sym: true, taper: 0.6 }],
+  lowerBack: [{ on: 'torso', t: [0.06, 0.52], phi: [163, 179], sym: true, taper: 0.5 }],
+  glutes: [{ on: 'torso', t: [-0.13, 0.15], phi: [112, 178], sym: true, taper: 0.6 }, { on: 'thigh', t: [-0.06, 0.14], phi: [125, 235] }],
+  hipFlexors: [{ on: 'thigh', t: [-0.04, 0.14], phi: [-40, 40], taper: 0.6 }],
+  quads: [
+    { on: 'thigh', t: [0.12, 0.88], phi: [-24, 26] }, // rectus femoris
+    { on: 'thigh', t: [0.1, 0.9], phi: [32, 112] }, // vastus lateralis
+    { on: 'thigh', t: [0.5, 0.96], phi: [-66, -28] }, // vastus medialis
+  ],
+  hamstrings: [
+    { on: 'thigh', t: [0.16, 0.9], phi: [124, 177] },
+    { on: 'thigh', t: [0.16, 0.9], phi: [183, 236] },
+  ],
+  calves: [
+    { on: 'shin', t: [0.06, 0.58], phi: [108, 177] },
+    { on: 'shin', t: [0.06, 0.58], phi: [183, 252] },
+  ],
+  frontDelts: [{ on: 'upperArm', t: [-0.08, 0.3], phi: [-42, 40] }],
+  sideDelts: [{ on: 'upperArm', t: [-0.08, 0.3], phi: [46, 124] }],
+  rearDelts: [{ on: 'upperArm', t: [-0.08, 0.3], phi: [130, 222] }],
+  biceps: [{ on: 'upperArm', t: [0.32, 0.9], phi: [-52, 50] }],
+  triceps: [{ on: 'upperArm', t: [0.32, 0.92], phi: [122, 238] }],
+  forearmFlexors: [{ on: 'forearm', t: [0.04, 0.66], phi: [-75, 38] }],
+  forearmExtensors: [{ on: 'forearm', t: [0.04, 0.66], phi: [128, 240] }],
+  grip: [{ on: 'forearm', t: [0.64, 1], phi: [-90, 90], taper: 0.5 }],
+  cardio: [{ on: 'torso', t: [0.72, 0.84], phi: [-40, -14], taper: 0.5 }],
 }
 
-export interface Dot extends Vec {
-  /** 0..1: how squarely the surface faces the camera. */
-  facing: number
-  depth: number
-  /** Which part it belongs to, to clip it to that part. */
+/** Body that is no tracked muscle but drawn in the muscle tone so the figure reads as anatomy. */
+export const NEUTRAL: Patch[] = [
+  { on: 'shin', t: [0.08, 0.8], phi: [-22, 62] }, // tibialis
+  { on: 'thigh', t: [0.04, 0.6], phi: [-122, -72] }, // adductors
+  { on: 'forearm', t: [0.02, 0.56], phi: [44, 124] }, // brachioradialis
+  { on: 'upperArm', t: [0.42, 0.9], phi: [56, 116] }, // brachialis
+]
+
+/** A muscle (or neutral) shape on one part, as a closed path in screen space. */
+export interface Region {
   part: string
-  /** 0..1: weight within the muscle's oval, fading to its edge. */
-  w: number
+  d: string
+  /** Where the shape faces the camera most (its highlight), its rough radius on screen, and how squarely it faces (0..1). */
+  hot: { x: number; y: number; r: number; facing: number }
 }
 
-/** Points covering a muscle's surface patches, with how much each faces the camera. */
-export function muscleDots(fig: Figure, view: View, m: Muscle): Dot[] {
+type SurfaceAt = (t: number, phi: number) => { p: Vec3; n: Vec3 }
+
+/**
+ * Screen outline of the visible part of a surface patch. Muscles are spindles: the patch narrows
+ * towards its ends. Each row across the patch keeps the angles that face the camera; the rows'
+ * ends make the two sides of the shape, which is then clipped to its body part when drawn.
+ */
+function patchOutline(at: SurfaceAt, t0: number, t1: number, p0: number, p1: number, taper: number, vd: Vec3, place: (p: Vec3) => Vec): Omit<Region, 'part'> | null {
+  const NT = 14
+  const NP = 18
+  const left: Vec[] = []
+  const right: Vec[] = []
+  const mid = (p0 + p1) / 2
+  let best = { p: v3(0, 0, 0), facing: -1 }
+  for (let i = 0; i <= NT; i++) {
+    const u = i / NT
+    const t = lerp(t0, t1, u)
+    // full through the belly, rounding off quickly at the ends
+    const spindle = 0.2 + 0.8 * Math.sin(Math.PI * u) ** 0.35
+    const half = ((p1 - p0) / 2) * (1 - taper * (1 - spindle))
+    let lo: number | null = null
+    let hi: number | null = null
+    for (let j = 0; j <= NP; j++) {
+      const ph = mid - half + (2 * half * j) / NP
+      const sp = at(t, ph)
+      const facing = dot(norm(sp.n), vd)
+      if (facing > 0.04) {
+        if (lo === null) lo = ph
+        hi = ph
+        // the highlight sits at the most camera-facing point, kept off the very ends of the spindle
+        const f = facing * (0.75 + 0.25 * Math.sin(Math.PI * u))
+        if (f > best.facing) best = { p: sp.p, facing: f }
+      }
+    }
+    if (lo === null || hi === null) continue
+    left.push(place(at(t, lo).p))
+    right.push(place(at(t, hi).p))
+  }
+  if (left.length < 2) return null
+  const pts = [...left, ...right.reverse()]
+  const xs = pts.map((q) => q.x)
+  const ys = pts.map((q) => q.y)
+  const r = (Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)) / 4
+  return { d: smoothClosed(pts), hot: { ...place(best.p), r, facing: Math.min(1, best.facing) } }
+}
+
+function patchRegions(fig: Figure, view: View, patches: Patch[]): Region[] {
   const b = fig.body
   const vd = viewDir(view)
-  const out: Dot[] = []
-  const push = (p: Vec3, n: Vec3, part: string, w: number) => {
-    const facing = dot(norm(n), vd)
-    if (facing <= 0.05 || w <= 0) return
-    out.push({ ...fig.place(p), facing, depth: fig.depthOf(p), part, w })
+  const out: Region[] = []
+  const add1 = (part: string, at: SurfaceAt, patch: Patch, flip = false) => {
+    const [p0, p1] = flip ? [-patch.phi[1], -patch.phi[0]] : patch.phi
+    const shape = patchOutline(at, patch.t[0], patch.t[1], p0, p1, patch.taper ?? 1, vd, fig.place)
+    if (shape) out.push({ part, ...shape })
   }
-  for (const patch of MUSCLES[m]) {
-    const ts = 8
-    const ps = 9
-    for (let i = 0; i <= ts; i++)
-      for (let j = 0; j <= ps; j++) {
-        const t = patch.t[0] + ((patch.t[1] - patch.t[0]) * i) / ts
-        const phi = patch.phi[0] + ((patch.phi[1] - patch.phi[0]) * j) / ps
-        // An oval inside the patch, strongest in the middle: muscles have no corners.
-        const r2 = ((2 * i) / ts - 1) ** 2 + ((2 * j) / ps - 1) ** 2
-        const w = Math.min(1, 1.35 * (1 - r2 ** 1.5))
-        if (patch.on === 'torso') {
-          const s = torsoSurface(b, t, phi)
-          push(s.p, s.n, 'trunk', w)
-          if (patch.sym) {
-            const s2 = torsoSurface(b, t, -phi)
-            push(s2.p, s2.n, 'trunk', w)
-          }
-        } else {
-          for (const [name, side, sgn] of [['l', b.left, -1], ['r', b.right, 1]] as const) {
-            const [a, z, part] =
-              patch.on === 'upperArm' ? [side.shoulder, side.elbow, 'uarm'] : patch.on === 'forearm' ? [side.elbow, side.wrist, 'farm'] : patch.on === 'thigh' ? [side.hip, side.knee, 'leg'] : [side.knee, side.ankle, 'leg']
-            const s = limbSurface(a, z, PROFILES[patch.on], t, phi, sgn)
-            push(s.p, s.n, `${part}-${name}`, w)
-          }
-        }
-      }
+  for (const patch of patches) {
+    if (patch.on === 'torso') {
+      const at: SurfaceAt = (t, ph) => torsoSurface(b, t, ph)
+      add1('trunk', at, patch)
+      if (patch.sym) add1('trunk', at, patch, true)
+      continue
+    }
+    for (const [name, side, sgn] of [['l', b.left, -1], ['r', b.right, 1]] as const) {
+      const [a, z, part] =
+        patch.on === 'upperArm' ? [side.shoulder, side.elbow, 'uarm'] : patch.on === 'forearm' ? [side.elbow, side.wrist, 'farm'] : patch.on === 'thigh' ? [side.hip, side.knee, 'leg'] : [side.knee, side.ankle, 'leg']
+      const prof = PROFILES[patch.on]
+      add1(`${part}-${name}`, (t, ph) => limbSurface(a, z, prof, t, ph, sgn), patch)
+    }
   }
   return out
+}
+
+/** Shapes of a muscle as the camera sees it, one per visible patch and side. */
+export function muscleRegions(fig: Figure, view: View, m: Muscle): Region[] {
+  return patchRegions(fig, view, MUSCLES[m])
+}
+export function neutralRegions(fig: Figure, view: View): Region[] {
+  return patchRegions(fig, view, NEUTRAL)
 }
 
 // ── Timeline ────────────────────────────────────────────────────────────────

@@ -5,7 +5,6 @@
 import type { AnimationSpec } from '@/lib/rig'
 
 const gobletSquat: AnimationSpec = {
-  views: ['side', 'front'],
   anchor: 'feet',
   dumbbell: { grip: 'goblet' },
   keyframes: [

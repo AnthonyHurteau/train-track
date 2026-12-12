@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ANATOMY_POSE, BONES, MUSCLES, bells, ellipsoidPath, effort, figure, frameAt, muscleDots, phaseDurations, poseAlong, project, solve3, type Pose,
+  ANATOMY_POSE, BONES, MUSCLES, bells, ellipsoidPath, effort, figure, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
 import { BUILT_IN, animationFor } from '@/animations'
@@ -49,6 +49,25 @@ describe('cameras', () => {
     expect(project(b.left.hip, 'back').x).toBeLessThan(project(b.right.hip, 'back').x)
   })
 
+  it('3/4 sits between front and side: sees the near side and the face, depth along its view direction', () => {
+    expect(project(b.left.hip, 'quarter').d).toBeGreaterThan(project(b.right.hip, 'quarter').d)
+    expect(project(b.left.toe, 'quarter').d).toBeGreaterThan(project(b.left.heel, 'quarter').d)
+    expect(project(b.left.toe, 'quarter').x).toBeGreaterThan(project(b.left.heel, 'quarter').x) // faces right, like the side view
+    // Both hips stay apart on screen (the side view stacks them).
+    expect(Math.abs(project(b.left.hip, 'quarter').x - project(b.right.hip, 'quarter').x)).toBeGreaterThan(8)
+    for (const view of ['side', 'quarter', 'front', 'back'] as const) {
+      const vd = viewDir(view)
+      const p = { x: 3, y: -2, z: 5 }
+      expect(project(p, view).d, view).toBeCloseTo(p.x * vd.x + p.y * vd.y + p.z * vd.z)
+    }
+  })
+
+  it('every exercise defaults to side + 3/4 cameras', () => {
+    expect(DEFAULT_VIEWS).toEqual(['side', 'quarter'])
+    expect(BUILT_IN['goblet-squat']!.views).toBeUndefined()
+    expect(VIEW_LABEL.quarter).toBe('3/4')
+  })
+
   it('anchors the feet to the origin and draws parts back to front', () => {
     const f = figure(b, 'side', 'feet', { x: 100, y: 200 })
     close(f.floor, 200 + BONES.ankleHeight)
@@ -82,11 +101,32 @@ describe('drawing', () => {
     const core = front.parts.filter((p) => p.group === 'core')
     expect(core.map((p) => p.key).sort()).toEqual(['leg-l', 'leg-r', 'trunk'])
     expect(core.every((p) => !p.far && p.fade && p.fade.strength > 0.9)).toBe(true)
-    // Thighs coming at the camera (bottom of a squat) bring the fold back.
+    // Thighs coming at the camera (bottom of a squat) bring part of the fold back.
     const squat = figure(solve3(BUILT_IN['goblet-squat']!.keyframes.at(-1)!), 'front', 'feet', { x: 0, y: 0 })
-    expect(squat.parts.find((p) => p.key === 'trunk')!.fade!.strength).toBeLessThan(0.2)
-    // The side view keeps separate outlines.
-    expect(figure(solve3(ANATOMY_POSE), 'side', 'feet', { x: 0, y: 0 }).parts.some((p) => p.group === 'core')).toBe(false)
+    expect(squat.parts.find((p) => p.key === 'trunk')!.fade!.strength).toBeLessThan(0.7)
+  })
+
+  it('trunk and legs keep one draw order through the rep (nothing pops mid-descent)', () => {
+    const spec = BUILT_IN['goblet-squat']!
+    for (let u = 0; u <= 1; u += 0.1) {
+      const order = (view: 'front' | 'back') => {
+        const keys = figure(solve3(poseAlong(spec.keyframes, u)), view, 'feet', { x: 0, y: 0 }).parts.map((p) => p.key)
+        return keys.indexOf('leg-l') > keys.indexOf('trunk') && keys.indexOf('leg-r') > keys.indexOf('trunk')
+      }
+      expect(order('front'), `front u=${u}`).toBe(true) // legs over the trunk
+      expect(order('back'), `back u=${u}`).toBe(false) // trunk over the legs
+    }
+  })
+
+  it('from the side, legs and trunk stay one consecutive group with the hip seam faded', () => {
+    const spec = BUILT_IN['goblet-squat']!
+    for (const pose of [ANATOMY_POSE, ...spec.keyframes]) {
+      const keys = figure(solve3(pose), 'side', 'feet', { x: 0, y: 0 }).parts.map((p) => p.key)
+      const i = keys.indexOf('trunk')
+      expect(keys.slice(i - 1, i + 2)).toEqual(['leg-r', 'trunk', 'leg-l'])
+    }
+    const side = figure(solve3(ANATOMY_POSE), 'side', 'feet', { x: 0, y: 0 })
+    expect(side.parts.find((p) => p.key === 'leg-l')!.fade!.strength).toBe(1)
   })
 
   it('a forearm in front of its upper arm gets its own outline', () => {
@@ -106,27 +146,66 @@ describe('drawing', () => {
 
 describe('muscles', () => {
   const b = solve3(ANATOMY_POSE)
-  const dots = (view: 'front' | 'back', m: keyof typeof MUSCLES) => muscleDots(figure(b, view, 'feet', { x: 0, y: 0 }), view, m).length
+  const shapes = (view: 'front' | 'back', m: keyof typeof MUSCLES) => muscleRegions(figure(b, view, 'feet', { x: 0, y: 0 }), view, m)
 
   it('every muscle has a place on the body', () => {
     for (const m of ALL) expect(MUSCLES[m].length, m).toBeGreaterThan(0)
   })
 
-  it('muscles fade towards their edges', () => {
-    const ws = muscleDots(figure(b, 'front', 'feet', { x: 0, y: 0 }), 'front', 'abs').map((d) => d.w)
-    expect(Math.max(...ws)).toBe(1)
-    expect(Math.min(...ws)).toBeLessThan(0.3)
+  it('draws a muscle as one closed shape per side, on its own part', () => {
+    // three heads per leg
+    const quads = shapes('front', 'quads')
+    expect(quads.map((r) => r.part).sort()).toEqual(['leg-l', 'leg-l', 'leg-l', 'leg-r', 'leg-r', 'leg-r'])
+    for (const r of quads) expect(r.d).toMatch(/^M.*Z$/)
+    expect(shapes('front', 'chest').map((r) => r.part)).toEqual(['trunk', 'trunk'])
   })
 
   it('front muscles show from the front, back muscles from the back', () => {
-    for (const m of ['chest', 'abs', 'quads', 'biceps'] as const) {
-      expect(dots('front', m), m).toBeGreaterThan(0)
-      expect(dots('back', m), m).toBe(0)
+    // (the quads' outer head wraps round far enough to show at the edge from behind)
+    for (const m of ['chest', 'abs', 'hipFlexors', 'biceps'] as const) {
+      expect(shapes('front', m).length, m).toBeGreaterThan(0)
+      expect(shapes('back', m).length, m).toBe(0)
     }
     for (const m of ['upperBack', 'lats', 'hamstrings', 'triceps', 'calves'] as const) {
-      expect(dots('back', m), m).toBeGreaterThan(0)
-      expect(dots('front', m), m).toBe(0)
+      expect(shapes('back', m).length, m).toBeGreaterThan(0)
+      expect(shapes('front', m).length, m).toBe(0)
     }
+  })
+
+  it('each shape knows its highlight: inside its box, facing the camera, sized to the shape', () => {
+    const fig = figure(b, 'front', 'feet', { x: 0, y: 0 })
+    for (const r of muscleRegions(fig, 'front', 'chest')) {
+      expect(r.hot.facing).toBeGreaterThan(0.5)
+      expect(r.hot.facing).toBeLessThanOrEqual(1)
+      expect(r.hot.r).toBeGreaterThan(2)
+      const nums = r.d.match(/-?[\d.]+/g)!.map(Number)
+      const xs = nums.filter((_, i) => i % 2 === 0)
+      expect(r.hot.x).toBeGreaterThanOrEqual(Math.min(...xs) - 0.5)
+      expect(r.hot.x).toBeLessThanOrEqual(Math.max(...xs) + 0.5)
+    }
+  })
+
+  it('from 3/4, legs stay in front of the trunk and the near leg over the far one, all rep long', () => {
+    const spec = BUILT_IN['goblet-squat']!
+    for (let u = 0; u <= 1; u += 0.1) {
+      const keys = figure(solve3(poseAlong(spec.keyframes, u)), 'quarter', 'feet', { x: 0, y: 0 }).parts.map((p) => p.key)
+      expect(keys.indexOf('leg-r'), `u=${u}`).toBeGreaterThan(keys.indexOf('trunk'))
+      expect(keys.indexOf('leg-l'), `u=${u}`).toBeGreaterThan(keys.indexOf('leg-r'))
+    }
+  })
+
+  it('a far upper arm never pops over the trunk, from any camera, all rep long', () => {
+    const spec = BUILT_IN['goblet-squat']!
+    for (const view of ['side', 'quarter'] as const)
+      for (let u = 0; u <= 1.001; u += 0.05) {
+        const keys = figure(solve3(poseAlong(spec.keyframes, u)), view, 'feet', { x: 0, y: 0 }).parts.map((p) => p.key)
+        expect(keys.indexOf('uarm-r'), `${view} u=${u}`).toBeLessThan(keys.indexOf('trunk'))
+        expect(keys.indexOf('uarm-l'), `${view} u=${u}`).toBeGreaterThan(keys.indexOf('trunk'))
+      }
+  })
+
+  it('neutral tissue (shins, inner thighs) is drawn too', () => {
+    expect(neutralRegions(figure(b, 'front', 'feet', { x: 0, y: 0 }), 'front').length).toBeGreaterThan(2)
   })
 })
 

@@ -62,7 +62,9 @@ describe('WorkoutView', () => {
     const saved = workout([block(['a']), block(['b'])], { id: 'w1', key: 'A', name: 'Push' })
     const calls = mockFetch({ status: 200, body: saved })
     await button(wrapper, 'Save').trigger('click')
-    await flushPromises()
+    // The request hashes its body with crypto.subtle, which settles outside the microtask queue,
+    // so flushPromises() alone can return before the request is sent (flaky under load).
+    await vi.waitFor(() => expect(wrapper.findAll('button').some((b) => b.text().trim() === 'Edit')).toBe(true))
 
     expect(calls[0]!.url).toBe('/api/workouts/w1')
     const body = JSON.parse(calls[0]!.init.body as string)

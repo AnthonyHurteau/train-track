@@ -1,27 +1,50 @@
 // Renders the figure to an HTML sheet for screenshots (no browser needed to draw it):
-//   RENDER_OUT=/abs/out.html VIEWS=side,front pnpm --filter web render:figure && scripts/shot.sh /abs/out.html /abs/out.png
+//   RENDER_OUT=/abs/out.html VIEWS=side,quarter [AT=0.01,1.5,3.2] [MAPS=0] [TRAIL=1] pnpm --filter web render:figure && scripts/shot.sh /abs/out.html /abs/out.png
 // Rows: the goblet squat at top / middle / bottom per view, then three muscle maps.
 import { mount } from '@vue/test-utils'
 import { writeFileSync } from 'node:fs'
 import { it } from 'vitest'
 import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
+import FigureSvg from '@/components/FigureSvg.vue'
 import MuscleMap from '@/components/MuscleMap.vue'
 import { BUILT_IN } from '@/animations'
+import { bells, figure, frameAt, poseAlong, solve3, type Vec } from '@/lib/rig'
 
 const OUT = process.env.RENDER_OUT!
-const VIEWS = (process.env.VIEWS ?? 'side,front').split(',') as ('side' | 'front')[]
+const VIEWS = (process.env.VIEWS ?? 'side,front').split(',') as ('side' | 'quarter' | 'front')[]
+/** Seconds into the rep to draw (tempo 3-1-1-0: 0 top, 3 bottom). */
+const AT = (process.env.AT ?? '0.01,1.5,3.2').split(',').map(Number)
+const MAPS = process.env.MAPS !== '0'
+/** TRAIL=1: also draw the frames with the weight's motion trail (only shown while playing in the app). */
+const TRAIL = process.env.TRAIL === '1'
 it('renders', () => {
   const spec = BUILT_IN['goblet-squat']!
   const cells: string[] = []
   let n = 0
   const pre = (html: string) => html.replace(/(id="|url\(#|href="#)([^")]+)/g, (_m, a, b) => `${a}f${n}-${b}`)
   for (const view of VIEWS)
-    for (const at of [0.01, 1.5, 3.2]) {
+    for (const at of AT) {
       n++
       const w = mount(ExerciseAnimation, { props: { spec, view, at, timeline: false, muscles: { main: ['quads', 'glutes'], helps: ['abs'] } } })
       cells.push(`<div class="c">${pre(w.html())}</div>`)
     }
-  for (const [main, helps] of [[['quads', 'glutes'], ['abs', 'lowerBack']], [['chest', 'triceps'], ['frontDelts']], [['lats', 'biceps'], ['rearDelts', 'forearmFlexors']]] as const) {
+  if (TRAIL)
+    for (const view of VIEWS)
+      for (const at of AT) {
+        n++
+        const layout = (t: number) => figure(solve3(poseAlong(spec.keyframes, frameAt(spec.tempo!, t).depth)), view, 'feet', view === 'side' ? { x: 116, y: 206 } : view === 'quarter' ? { x: 114, y: 206 } : { x: 120, y: 206 })
+        const pts: Vec[] = []
+        for (let i = 0; i < 16; i++) {
+          const f = layout(at - i * 0.035)
+          pts.push(f.place(bells(f.body, 'goblet')[0]!.center))
+        }
+        const trail = pts.slice(1).map((p, i) => ({ a: pts[i]!, b: p, o: (1 - i / 16) * 0.55, w: 7 * (1 - i / 16) + 1 }))
+        const fig = layout(at)
+        const tones = '--fig-hi:color-mix(in oklch, var(--fg) 20%, var(--bg-elev));--fig-lo:color-mix(in oklch, var(--fg) 13%, var(--bg-elev));--fig-muscle:color-mix(in oklch, var(--fg) 36%, var(--bg-elev));--fig-groove:color-mix(in oklch, var(--fg) 9%, var(--bg-elev))'
+        const svg = mount(FigureSvg, { props: { fig, view, bells: bells(fig.body, 'goblet'), trail, glow: [{ muscle: 'quads', strength: 0.8 }, { muscle: 'glutes', strength: 0.8 }], viewBox: '34 18 172 204' } }).html()
+        cells.push(`<div class="c" style="${tones}">${pre(svg)}</div>`)
+      }
+  if (MAPS) for (const [main, helps] of [[['quads', 'glutes'], ['abs', 'lowerBack']], [['chest', 'triceps'], ['frontDelts']], [['lats', 'biceps'], ['rearDelts', 'forearmFlexors']]] as const) {
     n++
     cells.push(`<div class="m">${pre(mount(MuscleMap, { props: { main: [...main], helps: [...helps] } }).html())}</div>`)
   }

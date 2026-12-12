@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * Draws a laid-out figure: body parts back to front, each outlined as one silhouette,
- * muscle glows clipped to their part, dumbbells in depth order.
+ * Draws a laid-out figure: body parts back to front, each outlined as one silhouette, every muscle
+ * as its own shape on its part (worked ones in the accent, by strength), dumbbells in depth order.
  */
 import { computed, useId } from 'vue'
-import { muscleDots, viewDir, type Bell, type Dot, type Figure, type Vec, type View } from '@/lib/rig'
-import type { Muscle } from '@/lib/types'
+import { muscleRegions, neutralRegions, smoothClosed, smoothstep, viewDir, type Bell, type Figure, type Region, type Vec, type View } from '@/lib/rig'
+import { MUSCLES, type Muscle } from '@/lib/types'
 
 const props = withDefaults(
   defineProps<{
@@ -14,28 +14,52 @@ const props = withDefaults(
     /** Muscle → strength 0..1. */
     glow?: { muscle: Muscle; strength: number }[]
     bells?: Bell[]
-    /** Blur radius of the muscle glow; small for the crisp muscle map. */
-    blur?: number
     trail?: { a: Vec; b: Vec; o: number; w: number }[]
     shadow?: boolean
     /** Soft form shading on each part. */
     shade?: boolean
     viewBox: string
   }>(),
-  { glow: () => [], bells: () => [], blur: 3.2, trail: () => [], shadow: true, shade: true },
+  { glow: () => [], bells: () => [], trail: () => [], shadow: true, shade: true },
 )
 
 const uid = useId()
 
-const dotsByPart = computed(() => {
-  const m = new Map<string, (Dot & { o: number })[]>()
-  for (const g of props.glow) {
-    for (const d of muscleDots(props.fig, props.view, g.muscle)) {
-      const list = m.get(d.part) ?? []
-      list.push({ ...d, o: Math.min(1, 0.25 + d.facing) * g.strength * d.w })
-      m.set(d.part, list)
+interface Shape extends Region {
+  /** Strength 0..1 (0 = unworked). */
+  w: number
+  /** Flat fill for unworked shapes; worked ones use their own radial gradient. */
+  fill: string
+  /** Worked muscles swell a touch about their highlight as they work. */
+  transform?: string
+  /** Gradient stops for a worked muscle: hot at the highlight, the lit tone, a darker rim. */
+  stops?: [string, string, string]
+  /** 0..1: how much it glows; only muscles working hard (main movers near the bottom of the rep) glow. */
+  glow?: number
+}
+const mix = (accent: number, other: string) => `color-mix(in oklab, var(--accent) ${Math.round(accent)}%, ${other})`
+/** Muscle shapes per part: neutral tissue first, then every muscle, with its strength. */
+const shapesByPart = computed(() => {
+  const strength = new Map(props.glow.map((g) => [g.muscle, g.strength]))
+  const m = new Map<string, Shape[]>()
+  const push = (r: Region, w: number) => {
+    const list = m.get(r.part) ?? []
+    const shape: Shape = { ...r, w, fill: 'var(--fig-muscle)' }
+    if (w > 0) {
+      const k = 1 + 0.05 * w * w
+      shape.transform = `translate(${r.hot.x} ${r.hot.y}) scale(${k}) translate(${-r.hot.x} ${-r.hot.y})`
+      // The tint follows the strength: helpers stay a pale wash, main movers go full accent with a hot centre.
+      const lit = mix(12 + 88 * w, 'var(--fig-muscle)')
+      shape.stops = [`color-mix(in oklab, ${lit} ${Math.round(100 - 42 * w * w * r.hot.facing)}%, white)`, lit, mix(8 + 57 * w, 'var(--fig-muscle)')]
+      shape.glow = smoothstep(0.3, 0.55, w)
     }
+    list.push(shape)
+    m.set(r.part, list)
   }
+  for (const r of neutralRegions(props.fig, props.view)) push(r, 0)
+  // Unworked first, so worked muscles sit on top where shapes overlap.
+  const order = [...MUSCLES].sort((a, b) => (strength.get(a) ?? 0) - (strength.get(b) ?? 0))
+  for (const mu of order) for (const r of muscleRegions(props.fig, props.view, mu as Muscle)) push(r, strength.get(mu) ?? 0)
   return m
 })
 
@@ -60,6 +84,35 @@ const bellDraws = computed<BellDraw[]>(() => {
     })
     return { key: b.key, depth: props.fig.depthOf(b.center) + 0.5, handle: { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, plates }
   })
+})
+
+/** The trail as one closed shape: a round head at the weight, tapering to a point along the path. */
+const comet = computed(() => {
+  const t = props.trail
+  if (!t.length) return null
+  const pts = [t[0]!.a, ...t.map((s) => s.b)]
+  const half = [t[0]!.w / 2, ...t.map((s, i) => (i === t.length - 1 ? 0.3 : s.w / 2))]
+  const left: Vec[] = []
+  const right: Vec[] = []
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)]!
+    const b = pts[Math.min(pts.length - 1, i + 1)]!
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    const nx = -(b.y - a.y) / len
+    const ny = (b.x - a.x) / len
+    left.push({ x: pts[i]!.x + nx * half[i]!, y: pts[i]!.y + ny * half[i]! })
+    right.push({ x: pts[i]!.x - nx * half[i]!, y: pts[i]!.y - ny * half[i]! })
+  }
+  // Round head: a half circle ahead of the first point, away from the tail.
+  const h = pts[0]!
+  const n = pts[1]!
+  const back = Math.atan2(n.y - h.y, n.x - h.x)
+  const head: Vec[] = []
+  for (let k = 1; k < 8; k++) {
+    const ang = back + (3 * Math.PI) / 2 - (Math.PI * k) / 8 // from the right edge round the front to the left edge
+    head.push({ x: h.x + Math.cos(ang) * half[0]!, y: h.y + Math.sin(ang) * half[0]! })
+  }
+  return { d: smoothClosed([...left, ...right.reverse(), ...head]), head: h, tail: pts.at(-1)!, o: t[0]!.o }
 })
 
 type Part = Figure['parts'][number]
@@ -125,7 +178,13 @@ const shadowBox = computed(() => {
         <feMerge><feMergeNode in="SourceGraphic" /><feMergeNode in="dark" /><feMergeNode in="lite" /></feMerge>
       </filter>
       <filter :id="`glow${uid}`" x="-50%" y="-50%" width="200%" height="200%">
-        <feGaussianBlur :stdDeviation="blur" />
+        <feGaussianBlur stdDeviation="3.4" />
+      </filter>
+      <filter :id="`trail${uid}`" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="0.8" />
+      </filter>
+      <filter :id="`core${uid}`" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="1.4" />
       </filter>
       <radialGradient :id="`fade${uid}`">
         <stop offset="0.55" stop-color="black" />
@@ -146,10 +205,6 @@ const shadowBox = computed(() => {
       <ellipse :cx="shadowBox.cx" :cy="fig.floor + 1" :rx="shadowBox.rx" ry="5" :fill="`url(#shadow${uid})`" />
     </template>
 
-    <line
-      v-for="(s, i) in trail" :key="`t${i}`" :x1="s.a.x" :y1="s.a.y" :x2="s.b.x" :y2="s.b.y"
-      stroke="var(--accent)" :stroke-opacity="s.o" :stroke-width="s.w" stroke-linecap="round"
-    />
 
     <template v-for="it in items" :key="it.key">
       <g v-if="it.kind === 'run'">
@@ -168,12 +223,29 @@ const shadowBox = computed(() => {
             <g :fill="`url(#body${uid})`" :opacity="p.far ? 0.62 : 1">
               <path v-for="(d, i) in p.paths" :key="i" :d="d" />
             </g>
-            <g v-if="dotsByPart.get(p.key)" :clip-path="`url(#clip-${p.key}${uid})`">
-              <g :filter="`url(#glow${uid})`">
-                <circle v-for="(d, i) in dotsByPart.get(p.key)" :key="i" :cx="d.x" :cy="d.y" r="3.6" fill="var(--accent)" :opacity="d.o" />
+            <g v-if="shapesByPart.get(p.key)" :clip-path="`url(#clip-${p.key}${uid})`" :opacity="p.far ? 0.62 : 1">
+              <template v-for="(r, i) in shapesByPart.get(p.key)" :key="i">
+                <radialGradient v-if="r.stops" :id="`mg-${p.key}-${i}${uid}`" gradientUnits="userSpaceOnUse" :cx="r.hot.x" :cy="r.hot.y" :r="r.hot.r * 1.7">
+                  <stop offset="0" :stop-color="r.stops[0]" />
+                  <stop offset="0.45" :stop-color="r.stops[1]" />
+                  <stop offset="1" :stop-color="r.stops[2]" />
+                </radialGradient>
+                <path
+                  :d="r.d" :transform="r.transform" :fill="r.stops ? `url(#mg-${p.key}-${i}${uid})` : r.fill"
+                  stroke="var(--fig-groove)" stroke-width="0.7" stroke-linejoin="round"
+                />
+              </template>
+              <!-- working muscles light up from their highlight: a wide glow spilling onto the limb, and a hot core -->
+              <g style="mix-blend-mode: screen">
+                <template v-for="(r, i) in shapesByPart.get(p.key)" :key="`g${i}`">
+                  <template v-if="r.glow && r.glow > 0.01">
+                    <ellipse :cx="r.hot.x" :cy="r.hot.y" :rx="r.hot.r * 1.5" :ry="r.hot.r * 1.5" fill="var(--accent)" :opacity="Math.min(1, r.glow * r.w * (0.45 + 0.6 * r.hot.facing))" :filter="`url(#glow${uid})`" />
+                    <ellipse :cx="r.hot.x" :cy="r.hot.y" :rx="r.hot.r * 0.55" :ry="r.hot.r * 0.55" fill="color-mix(in oklab, var(--accent) 50%, white)" :opacity="0.7 * r.glow * r.w * r.w * r.hot.facing" :filter="`url(#core${uid})`" />
+                  </template>
+                </template>
               </g>
             </g>
-            <g v-if="p.lines?.length" :clip-path="`url(#clip-${p.key}${uid})`" stroke="var(--bg)" stroke-opacity="0.3" stroke-width="0.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <g v-if="p.lines?.length" :clip-path="`url(#clip-${p.key}${uid})`" stroke="var(--fig-groove)" stroke-opacity="0.8" stroke-width="0.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path v-for="(d, i) in p.lines" :key="i" :d="d" />
             </g>
           </g>
@@ -189,5 +261,16 @@ const shadowBox = computed(() => {
         />
       </g>
     </template>
+
+    <!-- motion trail of the weight: one comet (round head, tapering tail) over the body, translucent and
+         lightening, so it reads as light, not as an object -->
+    <g v-if="comet" style="mix-blend-mode: screen" :filter="`url(#trail${uid})`">
+      <linearGradient :id="`comet${uid}`" gradientUnits="userSpaceOnUse" :x1="comet.head.x" :y1="comet.head.y" :x2="comet.tail.x" :y2="comet.tail.y">
+        <stop offset="0" stop-color="color-mix(in oklab, var(--accent) 80%, white)" :stop-opacity="Math.min(0.85, comet.o * 1.6)" />
+        <stop offset="0.4" stop-color="var(--accent)" :stop-opacity="comet.o" />
+        <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
+      </linearGradient>
+      <path :d="comet.d" :fill="`url(#comet${uid})`" />
+    </g>
   </svg>
 </template>
