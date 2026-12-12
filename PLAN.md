@@ -128,6 +128,11 @@ Session 6 (2026-12-12), awaiting review:
   sorted between trunk and legs, so the legs got their own hard outline instead of the faded `core` seam.
   Now legs sit just over the trunk (`mid + 0.05`), a standing thigh starts lower (t 0.12, soft cap) and grows
   back to the full rounded top as it comes at the camera (squat unchanged), crotch fade widened (rx 46).
+- Then (user: "hip looks disproportionate"): the waist was pinched (TORSO w 12.8 at t 0.34 vs hips 15.5, with
+  thigh tops sticking out to ~19). Waist widened to 15.4, hips to 19.2 so they wrap the thigh tops (hip/waist
+  ~0.8, hip/shoulder ~0.8), width only (side view unchanged). Thigh top in front/3/4 now runs along the groin
+  crease (`limbOutline` `slant`: outer side starts high, inner low), fading out as the thigh comes at the
+  camera or the hip folds (hinge/squat keep the full rounded top).
 
 Backlog from the user (2026-12-12), not started:
 - User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),

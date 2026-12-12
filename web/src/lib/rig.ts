@@ -256,12 +256,15 @@ const TORSO: { t: number; w: number; d: number; f: number }[] = [
   // the base rounds off over several sections, so it never shows a corner when the torso tips forward
   { t: -0.175, w: 5, d: 4.5, f: -0.6 },
   { t: -0.15, w: 9.5, d: 7.8, f: -0.9 },
-  { t: -0.11, w: 13, d: 10, f: -1.2 },
-  { t: -0.06, w: 15, d: 11.2, f: -1.5 },
-  { t: -0.02, w: 15.5, d: 11.5, f: -1.5 },
-  { t: 0.12, w: 15, d: 11, f: -0.5 },
-  { t: 0.34, w: 12.8, d: 9.5, f: 0.8 },
-  { t: 0.58, w: 14.5, d: 11.5, f: 1.8 },
+  // a male taper: the waist about 0.87 of the hips (not pinched), the hips wrapping the tops of the thighs,
+  // so the side runs from the ribs down into the thigh in one easy curve
+  { t: -0.11, w: 15.5, d: 10, f: -1.2 },
+  { t: -0.06, w: 18.6, d: 11.2, f: -1.5 },
+  { t: -0.02, w: 19.2, d: 11.5, f: -1.5 },
+  { t: 0.06, w: 18.4, d: 11.3, f: -1 },
+  { t: 0.16, w: 16.8, d: 10.8, f: -0.3 },
+  { t: 0.34, w: 15.4, d: 9.5, f: 0.8 },
+  { t: 0.58, w: 16, d: 11.5, f: 1.8 },
   { t: 0.78, w: 17, d: 12, f: 2.6 },
   { t: 0.9, w: 18, d: 10.5, f: 1.5 },
   { t: 0.98, w: 13, d: 8, f: 0 },
@@ -290,12 +293,7 @@ export const PROFILES: Record<'upperArm' | 'forearm' | 'thigh' | 'shin' | 'foot'
   neck: [{ t: -0.1, r: 6.8 }, { t: 0.5, r: 5.8 }, { t: 1, r: 5.4 }],
 }
 
-/** A profile starting further down the limb, at `t0`. */
-export function trimProfile(prof: Profile, t0: number): Profile {
-  if (t0 <= prof[0]!.t) return prof
-  const { r, s } = sampleProfile(prof, t0)
-  return [{ t: t0, r, s }, ...prof.filter((q) => q.t > t0)]
-}
+const sub2 = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y })
 
 /** Front of a limb: perpendicular to it, in the sagittal sense. */
 function limbFront(u: Vec3): Vec3 {
@@ -379,7 +377,12 @@ export function smoothClosed(pts: Vec[]): string {
  * `startCap` scales how far the near end bulges past its joint (0 = flat): the thigh's top flattens as
  * the thigh swings towards the camera, so it never domes up over the belly.
  */
-function limbOutline(a: Vec3, b: Vec3, prof: Profile, view: View, place: (p: Vec3) => Vec, startCap = 1): string {
+/**
+ * `slant`: the two sides start at different points along the limb (`outer` on the side facing `outward`
+ * on screen, `inner` on the other), so the top runs on a diagonal: a thigh meeting the trunk along the
+ * groin crease, high at the hip and low at the crotch.
+ */
+function limbOutline(a: Vec3, b: Vec3, prof: Profile, view: View, place: (p: Vec3) => Vec, startCap = 1, slant?: { outer: number; inner: number; outward: Vec }): string {
   const u = norm(sub(b, a))
   const f = limbFront(u)
   const A = place(a)
@@ -398,15 +401,21 @@ function limbOutline(a: Vec3, b: Vec3, prof: Profile, view: View, place: (p: Vec
   const ny = sx
   const left: Vec[] = []
   const right: Vec[] = []
-  const T0 = prof[0]!.t
   const T1 = prof.at(-1)!.t
+  const leftOuter = slant ? nx * slant.outward.x + ny * slant.outward.y > 0 : false
+  const T0L = slant ? (leftOuter ? slant.outer : slant.inner) : prof[0]!.t
+  const T0R = slant ? (leftOuter ? slant.inner : slant.outer) : prof[0]!.t
+  const T0 = (T0L + T0R) / 2
   const N = 7
-  for (let i = 0; i <= N; i++) {
-    const t = T0 + ((T1 - T0) * i) / N
+  const at = (t: number) => {
     const { r, s } = sampleProfile(prof, t)
-    const c = place(add(add(a, mul(sub(b, a), t)), mul(f, s)))
-    left.push({ x: c.x + nx * r, y: c.y + ny * r })
-    right.push({ x: c.x - nx * r, y: c.y - ny * r })
+    return { c: place(add(add(a, mul(sub(b, a), t)), mul(f, s))), r }
+  }
+  for (let i = 0; i <= N; i++) {
+    const l = at(T0L + ((T1 - T0L) * i) / N)
+    const rr = at(T0R + ((T1 - T0R) * i) / N)
+    left.push({ x: l.c.x + nx * l.r, y: l.c.y + ny * l.r })
+    right.push({ x: rr.c.x - nx * rr.r, y: rr.c.y - ny * rr.r })
   }
   // Round caps: a few points around each end.
   const cap = (c: Vec, r: number, dir: 1 | -1, k0 = 1) => {
@@ -837,12 +846,18 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     const kneeF = norm(add(thigh.f, shin.f))
     // the top rounds off over the hip, flattening as the thigh comes at the camera
     const comeAt = smoothstep(4, 30, Math.abs(depthOf(s.knee) - depthOf(s.hip)))
-    // Legs drawn over the trunk (front, 3/4): a thigh hanging straight down starts below the groin with a
-    // low top (its seam fades into the trunk), so it never domes up over the belly; as it swings at the
-    // camera (squat) it grows back to the full rounded top, which then sits below the belly anyway.
-    const thighProf = legsOver ? trimProfile(PROFILES.thigh, lerp(0.12, PROFILES.thigh[0]!.t, comeAt)) : PROFILES.thigh
-    const thighCap = legsOver ? lerp(0.35, 1 - (view === 'front' ? 0.6 : 0.3), comeAt) : 1 - (view === 'front' ? 0.6 : 0.3) * comeAt
-    const thighPath = limbOutline(s.hip, s.knee, thighProf, view, place, thighCap)
+    // Legs drawn over the trunk (front, 3/4): a thigh hanging straight down meets the trunk along the
+    // groin crease (high at the hip, low at the crotch) instead of doming up over the belly; as it swings
+    // at the camera (squat) it grows back to the full rounded top, which then sits below the belly anyway.
+    const fullCap = 1 - (view === 'front' ? 0.6 : 0.3) * comeAt
+    const T0 = PROFILES.thigh[0]!.t
+    const hipOut = sub2(place(s.hip), place(body.pelvis))
+    // the crease only reads with the trunk upright over the thigh: it fades as the hip folds (hinge, squat)
+    const hipFlex = (Math.acos(Math.max(-1, Math.min(1, -dot(thigh.u, body.spine)))) * 180) / Math.PI
+    const crease = Math.min(1 - comeAt, 1 - smoothstep(12, 45, hipFlex))
+    const thighPath = legsOver
+      ? limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, fullCap * (1 - crease), { outer: lerp(T0, 0.06, crease), inner: lerp(T0, 0.26, crease), outward: hipOut })
+      : limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, fullCap)
     const shinPath = limbOutline(s.knee, s.ankle, PROFILES.shin, view, place)
     // only lying down do the thigh and shin cross on screen (knees up, seen from the feet)
     const segments = anchor === 'floor' ? { thigh: thighPath, shin: shinPath, near: avgDepth([s.knee, s.ankle]) > avgDepth([s.hip, s.knee]) ? ('shin' as const) : ('thigh' as const) } : undefined
