@@ -1,4 +1,5 @@
-import type { PlateInventory } from './types'
+import { animationFor } from '@/animations'
+import type { Exercise, PlateInventory } from './types'
 
 /** A dumbbell you can build: its weight and the plates on each side, heaviest first. */
 export interface Load {
@@ -41,4 +42,23 @@ export function nearestLoad(options: Load[], kg: number): Load | undefined {
 
 export function formatKg(kg: number): string {
   return `${round2(kg).toLocaleString('en', { maximumFractionDigits: 2 })}`
+}
+
+/**
+ * Seed exercises held with one bell that have no animation yet (the animation's `dumbbell.grip` says it
+ * once they do): two hands on one bell, or one arm at a time.
+ */
+const ONE_BELL = new Set([
+  'goblet-squat', 'overhead-triceps-extension', 'single-leg-calf-raise', 'one-arm-row',
+  'wrist-curl', 'reverse-wrist-curl', 'wrist-rotation', 'hammer-tilt',
+])
+
+/**
+ * How many dumbbells the exercise uses at once: its animation's grip (`pair` = 2, `goblet` / `near` = 1),
+ * else the seed list above, else 2 (a pair, the picker's usual default).
+ */
+export function dumbbellsUsed(ex: Pick<Exercise, 'id' | 'animation'>): 1 | 2 {
+  const grip = animationFor(ex)?.dumbbell?.grip
+  if (grip) return grip === 'pair' ? 2 : 1
+  return ONE_BELL.has(ex.id) ? 1 : 2
 }

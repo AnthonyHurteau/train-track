@@ -1,5 +1,9 @@
 <script setup lang="ts">
-/** Pick a buildable dumbbell weight; shows the plates to put on each side. */
+/**
+ * Pick a buildable dumbbell weight (always for one dumbbell); shows the plates to put on each side, on
+ * both bells when you load a pair. `bells` is how many the exercise uses (`dumbbellsUsed`): it picks the
+ * starting mode, so a one-bell exercise can take every plate.
+ */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Settings2 } from 'lucide-vue-next'
 import Segmented from '@/components/ui/Segmented.vue'
@@ -7,7 +11,7 @@ import PlateStack from './PlateStack.vue'
 import { formatKg, loadOptions, nearestLoad, type Load } from '@/lib/plates'
 import type { PlateInventory } from '@/lib/types'
 
-const props = defineProps<{ inventory: PlateInventory }>()
+const props = withDefaults(defineProps<{ inventory: PlateInventory; bells?: 1 | 2 }>(), { bells: 2 })
 const weight = defineModel<number | undefined>('weight', { required: true })
 const plates = defineModel<number[] | undefined>('plates', { required: true })
 defineEmits<{ editPlates: [] }>()
@@ -17,8 +21,10 @@ const singleOpts = computed(() => loadOptions(props.inventory, 1))
 const has = (opts: Load[], kg?: number) => kg !== undefined && opts.some((o) => Math.abs(o.kg - kg) < 1e-6)
 
 const mode = ref<'pair' | 'single'>(
-  weight.value !== undefined && !has(pairOpts.value, weight.value) && has(singleOpts.value, weight.value) ? 'single' : 'pair',
+  props.bells === 1 || (weight.value !== undefined && !has(pairOpts.value, weight.value) && has(singleOpts.value, weight.value)) ? 'single' : 'pair',
 )
+/** Bells being loaded (and drawn). */
+const loading = computed<1 | 2>(() => (mode.value === 'pair' && props.inventory.dumbbells > 1 ? 2 : 1))
 const options = computed(() => (mode.value === 'pair' || props.inventory.dumbbells < 2 ? pairOpts.value : singleOpts.value))
 
 function choose(o: Load) {
@@ -51,14 +57,14 @@ const perSideLabel = computed(() => {
   if (!p.length) return 'Empty handle'
   const counts = new Map<number, number>()
   for (const kg of p) counts.set(kg, (counts.get(kg) ?? 0) + 1)
-  return [...counts].map(([kg, n]) => `${n} × ${formatKg(kg)} kg`).join(' + ') + ' per side'
+  return [...counts].map(([kg, n]) => `${n} × ${formatKg(kg)} kg`).join(' + ') + (loading.value === 2 ? ' per side, on each bell' : ' per side')
 })
 </script>
 
 <template>
   <div class="rounded-2xl bg-surface pt-3 pb-3 ring-1 ring-border">
     <div class="mb-1 flex items-center justify-between px-4">
-      <span class="text-sm font-medium text-fg-muted">Weight <span class="text-xs">(one dumbbell)</span></span>
+      <span class="text-sm font-medium text-fg-muted">Weight <span class="text-xs">({{ loading === 2 ? 'each dumbbell' : 'one dumbbell' }})</span></span>
       <button class="-mr-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-fg-muted transition hover:text-fg" @click="$emit('editPlates')">
         <Settings2 class="size-3.5" /> Plates
       </button>
@@ -85,7 +91,7 @@ const perSideLabel = computed(() => {
       </button>
     </div>
 
-    <PlateStack :plates="selected?.platesPerSide ?? []" class="mt-1" />
+    <PlateStack :plates="selected?.platesPerSide ?? []" :count="loading" />
     <p class="text-center text-xs text-fg-muted">{{ perSideLabel }}</p>
 
     <div v-if="inventory.dumbbells > 1" class="mx-4 mt-3">

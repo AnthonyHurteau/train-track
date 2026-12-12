@@ -21,7 +21,7 @@ import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, formatTarget, formatTempo } from '@/lib/format'
 import { draftFor, formatClock, prefill } from '@/lib/session'
-import { formatKg } from '@/lib/plates'
+import { dumbbellsUsed, formatKg } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
 import type { LoggedSet, SessionLog } from '@/lib/types'
@@ -249,7 +249,7 @@ function close() {
             <div class="mt-6 space-y-3">
               <TimedSet v-if="timed" ref="timer" :duration-sec="seconds || 30" :per-side="exercise.perSide" @done="timedDone" />
               <template v-else>
-                <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" :inventory="t.inventory" @edit-plates="platesOpen = true" />
+                <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
                 <Stepper v-model="reps" :label="exercise.perSide ? 'Reps per side' : 'Reps'" :min="0" :max="200" />
               </template>
               <DifficultySlider v-model="difficulty" />

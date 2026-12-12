@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatKg, loadOptions, nearestLoad } from './plates'
+import { dumbbellsUsed, formatKg, loadOptions, nearestLoad } from './plates'
 import type { PlateInventory } from './types'
 
 const domyos: PlateInventory = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 1, count: 8 }, { kg: 2, count: 4 }] }
@@ -40,4 +40,28 @@ describe('nearestLoad', () => {
 it('formats kg without float noise', () => {
   expect(formatKg(0.1 + 0.2)).toBe('0.3')
   expect(formatKg(10)).toBe('10')
+})
+
+describe('dumbbellsUsed', () => {
+  const ex = (id: string, animation: Record<string, unknown> | null = null) => ({ id, animation })
+
+  it('follows the built-in animation grip', () => {
+    expect(dumbbellsUsed(ex('biceps-curl'))).toBe(2)
+    expect(dumbbellsUsed(ex('farmer-hold'))).toBe(2)
+    expect(dumbbellsUsed(ex('goblet-squat'))).toBe(1) // goblet: one bell, both hands
+    expect(dumbbellsUsed(ex('single-leg-calf-raise'))).toBe(1) // near hand only
+  })
+
+  it("prefers the exercise's own animation", () => {
+    const own = { anchor: 'feet', keyframes: [{}], dumbbell: { grip: 'near' } }
+    expect(dumbbellsUsed(ex('biceps-curl', own))).toBe(1)
+    expect(dumbbellsUsed(ex('one-arm-row', { ...own, dumbbell: { grip: 'pair' } }))).toBe(2)
+  })
+
+  it('knows the one-bell seed exercises without an animation, else assumes a pair', () => {
+    for (const id of ['overhead-triceps-extension', 'one-arm-row', 'wrist-curl', 'reverse-wrist-curl', 'wrist-rotation', 'hammer-tilt'])
+      expect(dumbbellsUsed(ex(id)), id).toBe(1)
+    for (const id of ['floor-press', 'seated-overhead-press', 'bulgarian-split-squat', 'my-custom-move'])
+      expect(dumbbellsUsed(ex(id)), id).toBe(2)
+  })
 })
