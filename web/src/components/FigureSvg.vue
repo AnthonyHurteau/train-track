@@ -1,11 +1,14 @@
 <script setup lang="ts">
 /**
  * Draws a laid-out figure: body parts back to front, each outlined as one silhouette, every muscle
- * as its own shape on its part (worked ones in the accent, by strength), dumbbells in depth order.
+ * as its own shape on its part (worked ones in the accent, by strength), dumbbells around the hand
+ * holding them (see `lib/layers`).
  */
 import { computed, useId } from 'vue'
-import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type BellPiece, type Figure, type Region, type Vec, type View } from '@/lib/rig'
+import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type Figure, type Region, type Vec, type View } from '@/lib/rig'
 import { MUSCLES, type Muscle } from '@/lib/types'
+import { layers, type Layer } from '@/lib/layers'
+import BellShape, { type BellPieceDraw } from './BellShape.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -77,19 +80,23 @@ const shapesByPart = computed(() => {
 interface BellDraw {
   key: string
   depth: number
+  /** The forearm part holding it; with `half`, which side of the grip (see `lib/layers`). */
+  hand?: string
+  half?: 'back' | 'front'
   /** Coaxial cylinders, far to near: each a rounded box (the hull of its two end ellipses) and its near face. */
-  pieces: { kind: BellPiece['kind']; x: number; y: number; w: number; h: number; rx: number; ry: number; rot: number; face?: { x: number; y: number; rx: number; ry: number } }[]
+  pieces: BellPieceDraw[]
 }
 const bellDraws = computed<BellDraw[]>(() => {
   const vd = props.fig.toViewer
-  return props.bells.map((b) => {
+  return props.bells.flatMap((b): BellDraw[] => {
     const at = (k: number) => props.fig.place({ x: b.center.x + b.axis.x * k, y: b.center.y + b.axis.y * k, z: b.center.z + b.axis.z * k })
     const toward = b.axis.x * vd.x + b.axis.y * vd.y + b.axis.z * vd.z
     const face = Math.abs(toward)
     const e1 = at(BELL_HALF_OF(b))
     const e0 = at(-BELL_HALF_OF(b))
     const rot = (Math.atan2(e1.y - e0.y, e1.x - e0.x) * 180) / Math.PI
-    const pieces = bellPieces(b)
+    const all = bellPieces(b)
+    const pieces = all
       .sort((p, q) => (p.k0 + p.k1) * toward - (q.k0 + q.k1) * toward)
       .map((p) => {
         const c0 = at(p.k0)
@@ -110,7 +117,15 @@ const bellDraws = computed<BellDraw[]>(() => {
           face: p.kind === 'plate' && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
         }
       })
-    return { key: b.key, depth: props.fig.depthOf(b.center) + 0.5, pieces }
+    const depth = props.fig.depthOf(b.center) + 0.5
+    // held in one hand: split at the grip, the half beyond it (and the grip) behind the fist
+    const hand = b.key.startsWith('bell-') ? b.key.replace('bell-', 'farm-') : undefined
+    if (!hand) return [{ key: b.key, depth, pieces }]
+    const front = all.map((p) => (p.k0 + p.k1) * toward > 0)
+    return [
+      { key: `${b.key}-back`, depth, hand, half: 'back', pieces: pieces.filter((_, i) => !front[i]) },
+      { key: `${b.key}-front`, depth, hand, half: 'front', pieces: pieces.filter((_, i) => front[i]) },
+    ]
   })
 })
 const BELL_HALF_OF = (b: Bell) => Math.max(...bellPieces(b).map((p) => p.k1))
@@ -151,26 +166,25 @@ const STEEL = {
 }
 
 type Part = Figure['parts'][number]
-/** Consecutive parts of one group draw as a run: one silhouette, one shading pass. */
-type Item = { kind: 'run'; key: string; parts: Part[] } | { kind: 'bell'; key: string; bell: BellDraw }
-const items = computed<Item[]>(() => {
-  const sorted = [
-    ...props.fig.parts.map((part) => ({ part, bell: undefined, depth: part.depth })),
-    ...bellDraws.value.map((bell) => ({ part: undefined, bell, depth: bell.depth })),
-  ].sort((a, b) => a.depth - b.depth)
-  const out: Item[] = []
-  for (const it of sorted) {
-    if (it.bell) {
-      out.push({ kind: 'bell', key: it.bell.key, bell: it.bell })
-      continue
-    }
-    const part = it.part!
-    const last = out.at(-1)
-    if (last?.kind === 'run' && part.group && last.parts[0]!.group === part.group) last.parts.push(part)
-    else out.push({ kind: 'run', key: part.key, parts: [part] })
-  }
-  return out
-})
+/**
+ * Consecutive parts of one group draw as a run: one silhouette, then the parts, shaded together; a held
+ * bell's back half splits the parts (and the shading pass) just before its forearm.
+ */
+type Item = Layer<Part, BellDraw> & { segs?: { parts: { p: Part; pi: number }[]; bell?: BellDraw }[] }
+const items = computed<Item[]>(() =>
+  layers(props.fig.parts, bellDraws.value).map((l) => {
+    if (l.kind !== 'run') return l
+    const segs: NonNullable<Item['segs']> = [{ parts: [] }]
+    l.parts.forEach((p, pi) => {
+      for (const u of l.under.filter((u) => u.before === pi)) {
+        segs.at(-1)!.bell = u.bell
+        segs.push({ parts: [] })
+      }
+      segs.at(-1)!.parts.push({ p, pi })
+    })
+    return { ...l, segs }
+  }),
+)
 const parts = computed(() => props.fig.parts)
 
 const shadowBox = computed(() => {
@@ -242,62 +256,51 @@ const shadowBox = computed(() => {
         <g stroke="var(--bg)" stroke-width="2.6" stroke-linejoin="round" fill="var(--bg)">
           <template v-for="p in it.parts" :key="p.key"><path v-for="(d, i) in p.paths" :key="i" :d="d" /></template>
         </g>
-        <g :filter="shade ? `url(#shade${uid})` : undefined">
-          <g v-for="(p, pi) in it.parts" :key="p.key">
-            <g
-              v-if="pi > 0 && (p.edge ?? 1) > 0.01" stroke="var(--bg)" stroke-width="2.6" stroke-linejoin="round" fill="none"
-              :stroke-opacity="p.edge ?? 1" :mask="p.fade ? `url(#fade-${p.key}${uid})` : undefined"
-            >
-              <path v-for="(d, i) in p.paths" :key="i" :d="d" />
-            </g>
-            <g :fill="`url(#body${uid})`" :opacity="p.dim ?? (p.far ? 0.62 : 1)">
-              <path v-for="(d, i) in p.paths" :key="i" :d="d" />
-            </g>
-            <g v-if="shapesByPart.get(p.key)" :clip-path="`url(#clip-${p.key}${uid})`" :opacity="p.dim ?? (p.far ? 0.62 : 1)">
-              <template v-for="(r, i) in shapesByPart.get(p.key)" :key="i">
-                <radialGradient v-if="r.stops" :id="`mg-${p.key}-${i}${uid}`" gradientUnits="userSpaceOnUse" :cx="r.hot.x" :cy="r.hot.y" :r="r.hot.r * 1.7">
-                  <stop offset="0" :stop-color="r.stops[0]" />
-                  <stop offset="0.45" :stop-color="r.stops[1]" />
-                  <stop offset="1" :stop-color="r.stops[2]" />
-                </radialGradient>
-                <path v-if="r.cover" :d="r.d" :fill="`url(#body${uid})`" stroke="var(--bg)" stroke-width="1.8" stroke-opacity="0.85" stroke-linejoin="round" />
-                <path
-                  v-else
-                  :d="r.d" :transform="r.transform" :fill="r.stops ? `url(#mg-${p.key}-${i}${uid})` : r.fill"
-                  stroke="var(--fig-groove)" stroke-width="0.7" stroke-linejoin="round"
-                />
-              </template>
-              <!-- working muscles light up from their highlight: a wide glow spilling onto the limb, and a hot core -->
-              <g style="mix-blend-mode: screen">
-                <template v-for="(r, i) in shapesByPart.get(p.key)" :key="`g${i}`">
-                  <template v-if="r.glow && r.glow > 0.01">
-                    <ellipse :cx="r.hot.x" :cy="r.hot.y" :rx="r.hot.r * 1.5" :ry="r.hot.r * 1.5" fill="var(--accent)" :opacity="Math.min(1, r.glow * r.w * (0.45 + 0.6 * r.hot.facing))" :filter="`url(#glow${uid})`" />
-                    <ellipse :cx="r.hot.x" :cy="r.hot.y" :rx="r.hot.r * 0.55" :ry="r.hot.r * 0.55" fill="color-mix(in oklab, var(--accent) 50%, white)" :opacity="0.7 * r.glow * r.w * r.w * r.hot.facing" :filter="`url(#core${uid})`" />
-                  </template>
+        <template v-for="(seg, si) in it.segs" :key="si">
+          <g :filter="shade ? `url(#shade${uid})` : undefined">
+            <g v-for="{ p, pi } in seg.parts" :key="p.key">
+              <g
+                v-if="pi > 0 && (p.edge ?? 1) > 0.01" stroke="var(--bg)" stroke-width="2.6" stroke-linejoin="round" fill="none"
+                :stroke-opacity="p.edge ?? 1" :mask="p.fade ? `url(#fade-${p.key}${uid})` : undefined"
+              >
+                <path v-for="(d, i) in p.paths" :key="i" :d="d" />
+              </g>
+              <g :fill="`url(#body${uid})`" :opacity="p.dim ?? (p.far ? 0.62 : 1)">
+                <path v-for="(d, i) in p.paths" :key="i" :d="d" />
+              </g>
+              <g v-if="shapesByPart.get(p.key)" :clip-path="`url(#clip-${p.key}${uid})`" :opacity="p.dim ?? (p.far ? 0.62 : 1)">
+                <template v-for="(r, i) in shapesByPart.get(p.key)" :key="i">
+                  <radialGradient v-if="r.stops" :id="`mg-${p.key}-${i}${uid}`" gradientUnits="userSpaceOnUse" :cx="r.hot.x" :cy="r.hot.y" :r="r.hot.r * 1.7">
+                    <stop offset="0" :stop-color="r.stops[0]" />
+                    <stop offset="0.45" :stop-color="r.stops[1]" />
+                    <stop offset="1" :stop-color="r.stops[2]" />
+                  </radialGradient>
+                  <path v-if="r.cover" :d="r.d" :fill="`url(#body${uid})`" stroke="var(--bg)" stroke-width="1.8" stroke-opacity="0.85" stroke-linejoin="round" />
+                  <path
+                    v-else
+                    :d="r.d" :transform="r.transform" :fill="r.stops ? `url(#mg-${p.key}-${i}${uid})` : r.fill"
+                    stroke="var(--fig-groove)" stroke-width="0.7" stroke-linejoin="round"
+                  />
                 </template>
+                <!-- working muscles light up from their highlight: a wide glow spilling onto the limb, and a hot core -->
+                <g style="mix-blend-mode: screen">
+                  <template v-for="(r, i) in shapesByPart.get(p.key)" :key="`g${i}`">
+                    <template v-if="r.glow && r.glow > 0.01">
+                      <ellipse :cx="r.hot.x" :cy="r.hot.y" :rx="r.hot.r * 1.5" :ry="r.hot.r * 1.5" fill="var(--accent)" :opacity="Math.min(1, r.glow * r.w * (0.45 + 0.6 * r.hot.facing))" :filter="`url(#glow${uid})`" />
+                      <ellipse :cx="r.hot.x" :cy="r.hot.y" :rx="r.hot.r * 0.55" :ry="r.hot.r * 0.55" fill="color-mix(in oklab, var(--accent) 50%, white)" :opacity="0.7 * r.glow * r.w * r.w * r.hot.facing" :filter="`url(#core${uid})`" />
+                    </template>
+                  </template>
+                </g>
+              </g>
+              <g v-if="p.lines?.length" :clip-path="`url(#clip-${p.key}${uid})`" stroke="var(--fig-groove)" stroke-opacity="0.8" stroke-width="0.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path v-for="(d, i) in p.lines" :key="i" :d="d" />
               </g>
             </g>
-            <g v-if="p.lines?.length" :clip-path="`url(#clip-${p.key}${uid})`" stroke="var(--fig-groove)" stroke-opacity="0.8" stroke-width="0.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <path v-for="(d, i) in p.lines" :key="i" :d="d" />
-            </g>
           </g>
-        </g>
+          <BellShape v-if="seg.bell" :pieces="seg.bell.pieces" :uid="uid" />
+        </template>
       </g>
-      <g v-else>
-        <!-- modular dumbbell: steel grip, collars and bar ends; accent plates, each with its near face -->
-        <g v-for="(p, i) in it.bell.pieces" :key="i">
-          <rect
-            :x="p.x - p.w / 2" :y="p.y - p.h / 2" :width="p.w" :height="p.h" :rx="p.rx" :ry="p.ry"
-            :transform="`rotate(${p.rot} ${p.x} ${p.y})`"
-            :fill="p.kind === 'plate' ? `url(#iron${uid})` : p.kind === 'grip' ? 'var(--steel-lo)' : 'var(--steel)'"
-            :stroke="p.kind === 'plate' ? 'color-mix(in oklab, var(--accent-2) 55%, black)' : 'color-mix(in oklch, var(--fg) 25%, var(--bg))'" stroke-width="0.5"
-          />
-          <template v-if="p.face">
-            <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="color-mix(in oklab, var(--accent) 82%, white)" stroke="color-mix(in oklab, var(--accent-2) 55%, black)" stroke-width="0.45" />
-            <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.72" :ry="p.face.ry * 0.72" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="none" stroke="color-mix(in oklab, var(--accent-2) 70%, black)" stroke-opacity="0.35" stroke-width="0.6" />
-          </template>
-        </g>
-      </g>
+      <BellShape v-else :pieces="it.bell.pieces" :uid="uid" />
     </template>
 
     <!-- motion trail of the weight: one comet (round head, tapering tail) over the body, translucent and

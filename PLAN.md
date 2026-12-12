@@ -139,6 +139,10 @@ Session 6 (2026-12-12), awaiting review:
 - Dead bug: new `rear` camera (3/4 from behind-left, 58° off the back; head end for a lying body, label "3/4").
   From the feet end the reaching arm went away behind the head and read as the far one; the dead bug uses
   views side + rear.
+- Row still twitched: the dumbbells sorted by their own depth (centre in the fist, level with the forearm), so
+  they hopped over/under the hand, and the far one over the trunk at the top. `lib/layers.ts` now layers a
+  one-hand bell around its forearm: far half (beyond the grip) inside the arm run just before the forearm,
+  near half right after the run. Goblet still by depth. Bell markup moved to `BellShape.vue`.
 
 Backlog from the user (2026-12-12), not started:
 - User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
