@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ANATOMY_POSE, BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
+  ANATOMY_POSE, BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, figureFor, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
 import { BUILT_IN, animationFor } from '@/animations'
@@ -245,7 +245,7 @@ describe('animationFor', () => {
     expect(animationFor({ id: 'goblet-squat', animation: own })).toBe(own)
     expect(animationFor({ id: 'goblet-squat', animation: null })).toBe(BUILT_IN['goblet-squat'])
     expect(animationFor({ id: 'goblet-squat', animation: { junk: 1 } })).toBe(BUILT_IN['goblet-squat'])
-    expect(animationFor({ id: 'plank', animation: null })).toBeUndefined()
+    expect(animationFor({ id: 'gripper', animation: null })).toBeUndefined()
   })
 })
 
@@ -257,9 +257,9 @@ describe('standing family', () => {
     for (const id of ids) {
       const spec = BUILT_IN[id]!
       expect(spec.keyframes.length, id).toBeGreaterThanOrEqual(2)
-      for (const view of DEFAULT_VIEWS)
+      for (const view of spec.views ?? DEFAULT_VIEWS)
         for (const u of [0, 0.5, 1]) {
-          const f = figure(solve3(poseAlong(spec.keyframes, u)), view, spec.anchor, origin, spec.plant)
+          const f = figureFor(spec, solve3(poseAlong(spec.keyframes, u)), view, origin)
           for (const p of f.parts) expect(p.paths.join(" "), `${id} ${view} ${u} ${p.key}`).not.toMatch(/NaN|Infinity/)
         }
     }

@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useElementVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import FigureSvg from './FigureSvg.vue'
 import { useClock } from '@/lib/clock'
-import { PHASES, bells, effort, figure, frameBox, frameAt, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
+import { PHASES, bells, effort, figureFor, frameBox, frameAt, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
 import type { Muscle, Tempo } from '@/lib/types'
 
 const props = withDefaults(
@@ -44,7 +44,7 @@ const ORIGIN = computed(() => (props.view === 'side' ? { x: 116, y: 206 } : prop
 const viewBox = computed(() => frameBox(props.spec, props.view, ORIGIN.value))
 const layout = (sec: number) => {
   const body = solve3(poseAlong(props.spec.keyframes, frameAt(tempo.value, sec).depth))
-  return figure(body, props.view, props.spec.anchor, ORIGIN.value, props.spec.plant)
+  return figureFor(props.spec, body, props.view, ORIGIN.value)
 }
 const fig = computed(() => layout(seconds.value))
 const bellList = computed(() => (props.spec.dumbbell ? bells(fig.value.body, props.spec.dumbbell.grip, props.spec.dumbbell.handle, props.plates) : []))

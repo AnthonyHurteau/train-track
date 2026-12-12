@@ -7,6 +7,7 @@
  * down whatever the lean.
  */
 import type { AnimationSpec, Limbs } from '@/lib/rig'
+import { FLOOR } from './floor'
 
 /** Standing legs, feet hip-width, toes slightly out. */
 const STAND: Pick<Limbs, 'thigh' | 'shin' | 'foot' | 'legOut' | 'shinOut' | 'footOut'> = { thigh: 0, shin: 0, foot: 90, legOut: 4, shinOut: 1, footOut: 10 }
@@ -152,11 +153,12 @@ export const BUILT_IN: Record<string, AnimationSpec> = {
   'reverse-lunge': reverseLunge,
   'bent-over-row': bentOverRow,
   'rear-delt-fly': rearDeltFly,
+  ...FLOOR,
 }
 
 /** The exercise's own animation if it looks like a spec, else the built-in one. */
 export function animationFor(ex: { id: string; animation: Record<string, unknown> | null }): AnimationSpec | undefined {
   const own = ex.animation as Partial<AnimationSpec> | null
-  if (own && (own.anchor === 'feet' || own.anchor === 'pelvis') && Array.isArray(own.keyframes) && own.keyframes.length > 0) return own as AnimationSpec
+  if (own && (own.anchor === 'feet' || own.anchor === 'pelvis' || own.anchor === 'floor') && Array.isArray(own.keyframes) && own.keyframes.length > 0) return own as AnimationSpec
   return BUILT_IN[ex.id]
 }

@@ -4,7 +4,7 @@
  * as its own shape on its part (worked ones in the accent, by strength), dumbbells in depth order.
  */
 import { computed, useId } from 'vue'
-import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, viewDir, type Bell, type BellPiece, type Figure, type Region, type Vec, type View } from '@/lib/rig'
+import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type BellPiece, type Figure, type Region, type Vec, type View } from '@/lib/rig'
 import { MUSCLES, type Muscle } from '@/lib/types'
 
 const props = withDefaults(
@@ -37,6 +37,8 @@ interface Shape extends Region {
   stops?: [string, string, string]
   /** 0..1: how much it glows; only muscles working hard (main movers near the bottom of the rep) glow. */
   glow?: number
+  /** Not a muscle: the nearer leg segment's outline, filled again over the farther one's muscles. */
+  cover?: boolean
 }
 const mix = (accent: number, other: string) => `color-mix(in oklab, var(--accent) ${Math.round(accent)}%, ${other})`
 /** Muscle shapes per part: neutral tissue first, then every muscle, with its strength. */
@@ -61,6 +63,14 @@ const shapesByPart = computed(() => {
   // Unworked first, so worked muscles sit on top where shapes overlap.
   const order = [...MUSCLES].sort((a, b) => (strength.get(a) ?? 0) - (strength.get(b) ?? 0))
   for (const mu of order) for (const r of muscleRegions(props.fig, props.view, mu as Muscle)) push(r, strength.get(mu) ?? 0)
+  // legs: the farther segment's muscles, then the nearer segment over them
+  for (const p of props.fig.parts) {
+    const list = m.get(p.key)
+    if (!p.segments || !list) continue
+    const near = p.segments.near
+    const cover: Shape = { part: p.key, d: p.segments[near], hot: { x: 0, y: 0, r: 0, facing: 0 }, w: 0, fill: '', cover: true }
+    m.set(p.key, [...list.filter((r) => r.seg !== near), cover, ...list.filter((r) => r.seg === near)])
+  }
   return m
 })
 
@@ -71,7 +81,7 @@ interface BellDraw {
   pieces: { kind: BellPiece['kind']; x: number; y: number; w: number; h: number; rx: number; ry: number; rot: number; face?: { x: number; y: number; rx: number; ry: number } }[]
 }
 const bellDraws = computed<BellDraw[]>(() => {
-  const vd = viewDir(props.view)
+  const vd = props.fig.toViewer
   return props.bells.map((b) => {
     const at = (k: number) => props.fig.place({ x: b.center.x + b.axis.x * k, y: b.center.y + b.axis.y * k, z: b.center.z + b.axis.z * k })
     const toward = b.axis.x * vd.x + b.axis.y * vd.y + b.axis.z * vd.z
@@ -164,13 +174,8 @@ const items = computed<Item[]>(() => {
 const parts = computed(() => props.fig.parts)
 
 const shadowBox = computed(() => {
-  const feet = ['l', 'r'].flatMap((s) => {
-    const side = s === 'l' ? props.fig.body.left : props.fig.body.right
-    return [props.fig.place(side.heel).x, props.fig.place(side.toe).x]
-  })
-  const lo = Math.min(...feet)
-  const hi = Math.max(...feet)
-  return { cx: (lo + hi) / 2, rx: (hi - lo) / 2 + 16 }
+  const { x0, x1 } = props.fig.contact
+  return { cx: (x0 + x1) / 2, rx: (x1 - x0) / 2 + 16 }
 })
 </script>
 
@@ -255,7 +260,9 @@ const shadowBox = computed(() => {
                   <stop offset="0.45" :stop-color="r.stops[1]" />
                   <stop offset="1" :stop-color="r.stops[2]" />
                 </radialGradient>
+                <path v-if="r.cover" :d="r.d" :fill="`url(#body${uid})`" stroke="var(--bg)" stroke-width="1.8" stroke-opacity="0.85" stroke-linejoin="round" />
                 <path
+                  v-else
                   :d="r.d" :transform="r.transform" :fill="r.stops ? `url(#mg-${p.key}-${i}${uid})` : r.fill"
                   stroke="var(--fig-groove)" stroke-width="0.7" stroke-linejoin="round"
                 />

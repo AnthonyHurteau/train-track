@@ -32,6 +32,11 @@ export interface Pose {
   neck: number
   near: Limbs
   far?: Partial<Limbs>
+  /**
+   * The whole body tipped onto its left (near) side, degrees (side plank: about 75). Lying on the front or
+   * back needs no roll: `lean` past 90 tips the torso down, with the limbs at their world angles.
+   */
+  roll?: number
 }
 
 export type View = 'side' | 'quarter' | 'front' | 'back'
@@ -39,8 +44,15 @@ export type View = 'side' | 'quarter' | 'front' | 'back'
 export interface AnimationSpec {
   /** Cameras worth showing, best first. Default: `DEFAULT_VIEWS`. */
   views?: View[]
-  /** What stays put: the feet (squats, standing) or the pelvis (seated, lying). */
-  anchor: 'feet' | 'pelvis'
+  /**
+   * What stays put: the feet (squats, standing), the pelvis (seated) or the floor (lying, planks): the
+   * body's lowest point rests on the floor, and `pin` stays put across it.
+   */
+  anchor: 'feet' | 'pelvis' | 'floor'
+  /** With `anchor: 'floor'`: what stays put across the floor (default the pelvis). */
+  pin?: 'pelvis' | 'feet' | 'hands'
+  /** `flat`: open hands, palms on the floor (push-ups, planks). Default: fists. */
+  hands?: 'fist' | 'flat'
   /**
    * With `anchor: 'feet'`: which foot stays put on the floor (`both` = between them). A reverse lunge
    * plants the front (`near`) foot while the other steps back. Heights always follow the lowest sole,
@@ -120,7 +132,9 @@ export function lerpPose(a: Pose, b: Pose, t: number): Pose {
     for (const k of LIMB_KEYS) (out as unknown as Record<string, number>)[k] = lerp(x[k] ?? 0, y[k] ?? 0, t)
     return out
   }
-  return { lean: lerp(a.lean, b.lean, t), neck: lerp(a.neck, b.neck, t), near: l(a.near, b.near), far: l(limbsOf(a, 'far'), limbsOf(b, 'far')) }
+  const pose: Pose = { lean: lerp(a.lean, b.lean, t), neck: lerp(a.neck, b.neck, t), near: l(a.near, b.near), far: l(limbsOf(a, 'far'), limbsOf(b, 'far')) }
+  if (a.roll !== undefined || b.roll !== undefined) pose.roll = lerp(a.roll ?? 0, b.roll ?? 0, t)
+  return pose
 }
 
 /** Pose at `u` in 0..1 along the keyframes. */
@@ -156,6 +170,8 @@ export interface Body3 {
   headFwd: Vec3
   left: Side3
   right: Side3
+  /** Pose `roll`: the body's frame is turned in the world by this much (see `worldDown`). */
+  roll: number
 }
 
 function side3(p: Pose, which: 'near' | 'far', pelvis: Vec3, spine: Vec3, chestN: Vec3): Side3 {
@@ -184,8 +200,25 @@ export function solve3(p: Pose): Body3 {
   const headUp = v3(0, -Math.cos(h), Math.sin(h))
   const headFwd = v3(0, Math.sin(h), Math.cos(h))
   const head = add(neckBase, mul(headUp, BONES.neck + BONES.headR))
-  return { pelvis, spine, chestN, neckBase, head, headUp, headFwd, left: side3(p, 'near', pelvis, spine, chestN), right: side3(p, 'far', pelvis, spine, chestN) }
+  return { pelvis, spine, chestN, neckBase, head, headUp, headFwd, left: side3(p, 'near', pelvis, spine, chestN), right: side3(p, 'far', pelvis, spine, chestN), roll: p.roll ?? 0 }
 }
+
+/**
+ * The body is built upright in its own frame; `roll` turns that frame in the world about the forward
+ * axis (left side down). Points go to the world with `toWorld`; `worldDown` is the world's down in the
+ * body frame, so contact and facing can be worked out without moving the body.
+ */
+export function toWorld(b: Pick<Body3, 'roll'>, p: Vec3): Vec3 {
+  if (!b.roll) return p
+  const c = Math.cos(rad(-b.roll))
+  const s = Math.sin(rad(-b.roll))
+  return v3(p.x * c - p.y * s, p.x * s + p.y * c, p.z)
+}
+/** A world direction in the body frame (the inverse of `toWorld`, which is a rotation). */
+export function toBody(b: Pick<Body3, 'roll'>, d: Vec3): Vec3 {
+  return b.roll ? toWorld({ roll: -b.roll }, d) : d
+}
+export const worldDown = (b: Pick<Body3, 'roll'>) => toBody(b, v3(0, 1, 0))
 
 // ── Cameras ────────────────────────────────────────────────────────────────
 
@@ -486,6 +519,11 @@ export interface Part {
   fade?: { x: number; y: number; rx: number; ry: number; strength: number }
   /** Thin form lines (collarbones, spine, folds), drawn over the fill. */
   lines?: string[]
+  /**
+   * A leg's thigh and shin outlines, and which is nearer the camera: the nearer one is filled again over
+   * the farther one's muscles, so a shin's calf never shows through the thigh in front of it (knees up).
+   */
+  segments?: { thigh: string; shin: string; near: 'thigh' | 'shin' }
 }
 
 export interface Bell {
@@ -591,27 +629,158 @@ export function soleY(s: Side3): number {
   return Math.max(at(-BONES.heel, BONES.ankleHeight), at(BONES.foot * 0.72, BONES.ankleHeight * 0.75), at(BONES.foot, BONES.ankleHeight * 0.3))
 }
 
+/** An ellipsoid: centre and its three semi-axis vectors. */
+interface Ell {
+  c: Vec3
+  e: [Vec3, Vec3, Vec3]
+}
+
+/** Heel and forefoot. */
+function footShapes(s: Side3, sg: 1 | -1): Ell[] {
+  const fd = norm(sub(s.toe, s.heel))
+  const l0 = cross(fd, v3(0, -1, 0))
+  // a foot pointing straight down (toes on the floor) has no "up": fall back to its outer side
+  const lat = len(l0) > 0.2 ? norm(l0) : mul(X, -sg)
+  const up = cross(lat, fd)
+  return [
+    { c: add(add(s.ankle, mul(up, -1.6)), mul(fd, -0.6)), e: [mul(fd, 5.4), mul(lat, 3.5), mul(up, 4.4)] },
+    { c: add(add(s.ankle, mul(up, -3.1)), mul(fd, 9)), e: [mul(fd, 10.6), mul(lat, 4.4), mul(up, 2.9)] },
+  ]
+}
+
+/**
+ * A fist: palm, four curled fingers (overlapping, so the outline shows a knuckle row), thumb. Or a flat
+ * hand on the floor (`down` = the world's down in the body frame): palm down, fingers out along the
+ * floor in the forearm's direction (straight ahead when the forearm stands upright, as in a push-up).
+ */
+function handShapes(s: Side3, sg: 1 | -1, kind: 'fist' | 'flat', down: Vec3): Ell[] {
+  const fa = limbFrame(s.elbow, s.wrist, sg)
+  if (kind === 'fist') {
+    const palmW = fa.f // palm faces across the forearm; its width runs front to back
+    return [
+      { c: add(s.wrist, mul(fa.u, 3.4)), e: [mul(fa.u, 3.8), mul(palmW, 3.5), mul(fa.o, 1.7)] },
+      ...FINGERS.map((g): Ell => ({ c: add(add(add(s.wrist, mul(fa.u, g.u)), mul(palmW, g.w)), mul(fa.o, -0.4)), e: [mul(fa.u, g.len), mul(palmW, g.r), mul(fa.o, 1.5)] })),
+      { c: add(add(s.wrist, mul(fa.u, 2.8)), mul(palmW, 3.1)), e: [mul(norm(add(fa.u, mul(palmW, 0.6))), 3), mul(palmW, 1.1), mul(fa.o, 1.1)] },
+    ]
+  }
+  const up = mul(down, -1)
+  let d = sub(fa.u, mul(down, dot(fa.u, down)))
+  if (len(d) < 0.35) d = sub(v3(0, 0, 1), mul(down, down.z))
+  d = norm(d)
+  let w = norm(cross(up, d))
+  // the thumb sits on the side towards the body's middle
+  if (dot(w, X) * -sg < 0) w = mul(w, -1)
+  const base = add(s.wrist, mul(down, 2))
+  return [
+    { c: add(base, mul(d, 3.6)), e: [mul(d, 4.2), mul(w, 3.7), mul(up, 1.5)] },
+    ...[2.4, 0.8, -0.8, -2.3].map((o, i): Ell => {
+      const l = [2.9, 3.2, 3.1, 2.5][i]!
+      return { c: add(add(add(base, mul(d, 7.6 + l * 0.9)), mul(w, o * 1.05)), mul(down, 0.4)), e: [mul(d, l), mul(w, 0.92), mul(up, 0.9)] }
+    }),
+    { c: add(add(base, mul(d, 4.6)), mul(w, 4.4)), e: [mul(norm(add(d, mul(w, 0.7))), 2.9), mul(w, 1.1), mul(up, 1)] },
+  ]
+}
+
+/** Glutes, in the trunk's frame. */
+function gluteShapes(b: Body3): Ell[] {
+  return [-5.6, 5.6].map((x) => ({ c: add(add(add(b.pelvis, mul(X, x)), mul(b.spine, -0.06 * BONES.torso)), mul(b.chestN, -7)), e: [mul(X, 6.6), mul(b.spine, 7.4), mul(b.chestN, 5.4)] }))
+}
+
+/** How far an ellipsoid reaches along a unit direction. */
+const ellReach = (s: Ell, dir: Vec3) => dot(s.c, dir) + Math.sqrt(s.e.reduce((q, a) => q + dot(a, dir) ** 2, 0))
+
+/**
+ * Points of the body surface that could touch the floor, each with how far it reaches along `down`:
+ * limbs (sampled along their profiles), feet, hands, the trunk's cross-sections, glutes and head.
+ */
+export type Contact = 'upperArm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'foot' | 'trunk' | 'head'
+function surfaceReach(b: Body3, down: Vec3, hands: 'fist' | 'flat'): { p: Vec3; reach: number; on: Contact; side?: 'l' | 'r' }[] {
+  const out: { p: Vec3; reach: number; on: Contact; side?: 'l' | 'r' }[] = []
+  for (const [s, sg, side] of [[b.left, -1, 'l'], [b.right, 1, 'r']] as const) {
+    const limb = (a: Vec3, z: Vec3, prof: Profile, on: Contact, from = prof[0]!.t) => {
+      for (let i = 0; i <= 8; i++) {
+        const t = from + ((prof.at(-1)!.t - from) * i) / 8
+        const { r } = sampleProfile(prof, t)
+        const c = add(a, mul(sub(z, a), t))
+        out.push({ p: c, reach: dot(c, down) + r, on, side })
+      }
+    }
+    const ell = (on: Contact) => (e: Ell) => out.push({ p: e.c, reach: ellReach(e, down), on, side })
+    // not the round cap over the shoulder joint: it swings with the arm, and the trunk covers that spot
+    limb(s.shoulder, s.elbow, PROFILES.upperArm, 'upperArm', 0.2)
+    limb(s.elbow, s.wrist, PROFILES.forearm, 'forearm')
+    limb(s.hip, s.knee, PROFILES.thigh, 'thigh')
+    limb(s.knee, s.ankle, PROFILES.shin, 'shin')
+    footShapes(s, sg).forEach(ell('foot'))
+    handShapes(s, sg, hands, down).forEach(ell('hand'))
+  }
+  for (const sec of TORSO)
+    for (let k = 0; k < 16; k++) {
+      const { p } = torsoSurface(b, sec.t, (k * 360) / 16)
+      out.push({ p, reach: dot(p, down), on: 'trunk' })
+    }
+  for (const g of gluteShapes(b)) out.push({ p: g.c, reach: ellReach(g, down), on: 'trunk' })
+  out.push({ p: b.head, reach: dot(b.head, down) + 9.6 * HEAD_SCALE, on: 'head' })
+  return out
+}
+
+/**
+ * How far each part of a body reaches along the world's down (its lowest point), optionally only one
+ * side's limbs. The floor under a body lying or planking is the largest of them.
+ */
+export function reachOf(b: Body3, on: Contact, hands: 'fist' | 'flat' = 'fist', side?: 'l' | 'r'): number {
+  return Math.max(...surfaceReach(b, worldDown(b), hands).filter((s) => s.on === on && (!side || !s.side || s.side === side)).map((s) => s.reach))
+}
+export function floorReach(b: Body3, hands: 'fist' | 'flat' = 'fist'): number {
+  return Math.max(...surfaceReach(b, worldDown(b), hands).map((s) => s.reach))
+}
+
 export interface Figure {
   parts: Part[]
   floor: number
   place: (p: Vec3) => Vec
   depthOf: (p: Vec3) => number
   body: Body3
+  /** Direction towards the viewer, in the body's frame (for facing tests on body-frame normals). */
+  toViewer: Vec3
+  /** Screen x span of what touches the floor, for the contact shadow. */
+  contact: { x0: number; x1: number }
+}
+
+export interface FigureOptions {
+  plant?: AnimationSpec['plant']
+  pin?: AnimationSpec['pin']
+  hands?: AnimationSpec['hands']
+}
+/** `figure` for a spec's options. */
+export function figureFor(spec: AnimationSpec, body: Body3, view: View, origin: Vec): Figure {
+  return figure(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands })
 }
 
 /**
  * Lay out a posed body for a camera, with the anchor at `origin`. Feet: the planted foot (or the middle
  * of both) stays put across the floor, and the floor stays at `origin.y + ankleHeight`.
  */
-export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, plant: AnimationSpec['plant'] = 'both'): Figure {
-  const floorY = Math.max(soleY(body.left), soleY(body.right))
-  const planted = plant === 'near' ? body.left.ankle : plant === 'far' ? body.right.ankle : mul(add(body.left.ankle, body.right.ankle), 0.5)
-  const a = project(anchor === 'feet' ? v3(planted.x, floorY - BONES.ankleHeight, planted.z) : body.pelvis, view)
+export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, opts: FigureOptions | AnimationSpec['plant'] = {}): Figure {
+  const { plant = 'both', pin = 'pelvis', hands = 'fist' } = typeof opts === 'string' ? { plant: opts } : opts
+  const down = worldDown(body)
+  const reach = anchor === 'floor' ? surfaceReach(body, down, hands) : []
+  // world y of the floor (the body frame and the world share the pelvis as origin)
+  const floorY = anchor === 'floor' ? Math.max(...reach.map((s) => s.reach)) : Math.max(soleY(body.left), soleY(body.right))
+  const mid2 = (a: Vec3, b: Vec3) => mul(add(a, b), 0.5)
+  let a: P2
+  if (anchor === 'floor') {
+    const at = toWorld(body, pin === 'feet' ? mid2(body.left.toe, body.right.toe) : pin === 'hands' ? mid2(body.left.hand, body.right.hand) : body.pelvis)
+    a = project(v3(at.x, floorY - BONES.ankleHeight, at.z), view)
+  } else {
+    const planted = plant === 'near' ? body.left.ankle : plant === 'far' ? body.right.ankle : mid2(body.left.ankle, body.right.ankle)
+    a = project(anchor === 'feet' ? v3(planted.x, floorY - BONES.ankleHeight, planted.z) : body.pelvis, view)
+  }
   const place = (p: Vec3): Vec => {
-    const q = project(p, view)
+    const q = project(toWorld(body, p), view)
     return { x: q.x - a.x + origin.x, y: q.y - a.y + origin.y }
   }
-  const depthOf = (p: Vec3) => project(p, view).d
+  const depthOf = (p: Vec3) => project(toWorld(body, p), view).d
   const mid = depthOf(add(body.pelvis, mul(body.spine, BONES.torso / 2)))
   const parts: Part[] = []
   const ell = (c: Vec3, e: [Vec3, Vec3, Vec3]) => ellipsoidPath(c, e, place)
@@ -620,7 +789,7 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     const depth = avgDepth(pts)
     parts.push({ key, paths, depth, far: depth < mid - 3, ...extra })
   }
-  const vd = viewDir(view)
+  const vd = toBody(body, viewDir(view))
   /** A surface curve as a path, broken where it turns away from the camera. */
   const curve = (pts: { p: Vec3; n: Vec3 }[]) => {
     let d = ''
@@ -644,7 +813,9 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   // Side: the legs sit just behind and in front of the trunk, so arms never split the group, and the
   // seams fade around the hip, so the buttock runs into the thigh.
   const core = view !== 'side'
-  const legsOver = view === 'front' || view === 'quarter'
+  // ...unless the legs lie away from the camera (a push-up seen from the front-left: they stretch out behind)
+  const kneesAt = (depthOf(body.left.knee) + depthOf(body.right.knee)) / 2 - depthOf(body.pelvis)
+  const legsOver = (view === 'front' || view === 'quarter') && kneesAt > -12
   const thighsAt = Math.max(...[body.left, body.right].map((s) => depthOf(s.knee) - depthOf(s.hip)))
   const crotch = place(add(body.pelvis, mul(body.spine, -4)))
   const hip = place(add(add(body.pelvis, mul(body.chestN, -2)), mul(body.spine, 1)))
@@ -652,24 +823,25 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   for (const [name, s, sg] of [['l', body.left, -1], ['r', body.right, 1]] as const) {
     // Leg: thigh, shin, kneecap, foot (heel + forefoot).
     const fd = norm(sub(s.toe, s.heel))
-    const lat = norm(cross(fd, v3(0, -1, 0)))
-    const up = cross(lat, fd)
+    const l0 = cross(fd, v3(0, -1, 0))
+    const lat = len(l0) > 0.2 ? norm(l0) : mul(X, -sg)
     const shin = limbFrame(s.knee, s.ankle, sg)
     const thigh = limbFrame(s.hip, s.knee, sg)
     const kneeF = norm(add(thigh.f, shin.f))
+    // the top rounds off over the hip, flattening as the thigh comes at the camera
+    const thighPath = limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, 1 - (view === 'front' ? 0.6 : 0.3) * smoothstep(4, 30, Math.abs(depthOf(s.knee) - depthOf(s.hip))))
+    const shinPath = limbOutline(s.knee, s.ankle, PROFILES.shin, view, place)
+    // only lying down do the thigh and shin cross on screen (knees up, seen from the feet)
+    const segments = anchor === 'floor' ? { thigh: thighPath, shin: shinPath, near: avgDepth([s.knee, s.ankle]) > avgDepth([s.hip, s.knee]) ? ('shin' as const) : ('thigh' as const) } : undefined
     limb(`leg-${name}`, core ? [s.hip, s.knee, s.ankle] : [s.hip, s.knee, s.ankle, s.toe], [
-      // the top rounds off over the hip, flattening as the thigh comes at the camera
-      limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, 1 - (view === 'front' ? 0.6 : 0.3) * smoothstep(4, 30, Math.abs(depthOf(s.knee) - depthOf(s.hip)))),
-      limbOutline(s.knee, s.ankle, PROFILES.shin, view, place),
+      thighPath,
+      shinPath,
       ell(add(s.knee, mul(kneeF, 3.4)), [mul(kneeF, 3), mul(lat, 3.6), mul(norm(sub(thigh.u, shin.u)), 3.8)]),
-      ell(add(add(s.ankle, mul(up, -1.6)), mul(fd, -0.6)), [mul(fd, 5.4), mul(lat, 3.5), mul(up, 4.4)]),
-      ell(add(add(s.ankle, mul(up, -3.1)), mul(fd, 9)), [mul(fd, 10.6), mul(lat, 4.4), mul(up, 2.9)]),
-    ], core ? { group: 'core', fade, far: false, depth: (legsOver ? mid + 1 : mid - 1) - sg * 0.01 } : { group: 'core', fade, depth: mid + sg * -0.5 })
+      ...footShapes(s, sg).map((f) => ell(f.c, f.e)),
+    ], core ? { group: 'core', fade, far: false, depth: (legsOver ? mid + 1 : mid - 1) - sg * 0.01, segments } : { group: 'core', fade, depth: mid + sg * -0.5, segments })
     // Arm: upper arm with the deltoid, then forearm and hand. The forearm gets its own outline only
     // when it is in front of the upper arm (a bent arm seen from the front), so it never blobs.
     const ua = limbFrame(s.shoulder, s.elbow, sg)
-    const fa = limbFrame(s.elbow, s.wrist, sg)
-    const palmW = fa.f // palm faces across the forearm; its width runs front to back
     const upperD = avgDepth([s.shoulder, s.elbow])
     const foreD = avgDepth([s.elbow, s.wrist])
     const armFar = (upperD + foreD) / 2 < mid - 3
@@ -684,10 +856,8 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     ], { group: `arm-${name}`, far: armFar, depth: upperDepth })
     limb(`farm-${name}`, [s.elbow, s.wrist], [
       limbOutline(s.elbow, s.wrist, PROFILES.forearm, view, place),
-      // palm, four curled fingers (overlapping, so the fist's outline shows a knuckle row), thumb
-      ell(add(s.wrist, mul(fa.u, 3.4)), [mul(fa.u, 3.8), mul(palmW, 3.5), mul(fa.o, 1.7)]),
-      ...FINGERS.map((g) => ell(add(add(add(s.wrist, mul(fa.u, g.u)), mul(palmW, g.w)), mul(fa.o, -0.4)), [mul(fa.u, g.len), mul(palmW, g.r), mul(fa.o, 1.5)])),
-      ell(add(add(s.wrist, mul(fa.u, 2.8)), mul(palmW, 3.1)), [mul(norm(add(fa.u, mul(palmW, 0.6))), 3), mul(palmW, 1.1), mul(fa.o, 1.1)]),
+      // open hands only where they rest on the floor; a raised hand stays a fist
+      ...handShapes(s, sg, hands === 'flat' && dot(s.wrist, down) > floorY - 12 ? 'flat' : 'fist', down).map((h) => ell(h.c, h.e)),
     ], { group: `arm-${name}`, far: armFar, depth: Math.max(upperD, foreD) + 0.01, edge: smoothstep(1.5, 6, foreD - upperD) })
   }
   // Trunk: torso, glutes, chest, neck, head.
@@ -702,7 +872,7 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     paths: [
       torsoOutline(body, view, place),
       // glutes: behind the body, so not from the front, where they would hang below the crotch
-      ...(view === 'front' ? [] : [torsoE(tx(-5.6, -0.06, -7), [6.6, 7.4, 5.4]), torsoE(tx(5.6, -0.06, -7), [6.6, 7.4, 5.4])]),
+      ...(view === 'front' ? [] : gluteShapes(body).map((g) => ell(g.c, g.e))),
       torsoE(tx(-6.8, 0.77, 9.6), [7.2, 5.2, 4.6]),
       torsoE(tx(6.8, 0.77, 9.6), [7.2, 5.2, 4.6]),
       // trapezius: the slope from the neck down to the shoulders
@@ -752,7 +922,12 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   }
   // Arms reaching across the front should cover the trunk; sort by depth, stable.
   parts.sort((p, q) => p.depth - q.depth)
-  return { parts, floor: place(v3(0, floorY, 0)).y, place, depthOf, body }
+  // contact shadow: under the feet, or under everything touching the floor
+  const xs =
+    anchor === 'floor'
+      ? reach.filter((r) => r.reach > floorY - 4).map((r) => place(r.p).x)
+      : [body.left, body.right].flatMap((sd) => [place(sd.heel).x, place(sd.toe).x])
+  return { parts, floor: floorY - a.y + origin.y, place, depthOf, body, toViewer: vd, contact: { x0: Math.min(...xs), x1: Math.max(...xs) } }
 }
 
 // ── Muscles ────────────────────────────────────────────────────────────────
@@ -823,6 +998,8 @@ export interface Region {
   d: string
   /** Where the shape faces the camera most (its highlight), its rough radius on screen, and how squarely it faces (0..1). */
   hot: { x: number; y: number; r: number; facing: number }
+  /** For a leg: which segment the shape lies on (see `Part.segments`). */
+  seg?: 'thigh' | 'shin'
 }
 
 type SurfaceAt = (t: number, phi: number) => { p: Vec3; n: Vec3 }
@@ -839,6 +1016,7 @@ function patchOutline(at: SurfaceAt, t0: number, t1: number, p0: number, p1: num
   const right: Vec[] = []
   const mid = (p0 + p1) / 2
   let best = { p: v3(0, 0, 0), facing: -1 }
+  const seen: Vec[] = []
   for (let i = 0; i <= NT; i++) {
     const u = i / NT
     const t = lerp(t0, t1, u)
@@ -854,6 +1032,7 @@ function patchOutline(at: SurfaceAt, t0: number, t1: number, p0: number, p1: num
       if (facing > 0.04) {
         if (lo === null) lo = ph
         hi = ph
+        seen.push(place(sp.p))
         // the highlight sits at the most camera-facing point, kept off the very ends of the spindle
         const f = facing * (0.75 + 0.25 * Math.sin(Math.PI * u))
         if (f > best.facing) best = { p: sp.p, facing: f }
@@ -864,21 +1043,59 @@ function patchOutline(at: SurfaceAt, t0: number, t1: number, p0: number, p1: num
     right.push(place(at(t, hi).p))
   }
   if (left.length < 2) return null
-  const pts = [...left, ...right.reverse()]
+  let pts = [...left, ...right.reverse()]
+  // a patch seen end-on (a thigh pointing at the camera) can fold over itself: use the hull of what shows
+  if (selfIntersects(pts)) pts = convexHull(seen)
   const xs = pts.map((q) => q.x)
   const ys = pts.map((q) => q.y)
   const r = (Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)) / 4
   return { d: smoothClosed(pts), hot: { ...place(best.p), r, facing: Math.min(1, best.facing) } }
 }
 
+/** Whether a closed polygon's edges cross (neighbouring edges excepted). */
+export function selfIntersects(pts: Vec[]): boolean {
+  const n = pts.length
+  const cr = (a: Vec, b: Vec, c: Vec) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  for (let i = 0; i < n; i++) {
+    const a = pts[i]!
+    const b = pts[(i + 1) % n]!
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue
+      const c = pts[j]!
+      const d = pts[(j + 1) % n]!
+      if (cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0) return true
+    }
+  }
+  return false
+}
+
+/** Convex hull (monotone chain), counter-clockwise. */
+export function convexHull(pts: Vec[]): Vec[] {
+  const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y)
+  if (p.length < 3) return p
+  const cr = (o: Vec, a: Vec, b: Vec) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const lower: Vec[] = []
+  for (const q of p) {
+    while (lower.length >= 2 && cr(lower.at(-2)!, lower.at(-1)!, q) <= 0) lower.pop()
+    lower.push(q)
+  }
+  const upper: Vec[] = []
+  for (const q of p.reverse()) {
+    while (upper.length >= 2 && cr(upper.at(-2)!, upper.at(-1)!, q) <= 0) upper.pop()
+    upper.push(q)
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)]
+}
+
 function patchRegions(fig: Figure, view: View, patches: Patch[]): Region[] {
   const b = fig.body
-  const vd = viewDir(view)
+  const vd = fig.toViewer
+  void view
   const out: Region[] = []
   const add1 = (part: string, at: SurfaceAt, patch: Patch, flip = false) => {
     const [p0, p1] = flip ? [-patch.phi[1], -patch.phi[0]] : patch.phi
     const shape = patchOutline(at, patch.t[0], patch.t[1], p0, p1, patch.taper ?? 1, vd, fig.place)
-    if (shape) out.push({ part, ...shape })
+    if (shape) out.push({ part, ...shape, ...(patch.on === 'thigh' || patch.on === 'shin' ? { seg: patch.on } : {}) })
   }
   for (const patch of patches) {
     if (patch.on === 'torso') {
@@ -964,6 +1181,8 @@ export const ANATOMY_POSE: Pose = {
 
 /** The standing figure's frame; `frameBox` grows it (same shape) when a movement reaches outside. */
 export const BASE_BOX = { x: 34, y: 18, w: 172, h: 204 }
+/** Width over height of the frame for floor exercises. */
+export const FLOOR_ASPECT = 1.5
 
 /**
  * One camera frame for a whole animation, so it never moves mid-rep: the base box, grown about its
@@ -971,11 +1190,13 @@ export const BASE_BOX = { x: 34, y: 18, w: 172, h: 204 }
  */
 export function frameBox(spec: AnimationSpec, view: View, origin: Vec, pad = 6): string {
   const b = BASE_BOX
-  let minX = b.x, maxX = b.x + b.w, minY = b.y
+  const floor = spec.anchor === 'floor'
+  let minX = floor ? Infinity : b.x, maxX = floor ? -Infinity : b.x + b.w, minY = floor ? Infinity : b.y
   for (let i = 0; i <= 20; i++) {
-    const f = figure(solve3(poseAlong(spec.keyframes, i / 20)), view, spec.anchor, origin, spec.plant)
+    const f = figureFor(spec, solve3(poseAlong(spec.keyframes, i / 20)), view, origin)
     const pts: [Vec3, number][] = [[f.body.head, BONES.headR], [f.body.left.elbow, 5], [f.body.right.elbow, 5], [f.body.left.toe, 4], [f.body.right.toe, 4], [f.body.left.heel, 4], [f.body.right.heel, 4]]
-    for (const s of [f.body.left, f.body.right]) pts.push([s.hand, 5])
+    for (const s of [f.body.left, f.body.right]) pts.push([s.hand, 5], [s.knee, 7], [s.shoulder, 8])
+    if (floor) for (const t of [0.15, 0.5, 0.85]) pts.push([add(f.body.pelvis, mul(f.body.spine, t * BONES.torso)), 14])
     if (spec.dumbbell) for (const bell of bells(f.body, spec.dumbbell.grip, spec.dumbbell.handle)) pts.push([bell.center, bell.halfLen + 2])
     for (const [p, r] of pts) {
       const q = f.place(p)
@@ -985,8 +1206,14 @@ export function frameBox(spec: AnimationSpec, view: View, origin: Vec, pad = 6):
     }
   }
   const bottom = b.y + b.h
+  const r1 = (n: number) => Math.round(n * 10) / 10
+  if (floor) {
+    // lying: a wide frame of fixed shape, centred on the body, the floor where it is when standing
+    const w = Math.max(maxX - minX, (bottom - minY) * FLOOR_ASPECT)
+    const cx0 = (minX + maxX) / 2
+    return `${r1(cx0 - w / 2)} ${r1(bottom - w / FLOOR_ASPECT)} ${r1(w)} ${r1(w / FLOOR_ASPECT)}`
+  }
   const cx = b.x + b.w / 2
   const k = Math.max(1, (bottom - minY) / b.h, (2 * Math.max(cx - minX, maxX - cx)) / b.w)
-  const r1 = (n: number) => Math.round(n * 10) / 10
   return `${r1(cx - (b.w * k) / 2)} ${r1(bottom - b.h * k)} ${r1(b.w * k)} ${r1(b.h * k)}`
 }

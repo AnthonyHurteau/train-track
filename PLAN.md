@@ -97,16 +97,35 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-12, session 5)
+## Status (updated 2026-12-12, session 6)
 
-**Next session:** ask the user to review this session's work (below) and the standing animations, then do the
-floor/lying family (push-up, plank, side plank, dead bug, floor press). The rig can't lie down yet: plan a
-whole-body rotation (pelvis anchor + floor contact) before writing keyframes. Hands show there: go further than
-the knuckle row if they still read as mittens. Then seated (bench/seat prop), Bulgarian split squat, one-arm row.
+**Next session:** ask the user to review session 5 + 6 work (below) and the standing animations, then seated
+(bench/seat prop: seated press, overhead triceps extension, wrist work, gripper, bike), Bulgarian split squat,
+one-arm row. The user menu is its own task (user's call): do it as a separate piece of work, not bundled.
+
+Session 6 (2026-12-12), awaiting review:
+- Weight picker draws both bells for a pair (fe1fa9e, done by a subagent): back bell offset up-right, 0.92 scale,
+  faded; slides in/out with the Pair / One switch. `dumbbellsUsed(exercise)` in `lib/plates.ts`: the animation's
+  `dumbbell.grip`, else a list of one-bell seed exercises, else a pair. One-bell exercises now open on "One
+  dumbbell". Wrist curl / reverse wrist curl counted as one bell (descriptions say "the bell"): ask the user.
+- Floor family, 5 built-ins in `web/src/animations/floor.ts`: push-up, plank, side plank (views front + 3/4),
+  floor press, dead bug. Rig: `anchor: 'floor'` (the body's lowest surface point rests on the floor, `pin`
+  = pelvis / feet / hands stays put across it; `reachOf` / `floorReach` sample limbs, feet, hands, trunk
+  sections, glutes, head), `Pose.roll` (body tipped onto its left side; folded into the camera via
+  `toWorld`, so all body-frame maths, normals and `X` stay valid; `fig.toViewer` is the view direction in
+  the body frame), `hands: 'flat'` (open palm on the floor, fingers along it; only hands near the floor, a
+  raised hand stays a fist). Lying on the front/back needs no roll: `lean` ±90 with world limb angles.
+  Poses are solved, not hand-tuned: body angle by bisection until two contacts sit level, push-up arms by
+  2-bone IK (`reach2`) onto a fixed spot, several solved keyframes (`steps`) so contacts don't drift
+  between them. Floor frames: fixed 1.5:1 box (`FLOOR_ASPECT`) fitted to the rep, floor where it is
+  standing. 3/4 draw order: legs over the trunk only if the knees aren't behind the pelvis (push-up: trunk
+  over legs). Lying legs carry thigh/shin outlines (`Part.segments`): the nearer one is refilled (with an
+  edge line) over the farther one's muscles, so no calf shows through a raised thigh. Muscle outlines that
+  fold over themselves (limb seen end-on) fall back to the convex hull of their visible samples.
+  Preview: `EX=push-up,plank,floor-press,dead-bug VIEWS=side,quarter` / `EX=side-plank VIEWS=front,quarter`.
 
 Backlog from the user (2026-12-12), not started:
-- Workout weight picker: for a pair exercise, draw both dumbbells (two PlateStacks or two drawn bells), not one.
-- User menu (one place for settings): theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
+- User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
   a small colour theme chooser (a few accent palettes swapping `--accent` / `--accent-2` etc. in
   `styles/main.css`, saved like the theme mode), and the equipment/plates editor (`EquipmentSheet.vue` exists,
   opened from Home and the weight picker; move or link it there so buying plates has an obvious home).
@@ -147,8 +166,7 @@ Session 5 (2026-12-12), awaiting review:
   spin-lock bells like the user's (`bellPieces`: knurled grip, inner collars, three stepped plates a side, spin-lock
   nut, bar end; plate near faces show when turned to the camera). One motion trail per bell (`trails` prop).
   `TRAIL=1` with `EX=` also renders trail frames for those exercises.
-  Next families: floor/lying (push-up, plank, side plank, dead bug, floor press: need the body rotated off
-  vertical, pelvis anchor + floor contact), seated (seated press, overhead triceps extension, wrist work,
+  Floor family done (session 6, see Status). Next families: seated (seated press, overhead triceps extension, wrist work,
   gripper, bike: need a seat/bench prop), split stance on a bench (Bulgarian split squat), one-arm row (bench).
   Status after 2026-12-11 (session 3): fixed the side-view hip seam (trunk + legs are one group `core` in every
   view; side-view legs pinned just behind/in front of the trunk so arms never split the run; seams fade around
