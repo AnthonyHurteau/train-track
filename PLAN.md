@@ -60,7 +60,7 @@ Tracked too: warm-up bike, finishers (plank, bike intervals, side plank), forear
 - **Today**: next workout in rotation, big Start
 - **Session mode**: superset-by-superset flow, prefilled last weights/reps, tap-to-log, auto rest timer + haptics,
   difficulty slider, countdown for timed items, plate builder per set
-- **Progression hints** (from the PDF order): add reps → slow tempo → unilateral → cut rest → add plates
+- **Progression hint**: "go heavier" only (the PDF's reps → tempo → unilateral → rest ladder was dropped: not useful)
 - **History**: per-exercise charts, session calendar, PRs
 - **Editor**: create/duplicate/reorder workouts, regroup supersets, edit targets/cues/animation
 - **Agent**: MCP tools `list_exercises`, `get_workout`, `get_animation_schema`, `create_exercise`, `update_workout` → drafts
@@ -97,7 +97,13 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-11, end of session 2)
+## Status (updated 2026-12-11, end of session 4)
+
+**Next session:** ask the user to review the standing animations in the app (`pnpm dev`, exercise pages or a
+workout's "How to"), then do the floor/lying family (push-up, plank, side plank, dead bug, floor press). The rig
+can't lie down yet: plan a whole-body rotation (pelvis anchor + floor contact) before writing keyframes.
+Then seated (needs a bench/seat prop), Bulgarian split squat and one-arm row (bench).
+Open idea the user hasn't decided on: in the workout, draw the bells with the actual plates for the set's load.
 
 - [x] Phase 1 — foundation (a8786c9) + tests (e7f8b9c)
 - [x] Phase 2 — data + editor (3a0f135): typed model + validation (`api/src/model.rs`), CRUD for
@@ -105,8 +111,22 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
   Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
 - [x] **Phase 3 — tracking.** Waiting on feedback from the user's real sessions.
-- [ ] **Phase 4 — animations.** **Next session: keep improving the figures, both the animation and the
-  static muscle map.** Don't start on the other 25 exercises until the user approves the figure.
+- [ ] **Phase 4 — animations.** Figure approved (e5dee2e). Now rolling out the other exercises in families.
+  Done (awaiting review): the standing family, 10 more built-ins in `web/src/animations/index.ts`: biceps
+  curl, hammer curl, lateral raise, standing overhead press, farmer hold, single-leg calf raise, Romanian
+  deadlift, reverse lunge, bent-over row, rear-delt fly. Rig support added for them: `plant` (which foot stays
+  put; the floor follows the lowest sole via `soleY`, so a raised heel lifts the body), `dumbbell.handle:
+  'neutral'` (hammer grip), and `frameBox` (one fixed frame per animation, grown about the floor only when the
+  movement reaches outside `BASE_BOX`, e.g. overhead). Preview: `EX=biceps-curl,... pnpm --filter web render:figure`.
+  Then (user feedback): workout set screen has a "How to" chip (and the title is tappable) that opens
+  `ExerciseInfoSheet` (animation at the workout's tempo, description, cues, muscle map + chips); the animation
+  card is shared with the exercise page as `components/exercise/ExerciseStage.vue`. Dumbbells drawn as modular
+  spin-lock bells like the user's (`bellPieces`: knurled grip, inner collars, three stepped plates a side, spin-lock
+  nut, bar end; plate near faces show when turned to the camera). One motion trail per bell (`trails` prop).
+  `TRAIL=1` with `EX=` also renders trail frames for those exercises.
+  Next families: floor/lying (push-up, plank, side plank, dead bug, floor press: need the body rotated off
+  vertical, pelvis anchor + floor contact), seated (seated press, overhead triceps extension, wrist work,
+  gripper, bike: need a seat/bench prop), split stance on a bench (Bulgarian split squat), one-arm row (bench).
   Status after 2026-12-11 (session 3): fixed the side-view hip seam (trunk + legs are one group `core` in every
   view; side-view legs pinned just behind/in front of the trunk so arms never split the run; seams fade around
   the hip) and the front-view "joint popping in" (the legs used to sort in front of the trunk partway down and
@@ -161,9 +181,10 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
     sheet (Today → dumbbell icon), 3 s get-ready + countdown for timed items (auto-logs at 0), rest overlay
     with ±15 s / skip, tones + vibration, screen wake lock, finish screen with add-on suggestions.
   - [ ] Get feedback on session mode from the user, then fix what they report.
-  - [x] 5. Progression hints (`web/src/lib/progression.ts`), shown on the set screen. Order: reps → tempo →
-    unilateral → rest → plates. Tempo, sides and rest aren't logged, so each easy session (effort ≤ 3) at the top
-    of the range at the same weight moves one rung; a heavier weight restarts. "Use X kg" applies the next load.
+  - [x] 5. Progression hint (`web/src/lib/progression.ts`), shown on the set screen. Trimmed 2026-12-11 at the
+    user's request (the reps/tempo/unilateral/rest ladder wasn't useful): shows only when the last session of the
+    exercise, in any workout, had every set at the top of the range with average difficulty ≤ 3 → "go heavier"
+    with the next buildable load ("Use X kg" applies it); timed holds: +10 s. Otherwise no box.
   - [x] 6. History (`web/src/lib/history.ts`): History tab with a month calendar (workout key on session days),
     week streak, the month's sessions, and a session sheet with delete. Exercise page: progress chart (top weight /
     best reps / longest hold per session) and records. Finish screen marks new records (first time doesn't count).

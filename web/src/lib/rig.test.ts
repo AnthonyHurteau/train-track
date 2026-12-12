@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ANATOMY_POSE, BONES, MUSCLES, bells, ellipsoidPath, effort, figure, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
+  ANATOMY_POSE, BASE_BOX, BONES, MUSCLES, bellPieces, bells, frameBox, soleY, ellipsoidPath, effort, figure, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
 import { BUILT_IN, animationFor } from '@/animations'
@@ -246,5 +246,80 @@ describe('animationFor', () => {
     expect(animationFor({ id: 'goblet-squat', animation: null })).toBe(BUILT_IN['goblet-squat'])
     expect(animationFor({ id: 'goblet-squat', animation: { junk: 1 } })).toBe(BUILT_IN['goblet-squat'])
     expect(animationFor({ id: 'plank', animation: null })).toBeUndefined()
+  })
+})
+
+describe('standing family', () => {
+  const ids = Object.keys(BUILT_IN)
+  const origin = { x: 116, y: 206 }
+
+  it('every built-in has valid keyframes and draws finite shapes from every default camera', () => {
+    for (const id of ids) {
+      const spec = BUILT_IN[id]!
+      expect(spec.keyframes.length, id).toBeGreaterThanOrEqual(2)
+      for (const view of DEFAULT_VIEWS)
+        for (const u of [0, 0.5, 1]) {
+          const f = figure(solve3(poseAlong(spec.keyframes, u)), view, spec.anchor, origin, spec.plant)
+          for (const p of f.parts) expect(p.paths.join(" "), `${id} ${view} ${u} ${p.key}`).not.toMatch(/NaN|Infinity/)
+        }
+    }
+  })
+
+  it('standing feet sit on the floor; a raised heel lifts the body', () => {
+    const flat = solve3(poseAlong(BUILT_IN['biceps-curl']!.keyframes, 0))
+    expect(soleY(flat.left)).toBeCloseTo(flat.left.ankle.y + BONES.ankleHeight, 5)
+    const raise = BUILT_IN['single-leg-calf-raise']!
+    const at = (u: number) => figure(solve3(poseAlong(raise.keyframes, u)), 'side', 'feet', origin, raise.plant)
+    const top = at(0)
+    const bottom = at(1)
+    expect(top.floor).toBeCloseTo(bottom.floor, 5)
+    expect(top.place(top.body.pelvis).y).toBeLessThan(bottom.place(bottom.body.pelvis).y - 2)
+  })
+
+  it('a planted foot stays put while the other steps away', () => {
+    const lunge = BUILT_IN['reverse-lunge']!
+    const at = (u: number) => {
+      const f = figure(solve3(poseAlong(lunge.keyframes, u)), 'side', 'feet', origin, lunge.plant)
+      return { near: f.place(f.body.left.ankle).x, far: f.place(f.body.right.ankle).x }
+    }
+    expect(at(1).near).toBeCloseTo(at(0).near, 0)
+    expect(at(1).far).toBeLessThan(at(0).far - 30)
+  })
+
+  it('a neutral handle runs front to back on a hanging arm; the default runs across', () => {
+    const b = solve3(poseAlong(BUILT_IN['farmer-hold']!.keyframes, 0))
+    expect(Math.abs(bells(b, 'pair', 'neutral')[0]!.axis.z)).toBeGreaterThan(0.9)
+    expect(bells(b, 'pair')[0]!.axis.x).toBe(1)
+  })
+
+  it('the frame holds the whole rep and only grows when it has to', () => {
+    const box = (id: string) => frameBox(BUILT_IN[id]!, 'side', origin).split(' ').map(Number)
+    expect(box('biceps-curl')).toEqual([BASE_BOX.x, BASE_BOX.y, BASE_BOX.w, BASE_BOX.h])
+    const [, y, w, h] = box('standing-overhead-press') as [number, number, number, number]
+    expect(y).toBeLessThan(BASE_BOX.y)
+    expect(y + h).toBeCloseTo(BASE_BOX.y + BASE_BOX.h, 0) // the floor stays put
+    expect(w / h).toBeCloseTo(BASE_BOX.w / BASE_BOX.h, 2)
+  })
+})
+
+describe('modular dumbbells', () => {
+  const b = bells(solve3(poseAlong(BUILT_IN['biceps-curl']!.keyframes, 1)), 'pair')[0]!
+  const pieces = bellPieces(b)
+
+  it('mirror about the grip, plates getting smaller outwards, with a spin-lock nut and bar end past them', () => {
+    const right = pieces.filter((p) => p.k0 >= 0).sort((p, q) => p.k0 - q.k0)
+    const left = pieces.filter((p) => p.k1 <= 0).sort((p, q) => q.k1 - p.k1)
+    expect(left.map((p) => [p.kind, -p.k1, -p.k0, p.r])).toEqual(right.map((p) => [p.kind, p.k0, p.k1, p.r]))
+    const plates = right.filter((p) => p.kind === 'plate')
+    expect(plates.length).toBeGreaterThanOrEqual(2)
+    for (let i = 1; i < plates.length; i++) expect(plates[i]!.r).toBeLessThan(plates[i - 1]!.r)
+    expect(right.at(-1)!.kind).toBe('bar')
+    expect(right.at(-1)!.k1).toBeCloseTo(b.halfLen, 5) // the frame sizes the bell by its full length
+    expect(pieces.find((p) => p.kind === 'grip')!.k0).toBeLessThan(0)
+  })
+
+  it('scale with the plate size (the goblet bell is bigger)', () => {
+    const g = bells(solve3(poseAlong(BUILT_IN['goblet-squat']!.keyframes, 0)), 'goblet')[0]!
+    expect(Math.max(...bellPieces(g).map((p) => p.r))).toBeCloseTo((g.plateR / b.plateR) * Math.max(...pieces.map((p) => p.r)), 5)
   })
 })

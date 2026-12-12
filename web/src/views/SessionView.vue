@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { useWakeLock } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
-import { Check, ChevronLeft, History, SkipForward, TrendingUp, X } from 'lucide-vue-next'
+import { Check, ChevronLeft, History, PlayCircle, SkipForward, TrendingUp, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
@@ -16,6 +16,7 @@ import WeightPicker from '@/components/session/WeightPicker.vue'
 import TimedSet from '@/components/session/TimedSet.vue'
 import RestOverlay from '@/components/session/RestOverlay.vue'
 import SessionDone from '@/components/session/SessionDone.vue'
+import ExerciseInfoSheet from '@/components/exercise/ExerciseInfoSheet.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, formatTarget, formatTempo } from '@/lib/format'
@@ -74,13 +75,15 @@ watch(
 
 const reps = computed({ get: () => draft.value.reps ?? 0, set: (v) => (draft.value.reps = v) })
 const seconds = computed({ get: () => draft.value.durationSec ?? 0, set: (v) => (draft.value.durationSec = v) })
+/** The how-to sheet (animation, cues, muscles) for the current exercise. */
+const infoOpen = ref(false)
 const difficulty = computed({ get: () => draft.value.difficulty ?? 3, set: (v) => (draft.value.difficulty = v) })
 const weight = computed({ get: () => draft.value.weightKg, set: (v) => (draft.value.weightKg = v) })
 const plates = computed({ get: () => draft.value.platesPerSide, set: (v) => (draft.value.platesPerSide = v) })
 
 const hint = computed(() =>
-  step.value && exercise.value && block.value && t.active && t.logsLoaded
-    ? progressionHint({ logs: t.logs, workoutId: t.active.workoutId, exercise: exercise.value, target: step.value.target, block: block.value, inventory: t.inventory })
+  step.value && exercise.value && t.logsLoaded
+    ? progressionHint({ logs: t.logs, exercise: exercise.value, target: step.value.target, inventory: t.inventory })
     : null,
 )
 function applyHint() {
@@ -213,8 +216,16 @@ function close() {
               </span>
             </div>
 
-            <h1 class="mt-4 font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">{{ exercise.name }}</h1>
+            <h1 class="mt-4 font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
+              <button class="text-left transition active:opacity-70" @click="infoOpen = true">{{ exercise.name }}</button>
+            </h1>
             <div class="mt-3 flex flex-wrap gap-2 text-sm">
+              <button
+                class="flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 font-medium ring-1 ring-border transition hover:ring-accent/60 active:scale-95"
+                @click="infoOpen = true"
+              >
+                <PlayCircle class="size-4 text-accent" /> How to
+              </button>
               <span class="rounded-full bg-gradient-accent px-3 py-1 font-semibold text-white">{{ formatTarget(step.target, exercise) }}</span>
               <span v-if="step.target.tempo" class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">Tempo {{ formatTempo(step.target.tempo) }}</span>
               <span v-if="step.target.note" class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">{{ step.target.note }}</span>
@@ -289,6 +300,7 @@ function close() {
         </div>
       </Sheet>
       <EquipmentSheet v-model:open="platesOpen" />
+      <ExerciseInfoSheet v-if="exercise" v-model:open="infoOpen" :exercise="exercise" :tempo="step?.target.tempo" />
     </template>
   </div>
 </template>

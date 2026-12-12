@@ -4,7 +4,7 @@
  * as its own shape on its part (worked ones in the accent, by strength), dumbbells in depth order.
  */
 import { computed, useId } from 'vue'
-import { muscleRegions, neutralRegions, smoothClosed, smoothstep, viewDir, type Bell, type Figure, type Region, type Vec, type View } from '@/lib/rig'
+import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, viewDir, type Bell, type BellPiece, type Figure, type Region, type Vec, type View } from '@/lib/rig'
 import { MUSCLES, type Muscle } from '@/lib/types'
 
 const props = withDefaults(
@@ -14,13 +14,14 @@ const props = withDefaults(
     /** Muscle → strength 0..1. */
     glow?: { muscle: Muscle; strength: number }[]
     bells?: Bell[]
-    trail?: { a: Vec; b: Vec; o: number; w: number }[]
+    /** One motion trail per dumbbell, newest segment first. */
+    trails?: { a: Vec; b: Vec; o: number; w: number }[][]
     shadow?: boolean
     /** Soft form shading on each part. */
     shade?: boolean
     viewBox: string
   }>(),
-  { glow: () => [], bells: () => [], trail: () => [], shadow: true, shade: true },
+  { glow: () => [], bells: () => [], trails: () => [], shadow: true, shade: true },
 )
 
 const uid = useId()
@@ -66,29 +67,46 @@ const shapesByPart = computed(() => {
 interface BellDraw {
   key: string
   depth: number
-  handle: { x1: number; y1: number; x2: number; y2: number }
-  plates: { x: number; y: number; w: number; h: number; rx: number; rot: number }[]
+  /** Coaxial cylinders, far to near: each a rounded box (the hull of its two end ellipses) and its near face. */
+  pieces: { kind: BellPiece['kind']; x: number; y: number; w: number; h: number; rx: number; ry: number; rot: number; face?: { x: number; y: number; rx: number; ry: number } }[]
 }
 const bellDraws = computed<BellDraw[]>(() => {
   const vd = viewDir(props.view)
   return props.bells.map((b) => {
     const at = (k: number) => props.fig.place({ x: b.center.x + b.axis.x * k, y: b.center.y + b.axis.y * k, z: b.center.z + b.axis.z * k })
-    const p1 = at(-b.halfLen)
-    const p2 = at(b.halfLen)
-    const rot = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI
-    const face = Math.abs(b.axis.x * vd.x + b.axis.y * vd.y + b.axis.z * vd.z)
-    const halfW = Math.max(3.2, b.plateR * face)
-    const plates = [-(b.halfLen - 2), b.halfLen - 2].map((k) => {
-      const c = at(k)
-      return { x: c.x, y: c.y, w: halfW * 2, h: b.plateR * 2, rx: Math.min(halfW, b.plateR), rot }
-    })
-    return { key: b.key, depth: props.fig.depthOf(b.center) + 0.5, handle: { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, plates }
+    const toward = b.axis.x * vd.x + b.axis.y * vd.y + b.axis.z * vd.z
+    const face = Math.abs(toward)
+    const e1 = at(BELL_HALF_OF(b))
+    const e0 = at(-BELL_HALF_OF(b))
+    const rot = (Math.atan2(e1.y - e0.y, e1.x - e0.x) * 180) / Math.PI
+    const pieces = bellPieces(b)
+      .sort((p, q) => (p.k0 + p.k1) * toward - (q.k0 + q.k1) * toward)
+      .map((p) => {
+        const c0 = at(p.k0)
+        const c1 = at(p.k1)
+        const len = Math.hypot(c1.x - c0.x, c1.y - c0.y)
+        const rx = Math.max(0.05, p.r * face)
+        const near = at(toward >= 0 ? p.k1 : p.k0)
+        return {
+          kind: p.kind,
+          x: (c0.x + c1.x) / 2,
+          y: (c0.y + c1.y) / 2,
+          w: len + 2 * rx,
+          h: 2 * p.r,
+          rx,
+          ry: p.r,
+          rot,
+          // a plate's near face shows once it turns towards the camera
+          face: p.kind === 'plate' && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
+        }
+      })
+    return { key: b.key, depth: props.fig.depthOf(b.center) + 0.5, pieces }
   })
 })
+const BELL_HALF_OF = (b: Bell) => Math.max(...bellPieces(b).map((p) => p.k1))
 
 /** The trail as one closed shape: a round head at the weight, tapering to a point along the path. */
-const comet = computed(() => {
-  const t = props.trail
+function cometOf(t: { a: Vec; b: Vec; o: number; w: number }[]) {
   if (!t.length) return null
   const pts = [t[0]!.a, ...t.map((s) => s.b)]
   const half = [t[0]!.w / 2, ...t.map((s, i) => (i === t.length - 1 ? 0.3 : s.w / 2))]
@@ -113,7 +131,14 @@ const comet = computed(() => {
     head.push({ x: h.x + Math.cos(ang) * half[0]!, y: h.y + Math.sin(ang) * half[0]! })
   }
   return { d: smoothClosed([...left, ...right.reverse(), ...head]), head: h, tail: pts.at(-1)!, o: t[0]!.o }
-})
+}
+const comets = computed(() => props.trails.map(cometOf).filter((c) => c !== null))
+
+/** Chrome for the bar, collars and spin-lock nuts. */
+const STEEL = {
+  '--steel': 'color-mix(in oklch, var(--fg) 62%, var(--bg-elev))',
+  '--steel-lo': 'color-mix(in oklch, var(--fg) 40%, var(--bg-elev))',
+}
 
 type Part = Figure['parts'][number]
 /** Consecutive parts of one group draw as a run: one silhouette, one shading pass. */
@@ -150,7 +175,7 @@ const shadowBox = computed(() => {
 </script>
 
 <template>
-  <svg :viewBox="viewBox" class="block w-full" aria-hidden="true">
+  <svg :viewBox="viewBox" class="block w-full" aria-hidden="true" :style="STEEL">
     <defs>
       <linearGradient :id="`body${uid}`" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="60" y2="230">
         <stop offset="0" stop-color="var(--fig-hi)" />
@@ -252,25 +277,31 @@ const shadowBox = computed(() => {
         </g>
       </g>
       <g v-else>
-        <line v-bind="it.bell.handle" stroke="var(--fig-lo)" stroke-width="4.4" stroke-linecap="round" />
-        <rect
-          v-for="(p, i) in it.bell.plates" :key="i"
-          :x="p.x - p.w / 2" :y="p.y - p.h / 2" :width="p.w" :height="p.h" :rx="p.rx"
-          :transform="`rotate(${p.rot} ${p.x} ${p.y})`"
-          :fill="`url(#iron${uid})`" stroke="var(--bg)" stroke-width="1.2"
-        />
+        <!-- modular dumbbell: steel grip, collars and bar ends; accent plates, each with its near face -->
+        <g v-for="(p, i) in it.bell.pieces" :key="i">
+          <rect
+            :x="p.x - p.w / 2" :y="p.y - p.h / 2" :width="p.w" :height="p.h" :rx="p.rx" :ry="p.ry"
+            :transform="`rotate(${p.rot} ${p.x} ${p.y})`"
+            :fill="p.kind === 'plate' ? `url(#iron${uid})` : p.kind === 'grip' ? 'var(--steel-lo)' : 'var(--steel)'"
+            :stroke="p.kind === 'plate' ? 'color-mix(in oklab, var(--accent-2) 55%, black)' : 'color-mix(in oklch, var(--fg) 25%, var(--bg))'" stroke-width="0.5"
+          />
+          <template v-if="p.face">
+            <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="color-mix(in oklab, var(--accent) 82%, white)" stroke="color-mix(in oklab, var(--accent-2) 55%, black)" stroke-width="0.45" />
+            <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.72" :ry="p.face.ry * 0.72" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="none" stroke="color-mix(in oklab, var(--accent-2) 70%, black)" stroke-opacity="0.35" stroke-width="0.6" />
+          </template>
+        </g>
       </g>
     </template>
 
     <!-- motion trail of the weight: one comet (round head, tapering tail) over the body, translucent and
          lightening, so it reads as light, not as an object -->
-    <g v-if="comet" style="mix-blend-mode: screen" :filter="`url(#trail${uid})`">
-      <linearGradient :id="`comet${uid}`" gradientUnits="userSpaceOnUse" :x1="comet.head.x" :y1="comet.head.y" :x2="comet.tail.x" :y2="comet.tail.y">
+    <g v-for="(comet, ci) in comets" :key="ci" style="mix-blend-mode: screen" :filter="`url(#trail${uid})`">
+      <linearGradient :id="`comet${ci}${uid}`" gradientUnits="userSpaceOnUse" :x1="comet.head.x" :y1="comet.head.y" :x2="comet.tail.x" :y2="comet.tail.y">
         <stop offset="0" stop-color="color-mix(in oklab, var(--accent) 80%, white)" :stop-opacity="Math.min(0.85, comet.o * 1.6)" />
         <stop offset="0.4" stop-color="var(--accent)" :stop-opacity="comet.o" />
         <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
       </linearGradient>
-      <path :d="comet.d" :fill="`url(#comet${uid})`" />
+      <path :d="comet.d" :fill="`url(#comet${ci}${uid})`" />
     </g>
   </svg>
 </template>

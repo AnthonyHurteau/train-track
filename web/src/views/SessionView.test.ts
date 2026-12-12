@@ -49,6 +49,18 @@ afterEach(() => {
 })
 
 describe('SessionView', () => {
+  it('opens the how-to sheet with the animation, cues and muscle map without leaving the set', async () => {
+    const { wrapper } = await mountSession()
+    useLibrary().exercises[0]!.cues = ['Elbows at 45°']
+    await button(wrapper, 'How to').trigger('click')
+    await flushPromises()
+    const sheet = document.querySelector('[role="dialog"]')!
+    expect(sheet.textContent).toContain('Floor press')
+    expect(sheet.textContent).toContain('Elbows at 45°')
+    expect(sheet.querySelectorAll('[data-weight]').length).toBeGreaterThan(0) // muscle map
+    expect(wrapper.find('h1').text()).toBe('Floor press') // still on the set
+  })
+
   it('prefills from last time and shows the plates', async () => {
     const { wrapper } = await mountSession()
     expect(wrapper.find('h1').text()).toBe('Floor press')
@@ -56,8 +68,8 @@ describe('SessionView', () => {
     expect(wrapper.find('[role="radio"][aria-checked="true"]').attributes('aria-label')).toBe('8 kg')
     expect(wrapper.text()).toContain('1 × 2 kg + 1 × 1 kg per side')
     expect(wrapper.find('output').text()).toBe('13')
-    // Target is 10–12 and 13 reps were done, but at difficulty 4: hold.
-    expect(wrapper.text()).toContain('Top of the range, but it was hard')
+    // Target is 10–12 and 13 reps were done, but at difficulty 4: no hint (only "go heavier" ever shows).
+    expect(wrapper.text()).not.toContain('go heavier')
   })
 
   it('logs sets, rests after the round, and moves through the workout', async () => {

@@ -41,11 +41,25 @@ export interface AnimationSpec {
   views?: View[]
   /** What stays put: the feet (squats, standing) or the pelvis (seated, lying). */
   anchor: 'feet' | 'pelvis'
-  /** `goblet`: one bell upright in both hands at the chest. `pair`: one in each hand. `near`: left hand only. */
-  dumbbell?: { grip: 'goblet' | 'pair' | 'near' }
+  /**
+   * With `anchor: 'feet'`: which foot stays put on the floor (`both` = between them). A reverse lunge
+   * plants the front (`near`) foot while the other steps back. Heights always follow the lowest sole,
+   * so the body rises when the heels lift (calf raise).
+   */
+  plant?: 'both' | 'near' | 'far'
+  /**
+   * `goblet`: one bell upright in both hands at the chest. `pair`: one in each hand. `near`: left hand only.
+   * `handle`: `across` (palms facing back or forward, default) or `neutral` (palms facing in: hammer grip).
+   */
+  dumbbell?: Dumbbell
   /** Top (start) first, bottom last. */
   keyframes: Pose[]
   tempo?: Tempo
+}
+
+export interface Dumbbell {
+  grip: 'goblet' | 'pair' | 'near'
+  handle?: 'across' | 'neutral'
 }
 
 export interface Vec3 {
@@ -472,14 +486,65 @@ export interface Bell {
   halfLen: number
 }
 
-/** Where the dumbbells are for a grip. */
-export function bells(b: Body3, grip: NonNullable<AnimationSpec['dumbbell']>['grip']): Bell[] {
+/**
+ * A modular (spin-lock) dumbbell, one side from the middle out, for plates of radius 9: knurled grip,
+ * inner collar, three plates getting smaller, spin-lock nut, threaded bar end. `k` is along the axis.
+ */
+const BELL_SIDE: { k0: number; k1: number; r: number; kind: BellPiece['kind'] }[] = [
+  { k0: 6, k1: 7.2, r: 3.2, kind: 'collar' },
+  { k0: 7.2, k1: 10.2, r: 9, kind: 'plate' },
+  { k0: 10.2, k1: 12.8, r: 7.6, kind: 'plate' },
+  { k0: 12.8, k1: 14.8, r: 6, kind: 'plate' },
+  { k0: 14.8, k1: 17, r: 3.6, kind: 'collar' },
+  { k0: 17, k1: 18.2, r: 1.6, kind: 'bar' },
+]
+const BELL_HALF = 18.2
+
+export interface BellPiece {
+  kind: 'grip' | 'collar' | 'plate' | 'bar'
+  /** Along the axis from the bell's centre, k0 < k1. */
+  k0: number
+  k1: number
+  r: number
+}
+/** The bell's coaxial cylinders, both sides, scaled to its plate size. */
+export function bellPieces(b: Bell): BellPiece[] {
+  const s = b.plateR / 9
+  const side = BELL_SIDE.map((p) => ({ kind: p.kind, k0: p.k0 * s, k1: p.k1 * s, r: p.r * s }))
+  return [
+    { kind: 'grip', k0: -6 * s, k1: 6 * s, r: 1.5 * s },
+    ...side,
+    ...side.map((p) => ({ ...p, k0: -p.k1, k1: -p.k0 })),
+  ]
+}
+
+/** Where the dumbbells are for a grip. A neutral handle runs across the forearm, front to back. */
+export function bells(b: Body3, grip: Dumbbell['grip'], handle: Dumbbell['handle'] = 'across'): Bell[] {
   if (grip === 'goblet') {
     const top = mul(add(b.left.hand, b.right.hand), 0.5)
-    return [{ key: 'bell', center: add(top, v3(0, 13, 1.5)), axis: v3(0, 1, 0), plateR: 12, halfLen: 15 }]
+    // upright, the hands cupping the underside of the top plates
+    return [{ key: 'bell', center: add(top, v3(0, 11, 1.5)), axis: v3(0, 1, 0), plateR: 12, halfLen: BELL_HALF * (12 / 9) }]
   }
-  const one = (h: Vec3, k: string): Bell => ({ key: k, center: h, axis: X, plateR: 9, halfLen: 11 })
-  return grip === 'near' ? [one(b.left.hand, 'bell-l')] : [one(b.left.hand, 'bell-l'), one(b.right.hand, 'bell-r')]
+  const one = (s: Side3, k: string): Bell => ({
+    key: k,
+    center: s.hand,
+    axis: handle === 'neutral' ? limbFront(norm(sub(s.hand, s.wrist))) : X,
+    plateR: 9,
+    halfLen: BELL_HALF,
+  })
+  return grip === 'near' ? [one(b.left, 'bell-l')] : [one(b.left, 'bell-l'), one(b.right, 'bell-r')]
+}
+
+/**
+ * The lowest point of a foot's sole (largest y), from the same shapes the foot is drawn with: flat, it is
+ * `ankleHeight` below the ankle; with the heel up, the ball of the foot is lower.
+ */
+export function soleY(s: Side3): number {
+  const fd = norm(sub(s.toe, s.heel))
+  // perpendicular to the foot, towards the sole (straight down when flat)
+  const down = norm(sub(v3(0, 1, 0), mul(fd, fd.y)))
+  const at = (along: number, below: number) => s.ankle.y + fd.y * along + down.y * below
+  return Math.max(at(-BONES.heel, BONES.ankleHeight), at(BONES.foot * 0.72, BONES.ankleHeight * 0.75), at(BONES.foot, BONES.ankleHeight * 0.3))
 }
 
 export interface Figure {
@@ -490,10 +555,14 @@ export interface Figure {
   body: Body3
 }
 
-/** Lay out a posed body for a camera, with the anchor at `origin`. */
-export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec): Figure {
-  const ankleMid = mul(add(body.left.ankle, body.right.ankle), 0.5)
-  const a = project(anchor === 'feet' ? ankleMid : body.pelvis, view)
+/**
+ * Lay out a posed body for a camera, with the anchor at `origin`. Feet: the planted foot (or the middle
+ * of both) stays put across the floor, and the floor stays at `origin.y + ankleHeight`.
+ */
+export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, plant: AnimationSpec['plant'] = 'both'): Figure {
+  const floorY = Math.max(soleY(body.left), soleY(body.right))
+  const planted = plant === 'near' ? body.left.ankle : plant === 'far' ? body.right.ankle : mul(add(body.left.ankle, body.right.ankle), 0.5)
+  const a = project(anchor === 'feet' ? v3(planted.x, floorY - BONES.ankleHeight, planted.z) : body.pelvis, view)
   const place = (p: Vec3): Vec => {
     const q = project(p, view)
     return { x: q.x - a.x + origin.x, y: q.y - a.y + origin.y }
@@ -639,7 +708,6 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   }
   // Arms reaching across the front should cover the trunk; sort by depth, stable.
   parts.sort((p, q) => p.depth - q.depth)
-  const floorY = Math.max(body.left.ankle.y, body.right.ankle.y) + BONES.ankleHeight
   return { parts, floor: place(v3(0, floorY, 0)).y, place, depthOf, body }
 }
 
@@ -844,4 +912,33 @@ export const ANATOMY_POSE: Pose = {
   lean: 0,
   neck: 0,
   near: { upperArm: 0, forearm: 4, thigh: 0, shin: 0, foot: 90, armOut: 13, forearmOut: 9, legOut: 4, shinOut: 1, footOut: 12 },
+}
+
+/** The standing figure's frame; `frameBox` grows it (same shape) when a movement reaches outside. */
+export const BASE_BOX = { x: 34, y: 18, w: 172, h: 204 }
+
+/**
+ * One camera frame for a whole animation, so it never moves mid-rep: the base box, grown about its
+ * bottom centre (the floor stays put) to hold the head, hands and bells at every point of the rep.
+ */
+export function frameBox(spec: AnimationSpec, view: View, origin: Vec, pad = 6): string {
+  const b = BASE_BOX
+  let minX = b.x, maxX = b.x + b.w, minY = b.y
+  for (let i = 0; i <= 20; i++) {
+    const f = figure(solve3(poseAlong(spec.keyframes, i / 20)), view, spec.anchor, origin, spec.plant)
+    const pts: [Vec3, number][] = [[f.body.head, BONES.headR], [f.body.left.elbow, 5], [f.body.right.elbow, 5], [f.body.left.toe, 4], [f.body.right.toe, 4], [f.body.left.heel, 4], [f.body.right.heel, 4]]
+    for (const s of [f.body.left, f.body.right]) pts.push([s.hand, 5])
+    if (spec.dumbbell) for (const bell of bells(f.body, spec.dumbbell.grip, spec.dumbbell.handle)) pts.push([bell.center, bell.halfLen + 2])
+    for (const [p, r] of pts) {
+      const q = f.place(p)
+      minX = Math.min(minX, q.x - r - pad)
+      maxX = Math.max(maxX, q.x + r + pad)
+      minY = Math.min(minY, q.y - r - pad)
+    }
+  }
+  const bottom = b.y + b.h
+  const cx = b.x + b.w / 2
+  const k = Math.max(1, (bottom - minY) / b.h, (2 * Math.max(cx - minX, maxX - cx)) / b.w)
+  const r1 = (n: number) => Math.round(n * 10) / 10
+  return `${r1(cx - (b.w * k) / 2)} ${r1(bottom - b.h * k)} ${r1(b.w * k)} ${r1(b.h * k)}`
 }

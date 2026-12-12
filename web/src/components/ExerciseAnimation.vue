@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useElementVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import FigureSvg from './FigureSvg.vue'
 import { useClock } from '@/lib/clock'
-import { PHASES, bells, effort, figure, frameAt, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
+import { PHASES, bells, effort, figure, frameBox, frameAt, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
 import type { Muscle, Tempo } from '@/lib/types'
 
 const props = withDefaults(
@@ -31,13 +31,14 @@ const seconds = computed(() => (props.at !== undefined ? props.at : reduced.valu
 const frame = computed(() => frameAt(tempo.value, seconds.value))
 
 const ORIGIN = computed(() => (props.view === 'side' ? { x: 116, y: 206 } : props.view === 'quarter' ? { x: 114, y: 206 } : { x: 120, y: 206 }))
-const VIEWBOX = '34 18 172 204'
+/** Fixed for the whole animation; bigger only for movements that reach outside the standing frame. */
+const viewBox = computed(() => frameBox(props.spec, props.view, ORIGIN.value))
 const layout = (sec: number) => {
   const body = solve3(poseAlong(props.spec.keyframes, frameAt(tempo.value, sec).depth))
-  return figure(body, props.view, props.spec.anchor, ORIGIN.value)
+  return figure(body, props.view, props.spec.anchor, ORIGIN.value, props.spec.plant)
 }
 const fig = computed(() => layout(seconds.value))
-const bellList = computed(() => (props.spec.dumbbell ? bells(fig.value.body, props.spec.dumbbell.grip) : []))
+const bellList = computed(() => (props.spec.dumbbell ? bells(fig.value.body, props.spec.dumbbell.grip, props.spec.dumbbell.handle) : []))
 
 /** 0 at rest, 1 at the hardest point (bottom and drive): a wide range so the flex reads. */
 const pulse = computed(() => Math.min(1, Math.max(0, (effort(frame.value) - 0.35) / 0.65)))
@@ -47,17 +48,18 @@ const glow = computed(() => [
   ...(props.muscles?.main ?? []).map((muscle) => ({ muscle, strength: 0.2 + 0.8 * pulse.value })),
 ])
 
-/** Fading trail behind the first dumbbell. */
-const trail = computed(() => {
-  if (!props.spec.dumbbell || props.at !== undefined || reduced.value === 'reduce') return []
-  const pts: Vec[] = []
+/** A fading trail behind each dumbbell. */
+const trails = computed(() => {
+  const db = props.spec.dumbbell
+  if (!db || props.at !== undefined || reduced.value === 'reduce') return []
+  const pts: Vec[][] = []
   for (let i = 0; i < 16; i++) {
     const f = layout(seconds.value - i * 0.035)
-    const b = bells(f.body, props.spec.dumbbell.grip)[0]
-    if (b) pts.push(f.place(b.center))
+    bells(f.body, db.grip, db.handle).forEach((b, j) => (pts[j] ??= []).push(f.place(b.center)))
   }
-  if (Math.hypot(pts[0]!.x - pts.at(-1)!.x, pts[0]!.y - pts.at(-1)!.y) < 1.5) return []
-  return pts.slice(1).map((p, i) => ({ a: pts[i]!, b: p, o: (1 - i / 16) * 0.55, w: 7 * (1 - i / 16) + 1 }))
+  return pts
+    .filter((p) => Math.hypot(p[0]!.x - p.at(-1)!.x, p[0]!.y - p.at(-1)!.y) >= 1.5)
+    .map((p) => p.slice(1).map((q, i) => ({ a: p[i]!, b: q, o: (1 - i / 16) * 0.55, w: 7 * (1 - i / 16) + 1 })))
 })
 
 /** Same tones as the muscle map: dark skin, lighter muscles, grooves between them. */
@@ -84,7 +86,7 @@ defineExpose({ frame })
 <template>
   <figure ref="root" class="relative select-none" :style="FIG_TONES">
     <button type="button" class="block w-full cursor-pointer" :aria-label="paused ? 'Play animation' : 'Pause animation'" @click="paused = !paused">
-      <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trail="trail" :view-box="VIEWBOX" />
+      <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trails="trails" :view-box="viewBox" />
     </button>
     <div v-if="timeline" class="mt-2 flex gap-1.5" aria-hidden="true">
       <div v-for="b in bars" :key="b.p" class="min-w-0" :style="{ flex: b.flex }">
