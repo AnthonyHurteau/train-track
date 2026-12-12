@@ -7,7 +7,7 @@
  * full time felt manageable. Otherwise nothing: the target and "Last time" already say it.
  */
 import type { BlockItem, Exercise, LoggedSet, PlateInventory, SessionLog } from './types'
-import { formatKg, loadOptions } from './plates'
+import { formatKg, loadOptions, pairOptions, type Load } from './plates'
 
 export type HintKind = 'plates' | 'time'
 
@@ -15,7 +15,7 @@ export interface Hint {
   kind: HintKind
   text: string
   /** For `plates`: the load to switch to. */
-  load?: { kg: number; platesPerSide: number[] }
+  load?: Load
 }
 
 const EASY_ENOUGH = 3
@@ -50,7 +50,7 @@ export function progressionHint(args: { logs: SessionLog[]; exercise: Exercise; 
 
   const weight = Math.max(0, ...last.map((s) => s.weightKg ?? 0))
   const next =
-    loadOptions(inventory, inventory.dumbbells).find((o) => o.kg > weight + 1e-6) ?? loadOptions(inventory, 1).find((o) => o.kg > weight + 1e-6)
+    pairOptions(inventory).find((o) => o.kg > weight + 1e-6) ?? loadOptions(inventory, 1).find((o) => o.kg > weight + 1e-6)
   if (!next) return { kind: 'plates', text: "Top of the range and easy, at the heaviest you can build. Time to buy plates." }
   return { kind: 'plates', text: `Top of the range and easy: go heavier, ${formatKg(next.kg)} kg, back to ${target.repMin ?? top} reps.`, load: next }
 }

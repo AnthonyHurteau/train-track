@@ -1,11 +1,11 @@
 <script setup lang="ts">
-/** Edit the plate inventory: handle, collars, and how many plates of each size. */
+/** Edit the equipment: the modular handle, collars and plates of each size, and fixed dumbbells. */
 import { ref, toRaw, watch } from 'vue'
 import { Plus, Trash2 } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
 import Button from '@/components/ui/Button.vue'
-import { formatKg, loadOptions } from '@/lib/plates'
+import { formatKg, pairOptions } from '@/lib/plates'
 import { useTraining } from '@/stores/training'
 import type { PlateInventory } from '@/lib/types'
 
@@ -13,6 +13,7 @@ const open = defineModel<boolean>('open', { default: false })
 const training = useTraining()
 const draft = ref<PlateInventory | null>(null)
 const newKg = ref(2.5)
+const newFixedKg = ref(10)
 const error = ref('')
 const saving = ref(false)
 
@@ -22,7 +23,8 @@ watch(open, async (o) => {
   try {
     await training.loadInventory()
     // toRaw: structuredClone throws on the store's reactive proxy
-    draft.value = structuredClone(toRaw(training.inventory!))
+    const inv = structuredClone(toRaw(training.inventory!))
+    draft.value = { ...inv, fixed: inv.fixed ?? [] }
   } catch {
     error.value = 'Could not load your plates.'
   }
@@ -34,12 +36,23 @@ function addSize() {
   draft.value.plates = [...draft.value.plates, { kg, count: 4 }].sort((a, b) => b.kg - a.kg)
 }
 
+function addFixed() {
+  const kg = Math.round(newFixedKg.value * 100) / 100
+  const fixed = draft.value?.fixed
+  if (!draft.value || !fixed || kg <= 0 || fixed.some((f) => f.kg === kg)) return
+  draft.value.fixed = [...fixed, { kg, count: 2 }].sort((a, b) => a.kg - b.kg)
+}
+
 async function save() {
   if (!draft.value) return
   saving.value = true
   error.value = ''
   try {
-    await training.saveInventory({ ...draft.value, plates: draft.value.plates.filter((p) => p.count > 0) })
+    await training.saveInventory({
+      ...draft.value,
+      plates: draft.value.plates.filter((p) => p.count > 0),
+      fixed: (draft.value.fixed ?? []).filter((f) => f.count > 0),
+    })
     open.value = false
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not save.'
@@ -50,7 +63,7 @@ async function save() {
 </script>
 
 <template>
-  <Sheet v-model:open="open" title="Plates" description="What you own. Only weights you can build are offered.">
+  <Sheet v-model:open="open" title="Equipment" description="What you own. Only weights you can build or hold are offered.">
     <div v-if="draft" class="space-y-3 pb-4">
       <div class="grid grid-cols-2 gap-3">
         <label class="rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-border">
@@ -80,8 +93,27 @@ async function save() {
         </label>
         <Button variant="secondary" size="icon" aria-label="Add plate size" @click="addSize"><Plus class="size-5" /></Button>
       </div>
-      <p class="text-xs text-fg-muted">
-        Pair loads: {{ loadOptions(draft, draft.dumbbells).map((o) => formatKg(o.kg)).join(' · ') }} kg
+
+      <h3 class="pt-4 text-xs font-medium tracking-wide text-fg-muted uppercase">Fixed dumbbells</h3>
+      <p v-if="!draft.fixed?.length" class="text-sm text-fg-muted">One-piece (hex) dumbbells you own, if any.</p>
+      <TransitionGroup tag="div" class="space-y-2" enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-y-2" leave-active-class="transition duration-150" leave-to-class="opacity-0">
+        <div v-for="f in draft.fixed" :key="f.kg" class="flex items-center gap-2">
+          <Stepper v-model="f.count" :label="`${formatKg(f.kg)} kg`" :max="10" class="flex-1" />
+          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:text-danger" :aria-label="`Remove ${f.kg} kg fixed dumbbells`" @click="draft.fixed = draft.fixed!.filter((x) => x !== f)">
+            <Trash2 class="size-4" />
+          </button>
+        </div>
+      </TransitionGroup>
+      <div class="flex items-center gap-2">
+        <label class="flex-1 rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-border">
+          <span class="block text-xs text-fg-muted">New fixed dumbbell (kg)</span>
+          <input v-model.number="newFixedKg" type="number" step="0.5" min="0.5" inputmode="decimal" class="tabular w-full bg-transparent font-display text-lg font-semibold outline-none" />
+        </label>
+        <Button variant="secondary" size="icon" aria-label="Add fixed dumbbell" @click="addFixed"><Plus class="size-5" /></Button>
+      </div>
+
+      <p class="pt-2 text-xs text-fg-muted">
+        Pair weights: {{ pairOptions(draft).map((o) => formatKg(o.kg)).join(' · ') || 'none' }} kg
       </p>
     </div>
     <p v-if="error" class="pb-3 text-sm text-danger" role="alert">{{ error }}</p>

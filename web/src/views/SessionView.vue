@@ -81,6 +81,7 @@ const infoOpen = ref(false)
 const difficulty = computed({ get: () => draft.value.difficulty ?? 3, set: (v) => (draft.value.difficulty = v) })
 const weight = computed({ get: () => draft.value.weightKg, set: (v) => (draft.value.weightKg = v) })
 const plates = computed({ get: () => draft.value.platesPerSide, set: (v) => (draft.value.platesPerSide = v) })
+const fixed = computed({ get: () => draft.value.fixed, set: (v) => (draft.value.fixed = v || undefined) })
 
 const hint = computed(() =>
   step.value && exercise.value && t.logsLoaded
@@ -92,6 +93,7 @@ function applyHint() {
   if (!l) return
   draft.value.weightKg = l.kg
   draft.value.platesPerSide = [...l.platesPerSide]
+  draft.value.fixed = l.fixed ? true : undefined
   if (step.value?.target.repMin !== undefined) draft.value.reps = step.value.target.repMin
 }
 
@@ -126,7 +128,8 @@ function log() {
   } else set.reps = draft.value.reps
   if (weighted.value && draft.value.weightKg !== undefined) {
     set.weightKg = draft.value.weightKg
-    set.platesPerSide = draft.value.platesPerSide ?? []
+    set.platesPerSide = draft.value.fixed ? [] : (draft.value.platesPerSide ?? [])
+    if (draft.value.fixed) set.fixed = true
   }
   buzz(25)
   t.logSet(set)
@@ -251,7 +254,7 @@ function close() {
             <div class="mt-6 space-y-3">
               <TimedSet v-if="timed" ref="timer" :duration-sec="seconds || 30" :per-side="exercise.perSide" @done="timedDone" />
               <template v-else>
-                <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
+                <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" v-model:fixed="fixed" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
                 <Stepper v-model="reps" :label="exercise.perSide ? 'Reps per side' : 'Reps'" :min="0" :max="200" />
               </template>
               <DifficultySlider v-model="difficulty" />
@@ -302,7 +305,7 @@ function close() {
         </div>
       </Sheet>
       <EquipmentSheet v-model:open="platesOpen" />
-      <ExerciseInfoSheet v-if="exercise" v-model:open="infoOpen" :exercise="exercise" :tempo="step?.target.tempo" :plates="weighted ? plates : undefined" />
+      <ExerciseInfoSheet v-if="exercise" v-model:open="infoOpen" :exercise="exercise" :tempo="step?.target.tempo" :plates="weighted ? plates : undefined" :fixed-kg="weighted && fixed ? weight : undefined" />
     </template>
   </div>
 </template>

@@ -74,20 +74,20 @@ describe('UserMenu', () => {
 
   it('shows the equipment summary and hands over to the plates editor', async () => {
     const { dialog } = await mountMenu()
-    expect(dialog()!.textContent).toContain('Handle, collars and plates you own')
+    expect(dialog()!.textContent).toContain('Plates and fixed dumbbells you own')
     useTraining().inventory = { handleKg: 2, collarsKg: 0.5, dumbbells: 2, plates: [{ kg: 5, count: 4 }, { kg: 2.5, count: 4 }] }
     await nextTick()
     expect(dialog()!.textContent).toContain('Handle 2 kg · 8 plates')
 
     vi.useFakeTimers()
     mockFetch()
-    buttonWith(dialog()!, 'Plates')!.click()
+    buttonWith(dialog()!, 'Equipment')!.click()
     await nextTick()
     vi.advanceTimersByTime(300)
     vi.useRealTimers()
     await flushPromises()
     const titles = [...document.querySelectorAll('[role="dialog"] h2')].map((h) => h.textContent)
-    expect(titles).toEqual(['Plates'])
+    expect(titles).toEqual(['Equipment'])
     // the editor opens on a copy of the store's inventory (once failed: structuredClone of a reactive proxy)
     const sheet = document.querySelector('[role="dialog"]')!
     expect(sheet.textContent).not.toContain('Could not load')

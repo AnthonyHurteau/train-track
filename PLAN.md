@@ -110,7 +110,8 @@ chair prop) is waiting for the user's OK: get it approved before building the re
 4. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
 For each: check main/helper muscles against standard references (CLAUDE.md), run `audit:figure`, review
 side + 3/4 by eye (arms out where it matters, see the hip lesson below), then get the user's OK.
-The user menu is its own task (user's call): do it as a separate piece of work, not bundled.
+User menu done (merged), and its button is on every signed-in screen (87d4ea8). Possible next small task:
+theme mode + accent are per device (`localStorage`); offer to store them on the account so they follow the user.
 
 Decisions from the user (2026-12-12, session 7):
 - No bench at home: the seat prop is a **chair** (seat, backrest, four legs), reused for the split squat and
@@ -118,6 +119,18 @@ Decisions from the user (2026-12-12, session 7):
 - Wrist curl / reverse wrist curl: **one bell per arm** (a pair). `dumbbellsUsed` no longer lists them as one
   bell (237bcc9); seed descriptions ("the bell") left as they are.
 - Hammer tilts and wrist rotations are done **standing**: they moved out of the seated family.
+- **Fixed (non-modular) dumbbells** alongside the modular set; the user's have **hex heads**; at a weight that
+  is both buildable and a fixed pair, **the fixed pair comes first**.
+
+Fixed dumbbells (session 7, awaiting review): `PlateInventory.fixed` (kg + count, API validated, old data reads
+as none) edited in the Equipment sheet (was "Plates"). `loadOptions(inv, n)` = buildable on the modular
+handles (only if you own `n`) + fixed bells owned at least `min(n, 2)` times, fixed winning a tie;
+`pairOptions` / `hasPair` (a fixed pair gives the Pair switch even with one handle). Picker marks fixed weights
+(hexagon under "kg", aria "…, fixed"), PlateStack draws two hex heads, label "Fixed pair / dumbbell". A set
+logs `fixed: true` with its weight and no plates (API rejects plates on a fixed set); prefill and the
+progression hint carry it. Figure: `bells(..., plates, fixedKg)` → grip + two `hex` pieces sized by
+`hexSize(kg)` (10 kg ≈ 13 cm across, 8 cm long); BellShape draws a hex prism (corner up, camera-facing edges,
+hexagon near face). Preview: `FIXED=12.5` in render:figure.
 
 Session 7 (2026-12-12), awaiting the user's review:
 - Chair prop (`AnimationSpec.chair`, `Chair` / `CHAIR` / `chairFaces` in `lib/rig.ts`): `at` = the seat's middle

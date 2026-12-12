@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  hexSize,
   ANATOMY_POSE, BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, figureFor, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
@@ -448,5 +449,29 @@ describe('single-leg calf raise', () => {
       const b = solve3(poseAlong(s.keyframes, i / 20))
       expect(soleY(b.left) - Math.max(b.right.toe.y, soleY(b.right))).toBeGreaterThan(5)
     }
+  })
+})
+
+describe('fixed (hex) dumbbells', () => {
+  const body = solve3(poseAlong(BUILT_IN['biceps-curl']!.keyframes, 1))
+  const fixed = (kg: number, plates?: number[]) => bells(body, 'pair', 'across', plates, kg)[0]!
+
+  it('are a grip and two hex heads, no plates, even if plates are passed', () => {
+    const b = fixed(12.5, [2, 1])
+    const pieces = bellPieces(b)
+    expect(pieces.map((p) => p.kind).sort()).toEqual(['grip', 'hex', 'hex'])
+    expect(Math.max(...pieces.map((p) => p.k1))).toBeCloseTo(b.halfLen, 5)
+    expect(b.plateR).toBeCloseTo(hexSize(12.5).r, 5)
+  })
+
+  it('heavier heads are bigger and longer; a 10 kg head is about 13 cm across', () => {
+    expect(hexSize(20).r).toBeGreaterThan(hexSize(10).r)
+    expect(hexSize(20).w).toBeGreaterThan(hexSize(10).w)
+    expect(2 * hexSize(10).r).toBeCloseTo(13.2, 1)
+  })
+
+  it('a goblet hex bell sits on the hands by its head', () => {
+    const g = bells(solve3(poseAlong(BUILT_IN['goblet-squat']!.keyframes, 0)), 'goblet', 'across', undefined, 16)[0]!
+    expect(g.fixedKg).toBe(16)
   })
 })

@@ -114,7 +114,7 @@ const bellDraws = computed<BellDraw[]>(() => {
           ry: p.r,
           rot,
           // a plate's near face shows once it turns towards the camera
-          face: p.kind === 'plate' && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
+          face: (p.kind === 'plate' || p.kind === 'hex') && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
         }
       })
     const depth = props.fig.depthOf(b.center) + 0.5

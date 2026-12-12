@@ -61,6 +61,7 @@ export function draftFor(step: Step, last: LoggedSet | undefined, timed: boolean
   if (last?.weightKg !== undefined) {
     set.weightKg = last.weightKg
     if (last.platesPerSide?.length) set.platesPerSide = [...last.platesPerSide]
+    if (last.fixed) set.fixed = true
   }
   return set
 }

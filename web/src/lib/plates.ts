@@ -1,19 +1,20 @@
 import { animationFor } from '@/animations'
 import type { Exercise, PlateInventory } from './types'
 
-/** A dumbbell you can build: its weight and the plates on each side, heaviest first. */
+/** A dumbbell you can use: its weight and the plates on each side, heaviest first; or a fixed one (no plates). */
 export interface Load {
   kg: number
   platesPerSide: number[]
+  fixed?: true
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100
 
 /**
- * Every weight you can build on `dumbbells` identical dumbbells at once, plates
- * symmetric on both sides. For each weight, the way with the fewest plates.
+ * Every weight you can build on `dumbbells` identical modular dumbbells at once, plates symmetric on
+ * both sides. For each weight, the way with the fewest plates.
  */
-export function loadOptions(inv: PlateInventory, dumbbells: number): Load[] {
+export function buildable(inv: PlateInventory, dumbbells: number): Load[] {
   const n = Math.max(1, dumbbells)
   const sizes = [...inv.plates].filter((p) => p.kg > 0).sort((a, b) => b.kg - a.kg)
   const base = inv.handleKg + inv.collarsKg
@@ -31,6 +32,29 @@ export function loadOptions(inv: PlateInventory, dumbbells: number): Load[] {
   }
   walk(0, [])
   return [...best].map(([kg, platesPerSide]) => ({ kg, platesPerSide })).sort((a, b) => a.kg - b.kg)
+}
+
+/** Whether you can hold a pair: two modular handles, or two of some fixed dumbbell. */
+export function hasPair(inv: PlateInventory): boolean {
+  return inv.dumbbells > 1 || (inv.fixed ?? []).some((f) => f.count >= 2)
+}
+
+/**
+ * Every weight for `dumbbells` bells at once: built on the modular handles (only if you own that many),
+ * plus the fixed dumbbells you own at least `min(dumbbells, 2)` of. A fixed dumbbell wins over building the
+ * same weight: nothing to load.
+ */
+export function loadOptions(inv: PlateInventory, dumbbells: number): Load[] {
+  const n = Math.max(1, dumbbells)
+  const byKg = new Map<number, Load>()
+  if (inv.dumbbells >= n) for (const o of buildable(inv, n)) byKg.set(o.kg, o)
+  for (const f of inv.fixed ?? []) if (f.kg > 0 && f.count >= Math.min(n, 2)) byKg.set(round2(f.kg), { kg: round2(f.kg), platesPerSide: [], fixed: true })
+  return [...byKg.values()].sort((a, b) => a.kg - b.kg)
+}
+
+/** The options for a pair: every modular handle loaded alike (or none, with one handle), plus fixed pairs. */
+export function pairOptions(inv: PlateInventory): Load[] {
+  return loadOptions(inv, Math.max(2, inv.dumbbells))
 }
 
 /** Option closest to `kg` (ties → lighter); undefined when there are none. */

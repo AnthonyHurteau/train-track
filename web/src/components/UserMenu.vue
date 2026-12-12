@@ -37,9 +37,10 @@ const accent = computed({ get: () => theme.accent.value, set: (a: AccentId) => t
 /** "Handle 2 kg · 12 plates", once the inventory is loaded (it is after a session or a visit to the editor). */
 const equipment = computed(() => {
   const inv = training.inventory
-  if (!inv) return 'Handle, collars and plates you own'
+  if (!inv) return 'Plates and fixed dumbbells you own'
   const plates = inv.plates.reduce((n, p) => n + p.count, 0)
-  return `Handle ${formatKg(inv.handleKg)} kg · ${plates} plate${plates === 1 ? '' : 's'}`
+  const fixed = (inv.fixed ?? []).reduce((n, f) => n + f.count, 0)
+  return `Handle ${formatKg(inv.handleKg)} kg · ${plates} plate${plates === 1 ? '' : 's'}` + (fixed ? ` · ${fixed} fixed` : '')
 })
 
 /** Hand over to another sheet once this one has slid away, so they don't stack. */
@@ -133,7 +134,7 @@ async function logout() {
         >
           <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-bg-elev text-accent ring-1 ring-border"><Dumbbell class="size-5" /></span>
           <span class="min-w-0 flex-1">
-            <span class="block font-medium">Plates</span>
+            <span class="block font-medium">Equipment</span>
             <span class="block truncate text-sm text-fg-muted">{{ equipment }}</span>
           </span>
           <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />

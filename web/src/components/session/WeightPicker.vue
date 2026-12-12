@@ -1,22 +1,26 @@
 <script setup lang="ts">
 /**
- * Pick a buildable dumbbell weight (always for one dumbbell); shows the plates to put on each side, on
- * both bells when you load a pair. `bells` is how many the exercise uses (`dumbbellsUsed`): it picks the
- * starting mode, so a one-bell exercise can take every plate.
+ * Pick a dumbbell weight (always for one dumbbell): one you can build, or a fixed dumbbell you own. Shows the
+ * plates to put on each side, on both bells when you load a pair, or the fixed bell. `bells` is how many the
+ * exercise uses (`dumbbellsUsed`): it picks the starting mode, so a one-bell exercise can take every plate.
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Settings2 } from 'lucide-vue-next'
+import { Hexagon, Settings2 } from 'lucide-vue-next'
 import Segmented from '@/components/ui/Segmented.vue'
 import PlateStack from './PlateStack.vue'
-import { formatKg, loadOptions, nearestLoad, type Load } from '@/lib/plates'
+import { formatKg, hasPair, loadOptions, nearestLoad, pairOptions, type Load } from '@/lib/plates'
 import type { PlateInventory } from '@/lib/types'
 
 const props = withDefaults(defineProps<{ inventory: PlateInventory; bells?: 1 | 2 }>(), { bells: 2 })
 const weight = defineModel<number | undefined>('weight', { required: true })
 const plates = defineModel<number[] | undefined>('plates', { required: true })
+/** The weight is a fixed dumbbell (no plates). */
+const fixed = defineModel<boolean | undefined>('fixed', { default: undefined })
 defineEmits<{ editPlates: [] }>()
 
-const pairOpts = computed(() => loadOptions(props.inventory, props.inventory.dumbbells))
+const pairOpts = computed(() => pairOptions(props.inventory))
+const pairable = computed(() => hasPair(props.inventory))
+const pairCount = computed(() => (props.inventory.dumbbells > 1 ? props.inventory.dumbbells : 2))
 const singleOpts = computed(() => loadOptions(props.inventory, 1))
 const has = (opts: Load[], kg?: number) => kg !== undefined && opts.some((o) => Math.abs(o.kg - kg) < 1e-6)
 
@@ -24,19 +28,25 @@ const mode = ref<'pair' | 'single'>(
   props.bells === 1 || (weight.value !== undefined && !has(pairOpts.value, weight.value) && has(singleOpts.value, weight.value)) ? 'single' : 'pair',
 )
 /** Bells being loaded (and drawn). */
-const loading = computed<1 | 2>(() => (mode.value === 'pair' && props.inventory.dumbbells > 1 ? 2 : 1))
-const options = computed(() => (mode.value === 'pair' || props.inventory.dumbbells < 2 ? pairOpts.value : singleOpts.value))
+const loading = computed<1 | 2>(() => (mode.value === 'pair' && pairable.value ? 2 : 1))
+const options = computed(() => (loading.value === 2 ? pairOpts.value : singleOpts.value))
 
 function choose(o: Load) {
   weight.value = o.kg
   plates.value = [...o.platesPerSide]
+  fixed.value = o.fixed ? true : undefined
 }
 
 // Keep the value buildable (new step, mode switch, inventory change).
 watch(
   [options, weight],
   () => {
-    if (has(options.value, weight.value)) return
+    const at = options.value.find((o) => weight.value !== undefined && Math.abs(o.kg - weight.value) < 1e-6)
+    if (at) {
+      // same weight, but a fixed bell now (or built again): take the option as listed
+      if (!!at.fixed !== !!fixed.value) choose(at)
+      return
+    }
     const o = weight.value === undefined ? options.value[Math.min(1, options.value.length - 1)] : nearestLoad(options.value, weight.value)
     if (o) choose(o)
   },
@@ -53,6 +63,7 @@ onMounted(() => center(false))
 
 const selected = computed(() => options.value.find((o) => Math.abs(o.kg - (weight.value ?? -1)) < 1e-6))
 const perSideLabel = computed(() => {
+  if (selected.value?.fixed) return loading.value === 2 ? 'Fixed pair' : 'Fixed dumbbell'
   const p = selected.value?.platesPerSide ?? []
   if (!p.length) return 'Empty handle'
   const counts = new Map<number, number>()
@@ -81,24 +92,26 @@ const perSideLabel = computed(() => {
         :key="o.kg"
         role="radio"
         :aria-checked="selected?.kg === o.kg"
-        :aria-label="`${formatKg(o.kg)} kg`"
+        :aria-label="`${formatKg(o.kg)} kg${o.fixed ? ', fixed' : ''}`"
         class="tabular relative h-16 w-18 shrink-0 snap-center rounded-2xl font-display transition-all duration-300 ease-[var(--ease-spring)]"
         :class="selected?.kg === o.kg ? 'scale-105 bg-gradient-accent text-white shadow-glow' : 'bg-bg-elev text-fg-muted ring-1 ring-border hover:text-fg'"
         @click="choose(o)"
       >
         <span class="text-2xl font-bold">{{ formatKg(o.kg) }}</span>
-        <span class="block text-[10px] font-medium opacity-80 -mt-0.5">kg</span>
+        <span class="-mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-medium opacity-80">
+          <Hexagon v-if="o.fixed" class="size-2.5" aria-hidden="true" />kg
+        </span>
       </button>
     </div>
 
-    <PlateStack :plates="selected?.platesPerSide ?? []" :count="loading" />
+    <PlateStack :plates="selected?.platesPerSide ?? []" :fixed-kg="selected?.fixed ? selected.kg : undefined" :count="loading" />
     <p class="text-center text-xs text-fg-muted">{{ perSideLabel }}</p>
 
-    <div v-if="inventory.dumbbells > 1" class="mx-4 mt-3">
+    <div v-if="pairable" class="mx-4 mt-3">
       <Segmented
         v-model="mode"
         label="Dumbbells"
-        :options="[{ value: 'pair', label: `Pair (${inventory.dumbbells})` }, { value: 'single', label: 'One dumbbell' }]"
+        :options="[{ value: 'pair', label: `Pair (${pairCount})` }, { value: 'single', label: 'One dumbbell' }]"
       />
     </div>
   </div>

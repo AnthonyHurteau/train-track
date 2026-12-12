@@ -6,14 +6,14 @@ import MuscleChips from '@/components/MuscleChips.vue'
 import ExerciseStage from './ExerciseStage.vue'
 import type { Exercise, Tempo } from '@/lib/types'
 
-defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[] }>()
+defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: number }>()
 const open = defineModel<boolean>('open', { default: false })
 </script>
 
 <template>
   <Sheet v-model:open="open" :title="exercise.name" description="How to do it">
     <div class="space-y-5 pb-4">
-      <ExerciseStage :exercise="exercise" :tempo="tempo" :plates="plates" />
+      <ExerciseStage :exercise="exercise" :tempo="tempo" :plates="plates" :fixed-kg="fixedKg" />
       <p v-if="exercise.description" class="leading-relaxed">{{ exercise.description }}</p>
       <ul v-if="exercise.cues.length" class="space-y-2">
         <li v-for="c in exercise.cues" :key="c" class="flex gap-3 rounded-2xl bg-surface px-4 py-3 text-sm ring-1 ring-border">

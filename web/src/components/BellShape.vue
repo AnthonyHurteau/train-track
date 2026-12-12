@@ -1,5 +1,9 @@
 <script setup lang="ts">
-/** A modular dumbbell (or one half of it): steel grip, collars and bar ends; accent plates, each with its near face. */
+/**
+ * A dumbbell (or one half of it): steel grip, collars and bar ends; accent plates, each with its near face.
+ * A fixed dumbbell's hex heads are prisms: their side is the hull of the two end hexagons (a corner up), with
+ * the edges that face the camera, and their near face a hexagon.
+ */
 import type { BellPiece } from '@/lib/rig'
 
 export interface BellPieceDraw {
@@ -14,17 +18,52 @@ export interface BellPieceDraw {
   face?: { x: number; y: number; rx: number; ry: number }
 }
 defineProps<{ pieces: BellPieceDraw[]; uid: string }>()
+
+/** Hexagon corners, one pointing up (as a hex head is often held): cos/sin of 30°, 90°, … */
+const HEX = [30, 90, 150, 210, 270, 330].map((d) => [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)] as const)
+const K = Math.sqrt(3) / 2
+const pts = (xy: [number, number][]) => xy.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
+/** Half the distance between a hex head's two end centres (each end's half-width `rx` comes off the length). */
+const half = (p: BellPieceDraw) => Math.max(0, p.w / 2 - p.rx)
+/** Side of a hex head, unrotated: the hull of its two end hexagons, a corner up and down. */
+function hexSide(p: BellPieceDraw): string {
+  const h = half(p)
+  const e = K * p.rx
+  return pts([
+    [p.x - h - e, p.y - p.ry / 2], [p.x - h, p.y - p.ry], [p.x + h, p.y - p.ry], [p.x + h + e, p.y - p.ry / 2],
+    [p.x + h + e, p.y + p.ry / 2], [p.x + h, p.y + p.ry], [p.x - h, p.y + p.ry], [p.x - h - e, p.y + p.ry / 2],
+  ])
+}
+/** The upper face, which catches the light. */
+const hexTop = (p: BellPieceDraw) => pts([[p.x - half(p), p.y - p.ry], [p.x + half(p), p.y - p.ry], [p.x + half(p), p.y - p.ry / 2], [p.x - half(p), p.y - p.ry / 2]])
+/** The two edges along the head that face the camera. */
+const hexEdges = (p: BellPieceDraw) =>
+  [-0.5, 0.5].map((k) => ({ x1: p.x - half(p), x2: p.x + half(p), y: p.y + k * p.ry }))
+const hexFace = (f: NonNullable<BellPieceDraw['face']>, scale = 1) => pts(HEX.map(([c, s]) => [f.x + c * f.rx * scale, f.y + s * f.ry * scale]))
+const EDGE = 'color-mix(in oklab, var(--accent-2) 55%, black)'
 </script>
 
 <template>
   <g v-for="(p, i) in pieces" :key="i">
+    <template v-if="p.kind === 'hex'">
+      <polygon :points="hexSide(p)" :transform="`rotate(${p.rot} ${p.x} ${p.y})`" :fill="`url(#iron${uid})`" :stroke="EDGE" stroke-width="0.5" stroke-linejoin="round" />
+      <g :transform="`rotate(${p.rot} ${p.x} ${p.y})`">
+        <polygon :points="hexTop(p)" fill="white" fill-opacity="0.14" />
+        <line v-for="(l, j) in hexEdges(p)" :key="j" :x1="l.x1" :x2="l.x2" :y1="l.y" :y2="l.y" :stroke="EDGE" stroke-opacity="0.45" stroke-width="0.4" />
+      </g>
+      <template v-if="p.face">
+        <polygon :points="hexFace(p.face)" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="color-mix(in oklab, var(--accent) 82%, white)" :stroke="EDGE" stroke-width="0.45" stroke-linejoin="round" />
+        <polygon :points="hexFace(p.face, 0.62)" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="none" :stroke="EDGE" stroke-opacity="0.3" stroke-width="0.5" stroke-linejoin="round" />
+      </template>
+    </template>
     <rect
+      v-else
       :x="p.x - p.w / 2" :y="p.y - p.h / 2" :width="p.w" :height="p.h" :rx="p.rx" :ry="p.ry"
       :transform="`rotate(${p.rot} ${p.x} ${p.y})`"
       :fill="p.kind === 'plate' ? `url(#iron${uid})` : p.kind === 'grip' ? 'var(--steel-lo)' : 'var(--steel)'"
       :stroke="p.kind === 'plate' ? 'color-mix(in oklab, var(--accent-2) 55%, black)' : 'color-mix(in oklch, var(--fg) 25%, var(--bg))'" stroke-width="0.5"
     />
-    <template v-if="p.face">
+    <template v-if="p.face && p.kind !== 'hex'">
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="color-mix(in oklab, var(--accent) 82%, white)" stroke="color-mix(in oklab, var(--accent-2) 55%, black)" stroke-width="0.45" />
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.72" :ry="p.face.ry * 0.72" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="none" stroke="color-mix(in oklab, var(--accent-2) 70%, black)" stroke-opacity="0.35" stroke-width="0.6" />
     </template>

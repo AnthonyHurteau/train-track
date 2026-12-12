@@ -31,6 +31,9 @@ pub struct LoggedSet {
     /// Plates on each side of one dumbbell, largest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plates_per_side: Vec<f64>,
+    /// A fixed (non-modular) dumbbell of `weight_kg`: no plates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,6 +119,9 @@ impl LoggedSet {
         if self.plates_per_side.len() > 20 || self.plates_per_side.iter().any(|p| !p.is_finite() || *p <= 0.0 || *p > 50.0) {
             return Err("plates: at most 20 per side, each up to 50 kg".into());
         }
+        if self.fixed && (self.weight_kg.is_none() || !self.plates_per_side.is_empty()) {
+            return Err("a fixed dumbbell has a weight and no plates".into());
+        }
         if self.difficulty.is_some_and(|d| d > 5) {
             return Err("difficulty must be 0 to 5".into());
         }
@@ -143,6 +149,9 @@ pub struct PlateInventory {
     pub collars_kg: f64,
     pub dumbbells: u8,
     pub plates: Vec<PlateCount>,
+    /// Fixed (non-modular) dumbbells: each weight and how many.
+    #[serde(default)]
+    pub fixed: Vec<PlateCount>,
 }
 
 impl Default for PlateInventory {
@@ -153,6 +162,7 @@ impl Default for PlateInventory {
             collars_kg: 0.4,
             dumbbells: 2,
             plates: vec![PlateCount { kg: 2.0, count: 4 }, PlateCount { kg: 1.0, count: 8 }],
+            fixed: vec![],
         }
     }
 }
@@ -178,6 +188,19 @@ impl PlateInventory {
                 return Err("each plate size at most once".into());
             }
             seen.push(p.kg);
+        }
+        if self.fixed.len() > 30 {
+            return Err("at most 30 fixed dumbbell weights".into());
+        }
+        let mut seen: Vec<f64> = vec![];
+        for f in &self.fixed {
+            if !ok(f.kg, 100.0) || f.kg == 0.0 || f.count > 10 {
+                return Err("fixed dumbbells: 0–100 kg, at most 10 of each".into());
+            }
+            if seen.iter().any(|s| (s - f.kg).abs() < 1e-9) {
+                return Err("each fixed dumbbell weight at most once".into());
+            }
+            seen.push(f.kg);
         }
         Ok(())
     }
@@ -292,9 +315,38 @@ mod tests {
         let mut bad = inv.clone();
         bad.plates[0].kg = 0.0;
         assert!(bad.validate().is_err());
-        let mut bad = inv;
+        let mut bad = inv.clone();
         bad.handle_kg = f64::NAN;
         assert!(bad.validate().is_err());
+
+        let mut ok = inv.clone();
+        ok.fixed = vec![PlateCount { kg: 12.5, count: 2 }, PlateCount { kg: 5.0, count: 1 }];
+        ok.validate().unwrap();
+        let mut bad = ok.clone();
+        bad.fixed.push(PlateCount { kg: 12.5, count: 2 });
+        assert!(bad.validate().is_err(), "duplicate fixed weight");
+        let mut bad = ok.clone();
+        bad.fixed[0].count = 11;
+        assert!(bad.validate().is_err());
+        let mut bad = ok;
+        bad.fixed[0].kg = 0.0;
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn inventory_without_fixed_still_reads() {
+        let inv: PlateInventory = serde_json::from_value(json!({"handleKg": 1.6, "collarsKg": 0.4, "dumbbells": 2, "plates": []})).unwrap();
+        assert!(inv.fixed.is_empty());
+    }
+
+    #[test]
+    fn fixed_set_has_a_weight_and_no_plates() {
+        let set = |v: Value| serde_json::from_value::<LoggedSet>(v).unwrap().validate();
+        set(json!({"round": 1, "reps": 8, "weightKg": 12.5, "fixed": true})).unwrap();
+        assert!(set(json!({"round": 1, "reps": 8, "fixed": true})).is_err());
+        assert!(set(json!({"round": 1, "reps": 8, "weightKg": 12.5, "platesPerSide": [2.0], "fixed": true})).is_err());
+        let plain: LoggedSet = serde_json::from_value(json!({"round": 1, "reps": 8, "weightKg": 8.0})).unwrap();
+        assert!(!serde_json::to_value(&plain).unwrap().as_object().unwrap().contains_key("fixed"));
     }
 
     #[tokio::test]

@@ -11,6 +11,7 @@ let wrapper: VueWrapper | undefined
 function mountPicker(props: { bells?: 1 | 2; weight?: number; inventory?: PlateInventory } = {}) {
   const weight = ref<number | undefined>(props.weight)
   const plates = ref<number[] | undefined>()
+  const fixed = ref<boolean | undefined>()
   const Host = defineComponent({
     render: () =>
       h(WeightPicker, {
@@ -20,10 +21,12 @@ function mountPicker(props: { bells?: 1 | 2; weight?: number; inventory?: PlateI
         plates: plates.value,
         'onUpdate:weight': (v: number | undefined) => (weight.value = v),
         'onUpdate:plates': (v: number[] | undefined) => (plates.value = v),
+        fixed: fixed.value,
+        'onUpdate:fixed': (v: boolean | undefined) => (fixed.value = v),
       }),
   })
   wrapper = mount(Host, { attachTo: document.body })
-  return { wrapper, weight, plates }
+  return { wrapper, weight, plates, fixed }
 }
 
 const bells = (w: VueWrapper) => w.findAll('[data-bell]').map((b) => b.attributes('data-bell'))
@@ -74,5 +77,28 @@ describe('WeightPicker', () => {
     await flushPromises()
     expect(bells(wrapper)).toEqual(['front'])
     expect(wrapper.find('[aria-label="Dumbbells"]').exists()).toBe(false)
+  })
+
+  it('offers fixed dumbbells, marks them, and picks the fixed pair over building the same weight', async () => {
+    const inv = { ...INV, fixed: [{ kg: 10, count: 2 }, { kg: 12.5, count: 2 }] }
+    const { wrapper, weight, plates, fixed } = mountPicker({ bells: 2, weight: 10, inventory: inv })
+    await flushPromises()
+    expect(weight.value).toBe(10)
+    expect(fixed.value).toBe(true)
+    expect(plates.value).toEqual([])
+    expect(wrapper.find('[aria-label="10 kg, fixed"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.findAll('[data-hex]').length).toBe(4) // two heads on each bell of the pair
+    expect(wrapper.text()).toContain('Fixed pair')
+    await wrapper.find('[aria-label="8 kg"]').trigger('click')
+    await flushPromises()
+    expect(fixed.value).toBeUndefined()
+    expect(plates.value).toEqual([2, 1])
+  })
+
+  it('a fixed pair gives the pair switch even with one modular handle', async () => {
+    const { wrapper } = mountPicker({ bells: 2, weight: 12.5, inventory: { ...INV, dumbbells: 1, fixed: [{ kg: 12.5, count: 2 }] } })
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Dumbbells"]').exists()).toBe(true)
+    expect(bells(wrapper)).toEqual(['back', 'front'])
   })
 })

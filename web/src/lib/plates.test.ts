@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dumbbellsUsed, formatKg, loadOptions, nearestLoad } from './plates'
+import { dumbbellsUsed, formatKg, hasPair, loadOptions, nearestLoad, pairOptions } from './plates'
 import type { PlateInventory } from './types'
 
 const domyos: PlateInventory = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 1, count: 8 }, { kg: 2, count: 4 }] }
@@ -24,6 +24,27 @@ describe('loadOptions', () => {
     const inv = { handleKg: 2, collarsKg: 0, dumbbells: 2, plates: [{ kg: 1.25, count: 5 }] }
     expect(loadOptions(inv, 2).map((o) => o.kg)).toEqual([2, 4.5])
     expect(loadOptions({ ...inv, plates: [] }, 2)).toEqual([{ kg: 2, platesPerSide: [] }])
+  })
+})
+
+describe('fixed dumbbells', () => {
+  const inv: PlateInventory = { ...domyos, fixed: [{ kg: 10, count: 2 }, { kg: 12.5, count: 2 }, { kg: 15, count: 1 }] }
+
+  it('join the options; a pair needs two of them, one bell needs one', () => {
+    expect(pairOptions(inv).map((o) => o.kg)).toEqual([2, 4, 6, 8, 10, 12.5])
+    expect(loadOptions(inv, 1).filter((o) => o.fixed).map((o) => o.kg)).toEqual([10, 12.5, 15])
+  })
+
+  it('win over building the same weight: nothing to load', () => {
+    expect(pairOptions(inv).find((o) => o.kg === 10)).toEqual({ kg: 10, platesPerSide: [], fixed: true })
+    expect(pairOptions(domyos).find((o) => o.kg === 10)!.platesPerSide).toEqual([2, 1, 1])
+  })
+
+  it('make a pair with a single modular handle', () => {
+    const one = { ...inv, dumbbells: 1 }
+    expect(hasPair(one)).toBe(true)
+    expect(pairOptions(one).map((o) => o.kg)).toEqual([10, 12.5]) // the one handle can't make a pair
+    expect(hasPair({ ...domyos, dumbbells: 1 })).toBe(false)
   })
 })
 

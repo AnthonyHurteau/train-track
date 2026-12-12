@@ -581,6 +581,8 @@ export interface Bell {
   halfLen: number
   /** The plates on each side in kg, inside out (heaviest first). Unset: the generic three-plate bell. */
   plates?: number[]
+  /** A fixed (non-modular) dumbbell of this weight: hex rubber heads on a steel grip, no plates. */
+  fixedKg?: number
 }
 
 /**
@@ -598,7 +600,7 @@ const BELL_SIDE: { k0: number; k1: number; r: number; kind: BellPiece['kind'] }[
 const BELL_HALF = 18.2
 
 export interface BellPiece {
-  kind: 'grip' | 'collar' | 'plate' | 'bar'
+  kind: 'grip' | 'collar' | 'plate' | 'bar' | 'hex'
   /** Along the axis from the bell's centre, k0 < k1. */
   k0: number
   k1: number
@@ -612,6 +614,18 @@ export function plateSize(kg: number): { r: number; w: number } {
   const k = Math.max(0.1, kg)
   return { r: 8.9 * Math.pow(k / 2, 0.33), w: Math.max(1.2, 2.6 * Math.sqrt(k / 2)) }
 }
+
+/**
+ * One hex head of a fixed dumbbell from its weight, in rig units: `r` from the centre to a corner, `w` its
+ * length along the handle. A 10 kg head is about 13 cm across and 8 cm long; both grow slower than the
+ * weight (the head's volume carries it).
+ */
+export function hexSize(kg: number): { r: number; w: number } {
+  const k = Math.max(0.5, kg) / 10
+  return { r: 6.6 * Math.pow(k, 0.33), w: 8 * Math.pow(k, 0.34) }
+}
+/** Half the grip of a fixed dumbbell: the heads start here. */
+const HEX_GRIP = 6.4
 
 /** One side of a bell loaded with `plates` (kg, inside out): inner collar, the plates, spin-lock nut, bar end. */
 function loadedSide(plates: number[]): { k0: number; k1: number; r: number; kind: BellPiece['kind'] }[] {
@@ -628,6 +642,14 @@ function loadedSide(plates: number[]): { k0: number; k1: number; r: number; kind
 
 /** The bell's coaxial cylinders, both sides: the generic bell scaled to its plate size, or its actual plates. */
 export function bellPieces(b: Bell): BellPiece[] {
+  if (b.fixedKg !== undefined) {
+    const { r, w } = hexSize(b.fixedKg)
+    return [
+      { kind: 'grip', k0: -HEX_GRIP, k1: HEX_GRIP, r: 1.6 },
+      { kind: 'hex', k0: HEX_GRIP, k1: HEX_GRIP + w, r },
+      { kind: 'hex', k0: -HEX_GRIP - w, k1: -HEX_GRIP, r },
+    ]
+  }
   const s = b.plates ? 1 : b.plateR / 9
   const side = (b.plates ? loadedSide(b.plates) : BELL_SIDE).map((p) => ({ kind: p.kind, k0: p.k0 * s, k1: p.k1 * s, r: p.r * s }))
   return [
@@ -639,10 +661,15 @@ export function bellPieces(b: Bell): BellPiece[] {
 
 /**
  * Where the dumbbells are for a grip. A neutral handle runs across the forearm, front to back.
- * `plates` (kg per side, inside out) draws the actual load; unset, a generic bell.
+ * `plates` (kg per side, inside out) draws the actual load; unset, a generic bell. `fixedKg` draws a fixed
+ * hex dumbbell of that weight instead (it wins over `plates`).
  */
-export function bells(b: Body3, grip: Dumbbell['grip'], handle: Dumbbell['handle'] = 'across', plates?: number[]): Bell[] {
-  const sized = (plateR: number): Pick<Bell, 'plateR' | 'halfLen' | 'plates'> => {
+export function bells(b: Body3, grip: Dumbbell['grip'], handle: Dumbbell['handle'] = 'across', plates?: number[], fixedKg?: number): Bell[] {
+  const sized = (plateR: number): Pick<Bell, 'plateR' | 'halfLen' | 'plates' | 'fixedKg'> => {
+    if (fixedKg !== undefined) {
+      const { r, w } = hexSize(fixedKg)
+      return { plateR: r, halfLen: HEX_GRIP + w, fixedKg }
+    }
     if (!plates) return { plateR, halfLen: BELL_HALF * (plateR / 9) }
     const side = loadedSide(plates)
     return { plateR: Math.max(3.6, ...plates.map((kg) => plateSize(kg).r)), halfLen: side.at(-1)!.k1, plates }
@@ -651,7 +678,7 @@ export function bells(b: Body3, grip: Dumbbell['grip'], handle: Dumbbell['handle
     const top = mul(add(b.left.hand, b.right.hand), 0.5)
     // upright, the hands cupping the underside of the top plates (or the nut of a bare handle)
     const sz = sized(12)
-    const under = plates ? 7.2 + 1.4 : 11
+    const under = fixedKg !== undefined ? HEX_GRIP + 1.4 : plates ? 7.2 + 1.4 : 11
     return [{ key: 'bell', center: add(top, v3(0, under, 1.5)), axis: v3(0, 1, 0), ...sz }]
   }
   const one = (s: Side3, k: string): Bell => ({

@@ -90,6 +90,8 @@ export interface LoggedSet {
   /** One dumbbell. */
   weightKg?: number
   platesPerSide?: number[]
+  /** A fixed (non-modular) dumbbell of `weightKg`, not built from plates. */
+  fixed?: boolean
   difficulty?: number
   side?: Side
   skipped?: boolean
@@ -116,4 +118,6 @@ export interface PlateInventory {
   collarsKg: number
   dumbbells: number
   plates: { kg: number; count: number }[]
+  /** Fixed (non-modular) dumbbells: each weight and how many you own. */
+  fixed?: { kg: number; count: number }[]
 }
