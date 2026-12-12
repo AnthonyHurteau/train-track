@@ -116,10 +116,11 @@ the user's OK before building the rest. Still missing (9), in order:
 4. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
 For each: check main/helper muscles against standard references (CLAUDE.md), run `audit:figure`, review
 side + 3/4 by eye (arms out where it matters, see the hip lesson below), then get the user's OK.
-User menu done (merged), and its button is on every signed-in screen (87d4ea8; not on login / set-password).
-Open small task, offered to the user, not yet asked for: theme mode + accent are per device (`localStorage`
-in `lib/theme.ts`); store them on the account (API + `theme-init.js` still applying the local copy first, so
-no flash) so they follow the user across devices.
+User menu done (merged), and its button is on every signed-in screen (87d4ea8). Theme mode + accent now
+follow the account: `GET/PUT /api/preferences` (`PREFS` item, `api/src/preferences.rs`; `{}` = none set, unknown
+values read as not set, PUT needs both). Web (`lib/theme.ts`): local copy first (pre-paint script unchanged);
+`linkAccount()` on sign-in / load when signed in (watch in `main.ts`) applies the account's look without a
+transition, or seeds the account with the local one; changes are saved while signed in; failures stay local.
 How the user likes to work (session 7): independent pieces as parallel background jobs (separate git worktree
 when they touch the same tree), merged once reviewed; they push themselves.
 

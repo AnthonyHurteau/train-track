@@ -1,5 +1,6 @@
 mod auth;
 mod library;
+mod preferences;
 mod tracking;
 
 use crate::error::ApiError;
@@ -21,7 +22,8 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(|| async { Json(json!({ "ok": true })) }))
         .merge(auth::router())
         .merge(library::router())
-        .merge(tracking::router());
+        .merge(tracking::router())
+        .merge(preferences::router());
 
     Router::new()
         .nest("/api", api)

@@ -2,6 +2,7 @@ pub mod auth;
 pub mod error;
 pub mod library;
 pub mod model;
+pub mod preferences;
 pub mod routes;
 pub mod seed;
 pub mod store;

@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { readFileSync } from 'node:fs'
 import initScript from '../../public/theme-init.js?raw'
 import { ACCENTS } from './theme'
+import { mockFetch, type Call } from '@/__tests__/helpers'
 
 // read from disk: vitest stubs out CSS imports, `?raw` included
 const css = readFileSync(`${__dirname}/../styles/main.css`, 'utf8')
@@ -26,12 +27,13 @@ function stubMatchMedia(dark: boolean) {
   }
 }
 
-async function load() {
+async function loadModule() {
   vi.resetModules()
   const mod = await import('./theme')
   await nextTick()
-  return mod.useTheme()
+  return mod
 }
+const load = async () => (await loadModule()).useTheme()
 
 const accentAttr = () => document.documentElement.dataset.accent
 const isDark = () => document.documentElement.classList.contains('dark')
@@ -161,6 +163,111 @@ describe('theme', () => {
       await load()
       expect([isDark(), accentAttr(), themeColor()]).toEqual(before)
     }
+  })
+})
+
+describe('theme on the account', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    document.documentElement.className = ''
+    delete document.documentElement.dataset.accent
+    delete (document as { startViewTransition?: unknown }).startViewTransition
+    document.head.innerHTML = '<meta name="theme-color" content="">'
+    stubMatchMedia(false)
+  })
+
+  const puts = (calls: Call[]) =>
+    calls.filter((c) => c.init.method === 'PUT').map((c) => [c.url, JSON.parse(c.init.body as string)])
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+
+  it("applies the account's look on sign-in, without a transition, and keeps it locally", async () => {
+    localStorage.setItem('tt-theme', 'light')
+    const startViewTransition = vi.fn()
+    Object.assign(document, { startViewTransition })
+    const calls = mockFetch({ status: 200, body: { theme: 'dark', accent: 'ocean' } })
+    const mod = await loadModule()
+    const t = mod.useTheme()
+    await mod.linkAccount()
+    expect(calls.map((c) => [c.init.method, c.url])).toEqual([['GET', '/api/preferences']])
+    expect([t.mode.value, t.accent.value, isDark(), accentAttr()]).toEqual(['dark', 'ocean', true, 'ocean'])
+    expect([localStorage.getItem('tt-theme'), localStorage.getItem('tt-accent')]).toEqual(['dark', 'ocean'])
+    expect(startViewTransition).not.toHaveBeenCalled()
+  })
+
+  it('seeds an account that has nothing yet with the local look', async () => {
+    localStorage.setItem('tt-theme', 'dark')
+    localStorage.setItem('tt-accent', 'iris')
+    const calls = mockFetch({ status: 200, body: {} }, { status: 200, body: { theme: 'dark', accent: 'iris' } })
+    const mod = await loadModule()
+    await mod.linkAccount()
+    expect(puts(calls)).toEqual([['/api/preferences', { theme: 'dark', accent: 'iris' }]])
+    expect(calls[1]!.init.headers).toMatchObject({ 'x-requested-with': 'train-track' })
+    expect([isDark(), accentAttr()]).toEqual([true, 'iris'])
+  })
+
+  it('keeps a known half of the account, pushes the whole look back up', async () => {
+    localStorage.setItem('tt-accent', 'jade')
+    const calls = mockFetch({ status: 200, body: { theme: 'light', accent: 'neon' } }, { status: 200, body: {} })
+    const mod = await loadModule()
+    await mod.linkAccount()
+    expect(puts(calls)).toEqual([['/api/preferences', { theme: 'light', accent: 'jade' }]])
+  })
+
+  it('saves changes to the account only while signed in, in order', async () => {
+    const calls = mockFetch({ status: 200, body: { theme: 'system', accent: 'ember' } })
+    const mod = await loadModule()
+    const t = mod.useTheme()
+    t.setAccent('berry') // signed out: local only
+    await flush()
+    expect(calls).toHaveLength(0)
+
+    await mod.linkAccount() // the account's ember wins
+    expect(t.accent.value).toBe('ember')
+    t.setMode('dark')
+    t.setAccent('jade')
+    t.setAccent('jade') // no change, no save
+    t.toggle()
+    await vi.waitFor(() => expect(puts(calls)).toHaveLength(3)) // each save hashes its body first
+    expect(puts(calls).map(([, b]) => b)).toEqual([
+      { theme: 'dark', accent: 'ember' },
+      { theme: 'dark', accent: 'jade' },
+      { theme: 'system', accent: 'jade' },
+    ])
+
+    mod.unlinkAccount()
+    t.setMode('light')
+    await flush()
+    expect(puts(calls)).toHaveLength(3)
+  })
+
+  it("a change made while the account's look loads is not undone", async () => {
+    const calls = mockFetch({ status: 200, body: { theme: 'dark', accent: 'ocean' } }, { status: 200, body: {} })
+    const mod = await loadModule()
+    const t = mod.useTheme()
+    const linking = mod.linkAccount()
+    t.setAccent('berry')
+    await linking
+    await vi.waitFor(() => expect(puts(calls)).toHaveLength(1))
+    expect([t.mode.value, t.accent.value]).toEqual(['system', 'berry'])
+    expect(puts(calls).map(([, b]) => b)).toEqual([{ theme: 'system', accent: 'berry' }])
+  })
+
+  it('failures leave the local look and never throw', async () => {
+    localStorage.setItem('tt-accent', 'iris')
+    mockFetch({ status: 500 }, { status: 500 })
+    const mod = await loadModule()
+    const t = mod.useTheme()
+    await expect(mod.linkAccount()).resolves.toBeUndefined()
+    expect(accentAttr()).toBe('iris')
+    t.setMode('dark') // the save fails silently
+    await flush()
+    expect([isDark(), localStorage.getItem('tt-theme')]).toEqual([true, 'dark'])
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline') }))
+    await expect(mod.linkAccount()).resolves.toBeUndefined()
+    t.setAccent('jade')
+    await flush()
+    expect(accentAttr()).toBe('jade')
   })
 })
 

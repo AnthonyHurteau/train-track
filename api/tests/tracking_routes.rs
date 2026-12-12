@@ -1,4 +1,4 @@
-//! Router tests for session logs and the plate inventory.
+//! Router tests for session logs, the plate inventory and the look preferences.
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
@@ -150,4 +150,29 @@ async fn plate_inventory_defaults_and_updates() {
 
     let (s, _) = h.send(Method::PUT, "/api/equipment", json!({"handleKg": 1.6, "collarsKg": 0.4, "dumbbells": 9, "plates": []})).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn preferences_round_trip_and_are_validated() {
+    let h = H::new().await;
+    for m in [Method::GET, Method::PUT] {
+        let (s, _, _) = h.raw(m.clone(), "/api/preferences", Some(json!({"theme": "dark", "accent": "jade"})), false).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{m}");
+    }
+    assert_eq!(h.get("/api/preferences").await, (StatusCode::OK, json!({})), "nothing set yet");
+
+    for bad in [json!({"theme": "sepia", "accent": "jade"}), json!({"theme": "dark", "accent": "neon"}),
+        json!({"theme": "dark"}), json!({"theme": "dark", "accent": "jade", "font": "big"}), json!([])] {
+        assert_eq!(h.send(Method::PUT, "/api/preferences", bad.clone()).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (s, v) = h.send(Method::PUT, "/api/preferences", json!({"theme": "dark", "accent": "jade"})).await;
+    assert_eq!((s, v), (StatusCode::OK, json!({"theme": "dark", "accent": "jade"})));
+    assert_eq!(h.get("/api/preferences").await.1, json!({"theme": "dark", "accent": "jade"}));
+
+    // CSRF guard: a PUT without the custom header is refused and changes nothing.
+    let req = Request::builder().method(Method::PUT).uri("/api/preferences")
+        .header(header::COOKIE, format!("tt_session={}", h.token)).header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"theme": "light", "accent": "ember"}).to_string())).unwrap();
+    assert_eq!(app(h.state.clone()).oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(h.get("/api/preferences").await.1["theme"], "dark");
 }
