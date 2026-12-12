@@ -418,3 +418,35 @@ describe('rear 3/4 camera', () => {
     expect(project({ x: 0, y: 0, z: -10 }, 'rear').d).toBeGreaterThan(project({ x: 0, y: 0, z: 10 }, 'rear').d)
   })
 })
+
+describe('ankles', () => {
+  // the angle between the shin (knee to ankle) and the foot (heel to toe): about 90 standing, ~50 on tiptoe
+  // or pointed, ~126 at the bottom of a squat, ~138 on tucked toes (push-up). Past that the foot folds back onto the shin and vanishes in its
+  // outline (the raised foot of the single-leg calf raise was at ~162).
+  it.each(Object.keys(BUILT_IN))('%s: every foot stays in a human range', (id) => {
+    const s = BUILT_IN[id]!
+    for (let i = 0; i <= 20; i++) {
+      const b = solve3(poseAlong(s.keyframes, i / 20))
+      for (const side of [b.left, b.right]) {
+        const shin = { x: side.ankle.x - side.knee.x, y: side.ankle.y - side.knee.y, z: side.ankle.z - side.knee.z }
+        const foot = { x: side.toe.x - side.heel.x, y: side.toe.y - side.heel.y, z: side.toe.z - side.heel.z }
+        const cos = (shin.x * foot.x + shin.y * foot.y + shin.z * foot.z) / (Math.hypot(shin.x, shin.y, shin.z) * Math.hypot(foot.x, foot.y, foot.z))
+        const deg = (Math.acos(cos) * 180) / Math.PI
+        expect(deg, `${id} at ${i / 20}`).toBeGreaterThan(35)
+        expect(deg, `${id} at ${i / 20}`).toBeLessThan(145)
+      }
+    }
+  })
+})
+
+describe('single-leg calf raise', () => {
+  // the free foot hangs just behind, toes pointed, clear of the floor all the way down (it used to drag
+  // its toes at the bottom, and before that was folded back into the shin)
+  it('keeps the free foot off the floor', () => {
+    const s = BUILT_IN['single-leg-calf-raise']!
+    for (let i = 0; i <= 20; i++) {
+      const b = solve3(poseAlong(s.keyframes, i / 20))
+      expect(soleY(b.left) - Math.max(b.right.toe.y, soleY(b.right))).toBeGreaterThan(5)
+    }
+  })
+})

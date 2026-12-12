@@ -5,6 +5,7 @@ import { RouterView, useRoute } from 'vue-router'
 import { motion } from 'motion-v'
 import { CalendarDays, Dumbbell, House, ListChecks } from 'lucide-vue-next'
 import { useLibrary } from '@/stores/library'
+import { pageLeft } from '@/lib/pageLeave'
 
 const lib = useLibrary()
 const route = useRoute()
@@ -47,6 +48,7 @@ onMounted(load)
         enter-from-class="opacity-0 translate-y-2"
         leave-active-class="transition duration-150 ease-in"
         leave-to-class="opacity-0"
+        @after-leave="pageLeft"
       >
         <component :is="Component" :key="r.path" />
       </Transition>

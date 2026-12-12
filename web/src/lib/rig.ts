@@ -663,8 +663,10 @@ interface Ell {
 /** Heel and forefoot. */
 function footShapes(s: Side3, sg: 1 | -1): Ell[] {
   const fd = norm(sub(s.toe, s.heel))
-  const l0 = cross(fd, v3(0, -1, 0))
-  // a foot pointing straight down (toes on the floor) has no "up": fall back to its outer side
+  // the ankle is a hinge: the foot's width runs along its axis, across both the shin and the foot (+X for
+  // a foot flat on the floor under an upright shin). Unlike the world's up, that is defined for a foot
+  // pointing straight down, and never flips the foot over (a hanging foot was drawn inside out).
+  const l0 = cross(norm(sub(s.ankle, s.knee)), fd)
   const lat = len(l0) > 0.2 ? norm(l0) : mul(X, -sg)
   const up = cross(lat, fd)
   return [

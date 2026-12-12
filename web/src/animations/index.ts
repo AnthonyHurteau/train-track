@@ -83,8 +83,8 @@ const singleLegCalfRaise: AnimationSpec = {
   plant: 'near',
   dumbbell: { grip: 'near', handle: 'neutral' },
   keyframes: [
-    { lean: 1, neck: 0, near: { ...STAND, upperArm: 0, forearm: 0, armOut: 6, forearmOut: 6, foot: 52 }, far: { thigh: 14, shin: -78, foot: 120, legOut: 3, shinOut: 3, upperArm: 30, forearm: 70, armOut: 20 } },
-    { lean: 1, neck: 0, near: { ...STAND, upperArm: 0, forearm: 0, armOut: 6, forearmOut: 6, foot: 90 }, far: { thigh: 14, shin: -78, foot: 120, legOut: 3, shinOut: 3, upperArm: 30, forearm: 70, armOut: 20 } },
+    { lean: 1, neck: 0, near: { ...STAND, upperArm: 0, forearm: 0, armOut: 6, forearmOut: 6, foot: 52 }, far: { thigh: 6, shin: -52, foot: 44, legOut: 3, shinOut: 3, upperArm: 30, forearm: 70, armOut: 20 } },
+    { lean: 1, neck: 0, near: { ...STAND, upperArm: 0, forearm: 0, armOut: 6, forearmOut: 6, foot: 90 }, far: { thigh: 6, shin: -52, foot: 44, legOut: 3, shinOut: 3, upperArm: 30, forearm: 70, armOut: 20 } },
   ],
   tempo: { down: 2, pauseBottom: 1, up: 1, pauseTop: 1 },
 }

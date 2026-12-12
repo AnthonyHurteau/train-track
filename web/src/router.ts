@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth } from '@/stores/auth'
+import { pageLeave } from '@/lib/pageLeave'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -10,7 +11,11 @@ declare module 'vue-router' {
 
 export const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+  // wait for the outgoing page to fade out before scrolling, or it jumps on screen (see lib/pageLeave)
+  scrollBehavior: async (to, from, saved) => {
+    if (from.matched.length && to.path !== from.path) await pageLeave()
+    return saved ?? { top: 0 }
+  },
   routes: [
     { path: '/login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
     { path: '/password', component: () => import('@/views/PasswordView.vue') },

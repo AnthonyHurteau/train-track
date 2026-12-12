@@ -149,6 +149,13 @@ Session 6 (2026-12-12), awaiting review:
   (visibility jumps > 22% between frames) or a moving limb (arm+bell, leg) under 35% visible for > 20% of the
   rep in a non-side view. Accepted overlaps are listed in `EXPECTED` with why; a canary checks it still
   catches the old floor-press camera. Run it after any figure change.
+- Single-leg calf raise: the free foot (foot 120) was folded back into the shin, invisible from the side. Now
+  lifted just behind (thigh 6, shin -52, foot 44), toes pointed, >= 5 clear of the floor. Feet now take
+  their width from the ankle hinge (shin x foot) instead of the world's up, which flipped a hanging foot
+  inside out. Tests: every foot of every built-in within 35..145 deg of its shin; the free-foot clearance.
+- Exercise list jumped when opening an exercise: the router's scroll-to-top ran while the old page was
+  still fading out (`out-in`). The scroll now waits for the page transition's `after-leave`
+  (`lib/pageLeave.ts`, 400 ms fallback).
 
 Backlog from the user (2026-12-12), not started:
 - User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
