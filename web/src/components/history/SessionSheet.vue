@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** One logged session in detail, with delete. */
 import { computed, ref } from 'vue'
+import { difficultyColor, difficultyLabel } from '@/lib/difficulty'
 import { Trash2 } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Button from '@/components/ui/Button.vue'
@@ -58,7 +59,17 @@ async function remove() {
             class="tabular rounded-lg px-2 py-1 text-xs ring-1 ring-border"
             :class="s.skipped ? 'text-fg-muted line-through' : 'bg-bg-elev'"
           >
-            {{ formatSet(s) }}<span v-if="s.difficulty !== undefined" class="ml-1 text-fg-muted">· {{ s.difficulty }}/5</span>
+            {{ formatSet(s) }}
+            <!-- difficulty under the reps: five pips up to the logged effort, in the slider's green → red -->
+            <span
+              v-if="s.difficulty !== undefined && !s.skipped" class="mt-1 flex items-center gap-1.5 text-[10px] font-medium text-(--dc)"
+              :style="{ '--dc': difficultyColor(s.difficulty) }" :aria-label="`Difficulty ${s.difficulty} of 5, ${difficultyLabel(s.difficulty)}`"
+            >
+              <span class="flex gap-0.5" aria-hidden="true">
+                <span v-for="k in 5" :key="k" class="h-1 w-2 rounded-full" :class="k <= s.difficulty ? 'bg-(--dc)' : 'bg-border'" :data-on="k <= s.difficulty" />
+              </span>
+              <span aria-hidden="true">{{ difficultyLabel(s.difficulty) }}</span>
+            </span>
           </li>
         </ol>
       </div>

@@ -54,6 +54,12 @@ describe('HistoryView', () => {
     await wrapper.findAll('button').find((b) => b.text().includes('Push'))!.trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('8 kg × 12')
+    // difficulty under the reps: three of five pips and its word (the scale starts at 0: 3 = Hard)
+    const diff = document.querySelector('[aria-label="Difficulty 3 of 5, Hard"]')!
+    expect(diff.textContent).toContain('Hard')
+    expect(diff.querySelectorAll('[data-on="true"]')).toHaveLength(3)
+    expect(diff.querySelectorAll('[data-on="false"]')).toHaveLength(2)
+    expect((diff as HTMLElement).style.getPropertyValue('--dc')).toContain('oklch')
     const calls = mockFetch({ status: 204 })
     const del = () => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Delete'))!
     del().click()

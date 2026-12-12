@@ -1,11 +1,9 @@
 <script setup lang="ts">
 /** 0–5 effort scale on a green → red track. Tap, drag or use the arrow keys. */
 import { computed, ref } from 'vue'
+import { DIFFICULTY_GRADIENT, DIFFICULTY_LABELS as LABELS, difficultyColor as color } from '@/lib/difficulty'
 
 const model = defineModel<number>({ required: true })
-const LABELS = ['Effortless', 'Easy', 'Moderate', 'Hard', 'Very hard', 'Max effort']
-const HUES = [150, 125, 95, 65, 40, 22]
-const color = (i: number) => `oklch(0.7 0.19 ${HUES[i]})`
 const track = ref<HTMLElement>()
 const dragging = ref(false)
 
@@ -56,7 +54,7 @@ function key(e: KeyboardEvent) {
     >
       <div
         class="absolute inset-x-[-12px] top-1/2 h-2.5 -translate-y-1/2 rounded-full opacity-90"
-        :style="{ background: `linear-gradient(90deg, ${HUES.map((_, i) => color(i)).join(', ')})` }"
+        :style="{ background: DIFFICULTY_GRADIENT }"
       />
       <span
         v-for="i in 6"
