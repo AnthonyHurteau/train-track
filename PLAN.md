@@ -97,10 +97,16 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-12, session 7 in progress)
+## Status (updated 2026-12-12, end of session 7)
 
-**Next session:** 17 of the 26 seed exercises have a built-in animation. The seated overhead press (on the new
-chair prop) is waiting for the user's OK: get it approved before building the rest. Still missing (9), in order:
+**Next session:** first ask the user for their review of what session 7 shipped (all awaiting it):
+the seated overhead press on the chair, the user menu (theme mode, accents, equipment, account; button on
+every signed-in screen), and fixed hex dumbbells (Equipment sheet, picker, how-to figure). Fix what they report.
+State: all committed on main up to the handoff commit (last code commit 8f75942, `pnpm test` green); the
+user pushes it themselves. Worktree of the menu job removed, its branch deleted.
+
+17 of the 26 seed exercises have a built-in animation. The seated overhead press (on the new chair prop) needs
+the user's OK before building the rest. Still missing (9), in order:
 1. Seated family, on the chair: overhead triceps extension (one bell, both hands), wrist curl, reverse wrist
    curl (forearms on the thighs), gripper (no dumbbell: a hand gripper prop, squeeze = finger flexion).
 2. Standing family (no prop): hammer tilts (arm hanging, per the description), wrist rotations (elbow tucked
@@ -110,8 +116,12 @@ chair prop) is waiting for the user's OK: get it approved before building the re
 4. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
 For each: check main/helper muscles against standard references (CLAUDE.md), run `audit:figure`, review
 side + 3/4 by eye (arms out where it matters, see the hip lesson below), then get the user's OK.
-User menu done (merged), and its button is on every signed-in screen (87d4ea8). Possible next small task:
-theme mode + accent are per device (`localStorage`); offer to store them on the account so they follow the user.
+User menu done (merged), and its button is on every signed-in screen (87d4ea8; not on login / set-password).
+Open small task, offered to the user, not yet asked for: theme mode + accent are per device (`localStorage`
+in `lib/theme.ts`); store them on the account (API + `theme-init.js` still applying the local copy first, so
+no flash) so they follow the user across devices.
+How the user likes to work (session 7): independent pieces as parallel background jobs (separate git worktree
+when they touch the same tree), merged once reviewed; they push themselves.
 
 Decisions from the user (2026-12-12, session 7):
 - No bench at home: the seat prop is a **chair** (seat, backrest, four legs), reused for the split squat and
