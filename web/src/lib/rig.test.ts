@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ANATOMY_POSE, BASE_BOX, BONES, MUSCLES, bellPieces, bells, frameBox, soleY, ellipsoidPath, effort, figure, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
+  ANATOMY_POSE, BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
 import { BUILT_IN, animationFor } from '@/animations'
@@ -321,5 +321,45 @@ describe('modular dumbbells', () => {
   it('scale with the plate size (the goblet bell is bigger)', () => {
     const g = bells(solve3(poseAlong(BUILT_IN['goblet-squat']!.keyframes, 0)), 'goblet')[0]!
     expect(Math.max(...bellPieces(g).map((p) => p.r))).toBeCloseTo((g.plateR / b.plateR) * Math.max(...pieces.map((p) => p.r)), 5)
+  })
+})
+
+describe('dumbbells loaded with the set’s plates', () => {
+  const body = solve3(poseAlong(BUILT_IN['biceps-curl']!.keyframes, 1))
+  const sidePlates = (plates: number[]) => {
+    const b = bells(body, 'pair', 'across', plates)[0]!
+    return { b, plates: bellPieces(b).filter((p) => p.kind === 'plate' && p.k0 >= 0).sort((p, q) => p.k0 - q.k0) }
+  }
+
+  it('draws one plate per kg value, inside out, heavier plates bigger and thicker', () => {
+    const { plates } = sidePlates([2, 1, 1])
+    expect(plates).toHaveLength(3)
+    expect(plates[0]!.r).toBeGreaterThan(plates[1]!.r)
+    expect(plates[0]!.k1 - plates[0]!.k0).toBeGreaterThan(plates[1]!.k1 - plates[1]!.k0)
+    expect(plates[1]!.r).toBe(plates[2]!.r)
+    for (let i = 1; i < plates.length; i++) expect(plates[i]!.k0).toBeCloseTo(plates[i - 1]!.k1, 5) // stacked, no gaps
+    expect(plateSize(2).r).toBeCloseTo(8.9, 1) // about the generic bell's inner plate
+  })
+
+  it('gets longer with more plates, and its length and size are known to the frame', () => {
+    const short = sidePlates([2]).b
+    const long = sidePlates([2, 2, 2, 1]).b
+    expect(long.halfLen).toBeGreaterThan(short.halfLen)
+    expect(Math.max(...bellPieces(long).map((p) => p.k1))).toBeCloseTo(long.halfLen, 5)
+    expect(long.plateR).toBeCloseTo(plateSize(2).r, 5)
+  })
+
+  it('is a bare handle with collars and nuts when there are no plates', () => {
+    const { b, plates } = sidePlates([])
+    expect(plates).toHaveLength(0)
+    expect(bellPieces(b).some((p) => p.kind === 'grip')).toBe(true)
+    expect(b.halfLen).toBeLessThan(bells(body, 'pair')[0]!.halfLen)
+  })
+
+  it('keeps the goblet bell’s top plates just above the hands', () => {
+    const gb = solve3(poseAlong(BUILT_IN['goblet-squat']!.keyframes, 0))
+    const g = bells(gb, 'goblet', 'across', [2, 1])[0]!
+    const handsY = (gb.left.hand.y + gb.right.hand.y) / 2
+    expect(g.center.y - handsY).toBeCloseTo(8.6, 5) // the top side's inner plate face sits 1.4 below the hands
   })
 })

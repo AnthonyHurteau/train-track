@@ -2,7 +2,7 @@
 //! of the program from `seed/program.json`.
 
 use crate::auth::user_pk;
-use crate::model::{Exercise, Rotation, Workout};
+use crate::model::{Exercise, Muscles, Rotation, Workout};
 use crate::store::{now_secs, Item, PutMode, Store, StoreError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -110,12 +110,50 @@ fn ignore_exists(r: Result<(), StoreError>) -> Result<(), StoreError> {
     }
 }
 
+/// Muscle tags corrected in a later program version: (exercise, the version that fixed it, the tags
+/// before). The new tags are the seed's. Users seeded earlier get the fix only where the exercise
+/// still has the old tags, so their own edits are kept.
+const MUSCLE_FIXES: &[(&str, u32, &str)] = &[
+    ("bike", 2, r#"{"main":["cardio","quads"],"helps":["glutes","calves"]}"#),
+    ("lateral-raise", 2, r#"{"main":["sideDelts"],"helps":["traps"]}"#),
+    ("goblet-squat", 2, r#"{"main":["quads","glutes"],"helps":["abs","upperBack"]}"#),
+    ("dead-bug", 2, r#"{"main":["abs"],"helps":["hipFlexors"]}"#),
+    ("side-plank", 2, r#"{"main":["obliques"],"helps":["abs"]}"#),
+];
+
+/// Bring a user seeded with an older program version up to date (see `MUSCLE_FIXES`).
+async fn upgrade_program(store: &dyn Store, username: &str, mut marker: Item) -> Result<(), StoreError> {
+    let program = seed_program();
+    let from = marker.get("version").and_then(Value::as_u64).unwrap_or(1) as u32;
+    if from >= program.version {
+        return Ok(());
+    }
+    let lib = Library::new(store, username);
+    for &(id, fixed_in, before) in MUSCLE_FIXES {
+        if fixed_in <= from {
+            continue;
+        }
+        let before: Muscles = serde_json::from_str(before).expect("MUSCLE_FIXES entries are valid");
+        let (Some(mut e), Some(seed)) = (lib.exercise(id).await?, program.exercises.iter().find(|e| e.id == id)) else {
+            continue;
+        };
+        if e.muscles == before {
+            e.muscles = seed.muscles.clone();
+            e.updated_at = now_secs();
+            lib.put_exercise(&e, PutMode::Overwrite).await?;
+        }
+    }
+    marker.insert("version".into(), program.version.into());
+    store.put(marker, PutMode::Overwrite).await
+}
+
 /// Seed the program once per user. Never overwrites: items that already exist
 /// (e.g. from a half-finished earlier run) are kept, and the marker is written last.
+/// A user seeded with an older version gets its fixes instead (`upgrade_program`).
 pub async fn ensure_program(store: &dyn Store, username: &str) -> Result<(), StoreError> {
     let pk = user_pk(username);
-    if store.get(&pk, SEED_SK).await?.is_some() {
-        return Ok(());
+    if let Some(marker) = store.get(&pk, SEED_SK).await? {
+        return upgrade_program(store, username, marker).await;
     }
     let lib = Library::new(store, username);
     let program = seed_program();
@@ -137,7 +175,7 @@ pub async fn ensure_program(store: &dyn Store, username: &str) -> Result<(), Sto
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{valid_id, Tracking};
+    use crate::model::{valid_id, Muscle, Tracking};
     use crate::store::memory::MemoryStore;
     use std::collections::HashMap;
 
@@ -200,6 +238,49 @@ mod tests {
         ensure_program(&store, "admin").await.unwrap();
         assert_eq!(lib.exercise(&custom.id).await.unwrap().unwrap().name, "Custom");
         assert_eq!(lib.exercises().await.unwrap().len(), seed_program().exercises.len());
+    }
+
+    #[tokio::test]
+    async fn upgrade_fixes_old_muscle_tags_but_keeps_user_edits() {
+        let store = MemoryStore::new();
+        ensure_program(&store, "admin").await.unwrap();
+        let lib = Library::new(&store, "admin");
+        // Make it look like a version-1 user: old tags everywhere, one exercise edited by the user.
+        for &(id, _, before) in MUSCLE_FIXES {
+            let mut e = lib.exercise(id).await.unwrap().unwrap();
+            e.muscles = serde_json::from_str(before).unwrap();
+            lib.put_exercise(&e, PutMode::Overwrite).await.unwrap();
+        }
+        let mut mine = lib.exercise("dead-bug").await.unwrap().unwrap();
+        mine.muscles.helps = vec![Muscle::LowerBack];
+        lib.put_exercise(&mine, PutMode::Overwrite).await.unwrap();
+        let mut marker = store.get(&user_pk("admin"), SEED_SK).await.unwrap().unwrap();
+        marker.insert("version".into(), 1.into());
+        store.put(marker, PutMode::Overwrite).await.unwrap();
+
+        ensure_program(&store, "admin").await.unwrap();
+        let seed = seed_program();
+        for &(id, _, _) in MUSCLE_FIXES {
+            let got = lib.exercise(id).await.unwrap().unwrap().muscles;
+            if id == "dead-bug" {
+                assert_eq!(got.helps, vec![Muscle::LowerBack], "user edit kept");
+            } else {
+                assert_eq!(got, seed.exercises.iter().find(|e| e.id == id).unwrap().muscles, "{id} fixed");
+            }
+        }
+        let marker = store.get(&user_pk("admin"), SEED_SK).await.unwrap().unwrap();
+        assert_eq!(marker["version"], seed.version);
+    }
+
+    #[test]
+    fn muscle_fixes_describe_a_real_change() {
+        let seed = seed_program();
+        for &(id, fixed_in, before) in MUSCLE_FIXES {
+            let before: Muscles = serde_json::from_str(before).unwrap();
+            let e = seed.exercises.iter().find(|e| e.id == id).expect("fix names a seeded exercise");
+            assert_ne!(e.muscles, before, "{id}");
+            assert!(fixed_in <= seed.version);
+        }
     }
 
     #[tokio::test]

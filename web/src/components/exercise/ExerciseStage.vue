@@ -7,7 +7,7 @@ import { animationFor } from '@/animations'
 import { DEFAULT_VIEWS, VIEW_LABEL, type View } from '@/lib/rig'
 import type { Exercise, Tempo } from '@/lib/types'
 
-const props = defineProps<{ exercise: Exercise; tempo?: Tempo }>()
+const props = defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[] }>()
 const animation = computed(() => animationFor(props.exercise))
 const views = computed<View[]>(() => animation.value?.views ?? DEFAULT_VIEWS)
 const camera = ref<View>('side')
@@ -18,7 +18,7 @@ watch(views, (v) => (camera.value = v[0] ?? 'side'), { immediate: true })
   <div class="relative overflow-hidden rounded-[28px] bg-bg-elev ring-1 ring-border">
     <div class="absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,var(--glow),transparent_60%)]" />
     <div v-if="animation" class="relative mx-auto max-w-xs px-6 pt-4 pb-4">
-      <ExerciseAnimation :key="camera" :spec="animation" :view="camera" :muscles="exercise.muscles" :tempo="tempo" />
+      <ExerciseAnimation :key="camera" :spec="animation" :view="camera" :muscles="exercise.muscles" :tempo="tempo" :plates="plates" />
       <div v-if="views.length > 1" class="mx-auto mt-3 max-w-48">
         <Segmented v-model="camera" label="Camera" :options="views.map((v) => ({ value: v, label: VIEW_LABEL[v] }))" />
       </div>

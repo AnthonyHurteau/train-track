@@ -97,13 +97,36 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-11, end of session 4)
+## Status (updated 2026-12-12, session 5)
 
-**Next session:** ask the user to review the standing animations in the app (`pnpm dev`, exercise pages or a
-workout's "How to"), then do the floor/lying family (push-up, plank, side plank, dead bug, floor press). The rig
-can't lie down yet: plan a whole-body rotation (pelvis anchor + floor contact) before writing keyframes.
-Then seated (needs a bench/seat prop), Bulgarian split squat and one-arm row (bench).
-Open idea the user hasn't decided on: in the workout, draw the bells with the actual plates for the set's load.
+**Next session:** ask the user to review this session's work (below) and the standing animations, then do the
+floor/lying family (push-up, plank, side plank, dead bug, floor press). The rig can't lie down yet: plan a
+whole-body rotation (pelvis anchor + floor contact) before writing keyframes. Hands show there: go further than
+the knuckle row if they still read as mittens. Then seated (bench/seat prop), Bulgarian split squat, one-arm row.
+
+Backlog from the user (2026-12-12), not started:
+- Workout weight picker: for a pair exercise, draw both dumbbells (two PlateStacks or two drawn bells), not one.
+- User menu (one place for settings): theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
+  a small colour theme chooser (a few accent palettes swapping `--accent` / `--accent-2` etc. in
+  `styles/main.css`, saved like the theme mode), and the equipment/plates editor (`EquipmentSheet.vue` exists,
+  opened from Home and the weight picker; move or link it there so buying plates has an obvious home).
+
+Session 5 (2026-12-12), awaiting review:
+- Tracking: the user says it works fine so far.
+- Muscle tag review (from standard references, ExRx-style target/synergist lists): five seed exercises gained a
+  helper muscle: bike +hamstrings, lateral raise +front delts, goblet squat +lower back, dead bug +obliques,
+  side plank +glutes (glute medius). The rest checked out. Seed `version` 2; `upgrade_program` in
+  `api/src/library.rs` applies `MUSCLE_FIXES` to already-seeded users where the tags are still the old ones
+  (user edits kept). Figure: brachialis lights with biceps and brachioradialis with front forearm (they were
+  plain body, so hammer curls barely lit).
+- Bells drawn with the set's actual plates: in a workout, the How-to sheet passes the set's `platesPerSide`
+  (`plates` prop on ExerciseInfoSheet → ExerciseStage → ExerciseAnimation → `bells(..., plates)`); plate radius
+  and thickness from kg (`plateSize`), no plates = bare handle. Exercise pages keep the generic bell.
+  Preview: `PLATES=2,1,1` in render:figure.
+- Weak spots: chart legs redrawn as muscle bellies that fill the leg (quads with a vastus medialis teardrop,
+  sartorius + adductors closing the inner thigh, tibialis/calf on the shin, hamstrings and gastrocnemius heads
+  at the back). Fists have four fingers (`FINGERS`), so the outline shows knuckles. Front-view squat bottom not
+  touched: no animation shows the front view any more (side + 3/4).
 
 - [x] Phase 1 — foundation (a8786c9) + tests (e7f8b9c)
 - [x] Phase 2 — data + editor (3a0f135): typed model + validation (`api/src/model.rs`), CRUD for

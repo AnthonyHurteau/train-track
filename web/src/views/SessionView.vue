@@ -300,7 +300,7 @@ function close() {
         </div>
       </Sheet>
       <EquipmentSheet v-model:open="platesOpen" />
-      <ExerciseInfoSheet v-if="exercise" v-model:open="infoOpen" :exercise="exercise" :tempo="step?.target.tempo" />
+      <ExerciseInfoSheet v-if="exercise" v-model:open="infoOpen" :exercise="exercise" :tempo="step?.target.tempo" :plates="weighted ? plates : undefined" />
     </template>
   </div>
 </template>

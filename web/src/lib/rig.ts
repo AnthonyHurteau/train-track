@@ -237,6 +237,17 @@ const TORSO: { t: number; w: number; d: number; f: number }[] = [
 
 /** Radius along a limb (t from the near joint), with `s` pushing the centre towards the limb's front. */
 export type Profile = { t: number; r: number; s?: number }[]
+/**
+ * Curled fingers of a fist, index (towards the thumb, +w) to little finger: how far down from the wrist
+ * (`u`), across the palm (`w`), half-length along the forearm (`len`) and half-width (`r`).
+ */
+const FINGERS = [
+  { u: 7.0, w: 2.2, len: 2.6, r: 1 },
+  { u: 7.3, w: 0.75, len: 2.8, r: 1 },
+  { u: 7.1, w: -0.75, len: 2.7, r: 0.98 },
+  { u: 6.6, w: -2.15, len: 2.3, r: 0.9 },
+]
+
 export const PROFILES: Record<'upperArm' | 'forearm' | 'thigh' | 'shin' | 'foot' | 'neck', Profile> = {
   upperArm: [{ t: -0.08, r: 7.4 }, { t: 0.18, r: 6.8, s: 0.3 }, { t: 0.55, r: 5.6, s: 0.6 }, { t: 1, r: 4.4 }],
   forearm: [{ t: 0, r: 4.6 }, { t: 0.25, r: 5.1, s: 0.4 }, { t: 1, r: 3.3 }],
@@ -484,6 +495,8 @@ export interface Bell {
   axis: Vec3
   plateR: number
   halfLen: number
+  /** The plates on each side in kg, inside out (heaviest first). Unset: the generic three-plate bell. */
+  plates?: number[]
 }
 
 /**
@@ -507,10 +520,32 @@ export interface BellPiece {
   k1: number
   r: number
 }
-/** The bell's coaxial cylinders, both sides, scaled to its plate size. */
+/**
+ * A plate's size from its weight, in rig units (about a cm): radius and thickness grow slower than the
+ * weight so small plates still read. 2 kg is about the generic bell's inner plate.
+ */
+export function plateSize(kg: number): { r: number; w: number } {
+  const k = Math.max(0.1, kg)
+  return { r: 8.9 * Math.pow(k / 2, 0.33), w: Math.max(1.2, 2.6 * Math.sqrt(k / 2)) }
+}
+
+/** One side of a bell loaded with `plates` (kg, inside out): inner collar, the plates, spin-lock nut, bar end. */
+function loadedSide(plates: number[]): { k0: number; k1: number; r: number; kind: BellPiece['kind'] }[] {
+  const out: { k0: number; k1: number; r: number; kind: BellPiece['kind'] }[] = [{ k0: 6, k1: 7.2, r: 3.2, kind: 'collar' }]
+  let k = 7.2
+  for (const kg of plates) {
+    const { r, w } = plateSize(kg)
+    out.push({ k0: k, k1: k + w, r, kind: 'plate' })
+    k += w
+  }
+  out.push({ k0: k, k1: k + 2.2, r: 3.6, kind: 'collar' }, { k0: k + 2.2, k1: k + 3.4, r: 1.6, kind: 'bar' })
+  return out
+}
+
+/** The bell's coaxial cylinders, both sides: the generic bell scaled to its plate size, or its actual plates. */
 export function bellPieces(b: Bell): BellPiece[] {
-  const s = b.plateR / 9
-  const side = BELL_SIDE.map((p) => ({ kind: p.kind, k0: p.k0 * s, k1: p.k1 * s, r: p.r * s }))
+  const s = b.plates ? 1 : b.plateR / 9
+  const side = (b.plates ? loadedSide(b.plates) : BELL_SIDE).map((p) => ({ kind: p.kind, k0: p.k0 * s, k1: p.k1 * s, r: p.r * s }))
   return [
     { kind: 'grip', k0: -6 * s, k1: 6 * s, r: 1.5 * s },
     ...side,
@@ -518,19 +553,28 @@ export function bellPieces(b: Bell): BellPiece[] {
   ]
 }
 
-/** Where the dumbbells are for a grip. A neutral handle runs across the forearm, front to back. */
-export function bells(b: Body3, grip: Dumbbell['grip'], handle: Dumbbell['handle'] = 'across'): Bell[] {
+/**
+ * Where the dumbbells are for a grip. A neutral handle runs across the forearm, front to back.
+ * `plates` (kg per side, inside out) draws the actual load; unset, a generic bell.
+ */
+export function bells(b: Body3, grip: Dumbbell['grip'], handle: Dumbbell['handle'] = 'across', plates?: number[]): Bell[] {
+  const sized = (plateR: number): Pick<Bell, 'plateR' | 'halfLen' | 'plates'> => {
+    if (!plates) return { plateR, halfLen: BELL_HALF * (plateR / 9) }
+    const side = loadedSide(plates)
+    return { plateR: Math.max(3.6, ...plates.map((kg) => plateSize(kg).r)), halfLen: side.at(-1)!.k1, plates }
+  }
   if (grip === 'goblet') {
     const top = mul(add(b.left.hand, b.right.hand), 0.5)
-    // upright, the hands cupping the underside of the top plates
-    return [{ key: 'bell', center: add(top, v3(0, 11, 1.5)), axis: v3(0, 1, 0), plateR: 12, halfLen: BELL_HALF * (12 / 9) }]
+    // upright, the hands cupping the underside of the top plates (or the nut of a bare handle)
+    const sz = sized(12)
+    const under = plates ? 7.2 + 1.4 : 11
+    return [{ key: 'bell', center: add(top, v3(0, under, 1.5)), axis: v3(0, 1, 0), ...sz }]
   }
   const one = (s: Side3, k: string): Bell => ({
     key: k,
     center: s.hand,
     axis: handle === 'neutral' ? limbFront(norm(sub(s.hand, s.wrist))) : X,
-    plateR: 9,
-    halfLen: BELL_HALF,
+    ...sized(9),
   })
   return grip === 'near' ? [one(b.left, 'bell-l')] : [one(b.left, 'bell-l'), one(b.right, 'bell-r')]
 }
@@ -640,9 +684,9 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     ], { group: `arm-${name}`, far: armFar, depth: upperDepth })
     limb(`farm-${name}`, [s.elbow, s.wrist], [
       limbOutline(s.elbow, s.wrist, PROFILES.forearm, view, place),
-      // palm, curled fingers, thumb
+      // palm, four curled fingers (overlapping, so the fist's outline shows a knuckle row), thumb
       ell(add(s.wrist, mul(fa.u, 3.4)), [mul(fa.u, 3.8), mul(palmW, 3.5), mul(fa.o, 1.7)]),
-      ell(add(add(s.wrist, mul(fa.u, 7)), mul(fa.o, -0.4)), [mul(fa.u, 2.9), mul(palmW, 3.1), mul(fa.o, 1.5)]),
+      ...FINGERS.map((g) => ell(add(add(add(s.wrist, mul(fa.u, g.u)), mul(palmW, g.w)), mul(fa.o, -0.4)), [mul(fa.u, g.len), mul(palmW, g.r), mul(fa.o, 1.5)])),
       ell(add(add(s.wrist, mul(fa.u, 2.8)), mul(palmW, 3.1)), [mul(norm(add(fa.u, mul(palmW, 0.6))), 3), mul(palmW, 1.1), mul(fa.o, 1.1)]),
     ], { group: `arm-${name}`, far: armFar, depth: Math.max(upperD, foreD) + 0.01, edge: smoothstep(1.5, 6, foreD - upperD) })
   }
@@ -753,9 +797,15 @@ export const MUSCLES: Record<Muscle, Patch[]> = {
   frontDelts: [{ on: 'upperArm', t: [-0.08, 0.3], phi: [-42, 40] }],
   sideDelts: [{ on: 'upperArm', t: [-0.08, 0.3], phi: [46, 124] }],
   rearDelts: [{ on: 'upperArm', t: [-0.08, 0.3], phi: [130, 222] }],
-  biceps: [{ on: 'upperArm', t: [0.32, 0.9], phi: [-52, 50] }],
+  biceps: [
+    { on: 'upperArm', t: [0.32, 0.9], phi: [-52, 50] },
+    { on: 'upperArm', t: [0.42, 0.9], phi: [54, 86] }, // brachialis: elbow flexor, lumped with the biceps
+  ],
   triceps: [{ on: 'upperArm', t: [0.32, 0.92], phi: [122, 238] }],
-  forearmFlexors: [{ on: 'forearm', t: [0.04, 0.66], phi: [-75, 38] }],
+  forearmFlexors: [
+    { on: 'forearm', t: [0.04, 0.66], phi: [-75, 38] },
+    { on: 'forearm', t: [0.02, 0.56], phi: [44, 124] }, // brachioradialis: lights with the front forearm (hammer curls)
+  ],
   forearmExtensors: [{ on: 'forearm', t: [0.04, 0.66], phi: [128, 240] }],
   grip: [{ on: 'forearm', t: [0.64, 1], phi: [-90, 90], taper: 0.5 }],
   cardio: [{ on: 'torso', t: [0.72, 0.84], phi: [-40, -14], taper: 0.5 }],
@@ -765,8 +815,6 @@ export const MUSCLES: Record<Muscle, Patch[]> = {
 export const NEUTRAL: Patch[] = [
   { on: 'shin', t: [0.08, 0.8], phi: [-22, 62] }, // tibialis
   { on: 'thigh', t: [0.04, 0.6], phi: [-122, -72] }, // adductors
-  { on: 'forearm', t: [0.02, 0.56], phi: [44, 124] }, // brachioradialis
-  { on: 'upperArm', t: [0.42, 0.9], phi: [56, 116] }, // brachialis
 ]
 
 /** A muscle (or neutral) shape on one part, as a closed path in screen space. */

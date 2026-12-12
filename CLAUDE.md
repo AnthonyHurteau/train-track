@@ -16,6 +16,8 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 
 ## Rules
 - Run `pnpm test` before every push; all tests must pass. Don't push on a red run.
+- New or changed exercise (seed or built-in animation): check its main/helper muscles against standard references.
+  Seed changes for already-seeded users go through `MUSCLE_FIXES` + a seed `version` bump (`api/src/library.rs`).
 
 ## Gotchas
 - TypeScript is pinned to ~5.9: TS 7 breaks vue-tsc.

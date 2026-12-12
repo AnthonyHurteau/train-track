@@ -8,7 +8,16 @@ import { PHASES, bells, effort, figure, frameBox, frameAt, phaseDurations, poseA
 import type { Muscle, Tempo } from '@/lib/types'
 
 const props = withDefaults(
-  defineProps<{ spec: AnimationSpec; view?: View; muscles?: { main: Muscle[]; helps: Muscle[] }; tempo?: Tempo; timeline?: boolean; at?: number }>(),
+  defineProps<{
+    spec: AnimationSpec
+    view?: View
+    muscles?: { main: Muscle[]; helps: Muscle[] }
+    tempo?: Tempo
+    timeline?: boolean
+    at?: number
+    /** The set's plates per side (kg, inside out): the bells are drawn with them. Unset: generic bells. */
+    plates?: number[]
+  }>(),
   { view: 'side', timeline: true },
 )
 
@@ -38,7 +47,7 @@ const layout = (sec: number) => {
   return figure(body, props.view, props.spec.anchor, ORIGIN.value, props.spec.plant)
 }
 const fig = computed(() => layout(seconds.value))
-const bellList = computed(() => (props.spec.dumbbell ? bells(fig.value.body, props.spec.dumbbell.grip, props.spec.dumbbell.handle) : []))
+const bellList = computed(() => (props.spec.dumbbell ? bells(fig.value.body, props.spec.dumbbell.grip, props.spec.dumbbell.handle, props.plates) : []))
 
 /** 0 at rest, 1 at the hardest point (bottom and drive): a wide range so the flex reads. */
 const pulse = computed(() => Math.min(1, Math.max(0, (effort(frame.value) - 0.35) / 0.65)))
@@ -55,7 +64,7 @@ const trails = computed(() => {
   const pts: Vec[][] = []
   for (let i = 0; i < 16; i++) {
     const f = layout(seconds.value - i * 0.035)
-    bells(f.body, db.grip, db.handle).forEach((b, j) => (pts[j] ??= []).push(f.place(b.center)))
+    bells(f.body, db.grip, db.handle, props.plates).forEach((b, j) => (pts[j] ??= []).push(f.place(b.center)))
   }
   return pts
     .filter((p) => Math.hypot(p[0]!.x - p.at(-1)!.x, p[0]!.y - p.at(-1)!.y) >= 1.5)

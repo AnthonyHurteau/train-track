@@ -3,6 +3,7 @@
 // Rows: the goblet squat at top / middle / bottom per view, then three muscle maps.
 // EX=biceps-curl,lateral-raise: those built-ins instead (with their muscles from the seed program), one
 // row each; AT then defaults to the start, middle and end of the lowering.
+// PLATES=2,1,1 draws the bells with those plates per side.
 import { mount } from '@vue/test-utils'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { it } from 'vitest'
@@ -19,6 +20,8 @@ const AT = (process.env.AT ?? '0.01,1.5,3.2').split(',').map(Number)
 const MAPS = process.env.MAPS !== '0'
 /** TRAIL=1: also draw the frames with the weight's motion trail (only shown while playing in the app). */
 const TRAIL = process.env.TRAIL === '1'
+/** PLATES=2,1,1: draw the bells with these plates per side (kg, inside out), as in a workout set. */
+const PLATES = process.env.PLATES !== undefined ? process.env.PLATES.split(',').filter(Boolean).map(Number) : undefined
 const TONES = '--fig-hi:color-mix(in oklch, var(--fg) 20%, var(--bg-elev));--fig-lo:color-mix(in oklch, var(--fg) 13%, var(--bg-elev));--fig-muscle:color-mix(in oklch, var(--fg) 36%, var(--bg-elev));--fig-groove:color-mix(in oklch, var(--fg) 9%, var(--bg-elev))'
 it('renders', () => {
   const spec = BUILT_IN['goblet-squat']!
@@ -36,7 +39,7 @@ it('renders', () => {
       for (const view of VIEWS)
         for (const at of process.env.AT ? AT : [0.01, t.down / 2, t.down + 0.02]) {
           n++
-          cells.push(`<div class="c">${pre(mount(ExerciseAnimation, { props: { spec: s, view, at, timeline: false, muscles: muscles as never } }).html())}</div>`)
+          cells.push(`<div class="c">${pre(mount(ExerciseAnimation, { props: { spec: s, view, at, timeline: false, muscles: muscles as never, plates: PLATES } }).html())}</div>`)
         }
       if (TRAIL && s.dumbbell)
         for (const view of VIEWS)
@@ -59,7 +62,7 @@ it('renders', () => {
   } else for (const view of VIEWS)
     for (const at of AT) {
       n++
-      const w = mount(ExerciseAnimation, { props: { spec, view, at, timeline: false, muscles: { main: ['quads', 'glutes'], helps: ['abs'] } } })
+      const w = mount(ExerciseAnimation, { props: { spec, view, at, timeline: false, muscles: { main: ['quads', 'glutes'], helps: ['abs'] }, plates: PLATES } })
       cells.push(`<div class="c">${pre(w.html())}</div>`)
     }
   if (TRAIL && !EX)
