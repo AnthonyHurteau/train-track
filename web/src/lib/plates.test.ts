@@ -59,9 +59,10 @@ describe('dumbbellsUsed', () => {
   })
 
   it('knows the one-bell seed exercises without an animation, else assumes a pair', () => {
-    for (const id of ['overhead-triceps-extension', 'one-arm-row', 'wrist-curl', 'reverse-wrist-curl', 'wrist-rotation', 'hammer-tilt'])
+    for (const id of ['overhead-triceps-extension', 'one-arm-row', 'wrist-rotation', 'hammer-tilt'])
       expect(dumbbellsUsed(ex(id)), id).toBe(1)
-    for (const id of ['floor-press', 'seated-overhead-press', 'bulgarian-split-squat', 'my-custom-move'])
+    // wrist curls: one bell per arm
+    for (const id of ['wrist-curl', 'reverse-wrist-curl', 'floor-press', 'seated-overhead-press', 'bulgarian-split-squat', 'my-custom-move'])
       expect(dumbbellsUsed(ex(id)), id).toBe(2)
   })
 })
