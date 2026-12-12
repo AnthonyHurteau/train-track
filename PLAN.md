@@ -97,22 +97,44 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-12, end of session 6)
+## Status (updated 2026-12-12, session 7 in progress)
 
-**Next session:** 16 of the 26 seed exercises have a built-in animation. Still missing (10), in the order
-to build them:
-1. Seated family (needs a bench/seat prop in the rig, `anchor: 'pelvis'` on the seat): seated overhead press,
-   overhead triceps extension, wrist curl, reverse wrist curl, wrist rotations, hammer tilts (forearms on the
-   thighs), gripper (no dumbbell: a hand gripper prop, squeeze = finger flexion).
-2. Bulgarian split squat (rear foot up on a bench: same prop), one-arm row (hand and knee on the bench).
-3. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
+**Next session:** 17 of the 26 seed exercises have a built-in animation. The seated overhead press (on the new
+chair prop) is waiting for the user's OK: get it approved before building the rest. Still missing (9), in order:
+1. Seated family, on the chair: overhead triceps extension (one bell, both hands), wrist curl, reverse wrist
+   curl (forearms on the thighs), gripper (no dumbbell: a hand gripper prop, squeeze = finger flexion).
+2. Standing family (no prop): hammer tilts (arm hanging, per the description), wrist rotations (elbow tucked
+   at the side, bent 90°).
+3. On the chair: Bulgarian split squat (rear foot on the chair seat: `anchor: 'feet'`, `plant: 'near'`, chair
+   behind facing the same way, `facing: 0`, so its seat front is under the rear foot), one-arm row (hand on the chair seat).
+4. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
 For each: check main/helper muscles against standard references (CLAUDE.md), run `audit:figure`, review
 side + 3/4 by eye (arms out where it matters, see the hip lesson below), then get the user's OK.
-Open question for the user: wrist curl / reverse wrist curl as one bell or a pair (descriptions say "the
-bell", picker currently opens on one).
 The user menu is its own task (user's call): do it as a separate piece of work, not bundled.
-State: everything below is committed and pushed (origin/main = 0d56a37); the user is reviewing the
-animations as we go and reports glitches one at a time.
+
+Decisions from the user (2026-12-12, session 7):
+- No bench at home: the seat prop is a **chair** (seat, backrest, four legs), reused for the split squat and
+  the row.
+- Wrist curl / reverse wrist curl: **one bell per arm** (a pair). `dumbbellsUsed` no longer lists them as one
+  bell (237bcc9); seed descriptions ("the bell") left as they are.
+- Hammer tilts and wrist rotations are done **standing**: they moved out of the seated family.
+
+Session 7 (2026-12-12), awaiting the user's review:
+- Chair prop (`AnimationSpec.chair`, `Chair` / `CHAIR` / `chairFaces` in `lib/rig.ts`): `at` = the seat's middle
+  from the anchor point (the pelvis when seated, the planted foot when standing), `facing` turns it about the
+  vertical (0 = backrest behind the figure, 180 = facing it), `height` default 42. Cameras are level, so each
+  box (seat, legs, rear posts split at the seat, backrest panel, front rail) shows at most two upright faces,
+  each a screen rectangle; far to near; muted tones (`CHAIR_FILL` in FigureSvg), drawn behind the whole body
+  (sitting, a foot or a hand on it: the body is always in front; a one-arm row's planted far leg may need the
+  chair split by depth later). Contact shadow includes the chair legs. A chair frame keeps the standard size
+  and is centred on what it holds (`frameBox`).
+- `anchor: 'pelvis'` with a chair: the body's underside (`seatReach`: glutes, trunk base, tops of the thighs)
+  rests on the seat, the pelvis stays put, floor = seat height below, at the standing floor's screen height.
+- Seated overhead press (`animations/seated.ts`): legs solved by 2-bone IK (`seatedLegs`: feet flat at a fixed
+  spot, seat height re-solved with the thighs), sitting tall with the glutes at the backrest; arms shared with
+  the standing press (`PRESS_ARMS`, standing press draws exactly as before). Muscles checked (ExRx: anterior
+  delt target; lateral delt, triceps, traps synergists): seed unchanged.
+  Preview: `EX=seated-overhead-press VIEWS=side,quarter`.
 
 Session 6 (2026-12-12), reviewed by the user as reported below (fixes in response to their notes):
 - Weight picker draws both bells for a pair (fe1fa9e, done by a subagent): back bell offset up-right, 0.92 scale,

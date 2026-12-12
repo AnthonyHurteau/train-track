@@ -8,6 +8,7 @@
  */
 import type { AnimationSpec, Limbs } from '@/lib/rig'
 import { FLOOR } from './floor'
+import { PRESS_ARMS, SEATED } from './seated'
 
 /** Standing legs, feet hip-width, toes slightly out. */
 const STAND: Pick<Limbs, 'thigh' | 'shin' | 'foot' | 'legOut' | 'shinOut' | 'footOut'> = { thigh: 0, shin: 0, foot: 90, legOut: 4, shinOut: 1, footOut: 10 }
@@ -60,9 +61,9 @@ const standingOverheadPress: AnimationSpec = {
   anchor: 'feet',
   dumbbell: { grip: 'pair' },
   keyframes: [
-    // locked out overhead, then the bells down beside the shoulders, elbows out and a little forward
-    { lean: 0, neck: 0, near: { ...STAND, upperArm: 178, forearm: 180, armOut: 14, forearmOut: 6 } },
-    { lean: -2, neck: 0, near: { ...STAND, upperArm: 150, forearm: 178, armOut: 78, forearmOut: 4 } },
+    // locked out overhead, then the bells down beside the shoulders (same arms as the seated press)
+    { lean: 0, neck: 0, near: { ...STAND, upperArm: 0, forearm: 0, ...PRESS_ARMS.top } },
+    { lean: -2, neck: 0, near: { ...STAND, upperArm: 0, forearm: 0, ...PRESS_ARMS.bottom } },
   ],
   tempo: { down: 2, pauseBottom: 0, up: 1, pauseTop: 1 },
 }
@@ -154,6 +155,7 @@ export const BUILT_IN: Record<string, AnimationSpec> = {
   'bent-over-row': bentOverRow,
   'rear-delt-fly': rearDeltFly,
   ...FLOOR,
+  ...SEATED,
 }
 
 /** The exercise's own animation if it looks like a spec, else the built-in one. */

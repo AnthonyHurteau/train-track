@@ -65,9 +65,27 @@ export interface AnimationSpec {
    * `handle`: `across` (palms facing back or forward, default) or `neutral` (palms facing in: hammer grip).
    */
   dumbbell?: Dumbbell
+  /**
+   * A chair. With `anchor: 'pelvis'` the body sits on it: the glutes and the tops of the thighs rest on the
+   * seat, the pelvis stays put across it and the floor is the seat's height below.
+   */
+  chair?: Chair
   /** Top (start) first, bottom last. */
   keyframes: Pose[]
   tempo?: Tempo
+}
+
+/**
+ * A plain four-legged chair with a backrest. `at` is the middle of the seat (x across, z forwards) from
+ * the anchor point: the pelvis when seated, the planted foot when standing, so the same chair can take a
+ * rear foot on its seat (split squat) or a hand (one-arm row). `facing` turns it about the vertical,
+ * degrees: 0 faces the way the figure faces (backrest behind it), 180 faces the figure, 90 faces its right.
+ */
+export interface Chair {
+  at: { x?: number; z: number }
+  facing?: number
+  /** The seat's top above the floor. Default `CHAIR.height`. */
+  height?: number
 }
 
 export interface Dumbbell {
@@ -84,6 +102,9 @@ export interface Vec {
   x: number
   y: number
 }
+
+/** Chair sizes, rig units (about a cm): a dining chair. Half sizes across (`half`) and front to back (`deep`). */
+export const CHAIR = { height: 42, half: 21, deep: 20, seat: 4.6, leg: 1.8, back: 40, rail: 2.2, panel: [17, 37] as const }
 
 export const BONES = {
   torso: 50, neck: 5, headR: 10.5, upperArm: 29, forearm: 26, hand: 4, thigh: 43, shin: 42, foot: 19, heel: 5,
@@ -762,8 +783,114 @@ export function floorReach(b: Body3, hands: 'fist' | 'flat' = 'fist'): number {
   return Math.max(...surfaceReach(b, worldDown(b), hands).map((s) => s.reach))
 }
 
+/**
+ * How far below the pelvis a seated body's underside reaches (world down): the glutes, the base of the
+ * trunk and the tops of the thighs, which is what rests on a seat.
+ */
+export function seatReach(b: Body3): number {
+  const down = worldDown(b)
+  let r = Math.max(...surfaceReach(b, down, 'fist').filter((s) => s.on === 'trunk').map((s) => s.reach))
+  for (const s of [b.left, b.right])
+    for (let i = 0; i <= 6; i++) {
+      // the top of the thigh, as far as a seat's front edge (beyond it the thigh is off the pad)
+      const t = PROFILES.thigh[0]!.t + ((0.4 - PROFILES.thigh[0]!.t) * i) / 6
+      r = Math.max(r, dot(add(s.hip, mul(sub(s.knee, s.hip), t)), down) + sampleProfile(PROFILES.thigh, t).r)
+    }
+  return r
+}
+
+/** One flat face of the chair on screen, back to front. */
+export interface ChairFace {
+  d: string
+  /** `seat` (seat and backrest panel) or `frame` (legs, posts); `End` faces (across the chair) sit in shadow. */
+  tone: 'seat' | 'seatEnd' | 'frame' | 'frameEnd'
+  /** A highlight along the top edge. */
+  rim?: string
+  /** Its screen rectangle. */
+  x0: number
+  x1: number
+  y0: number
+  y1: number
+}
+
+/**
+ * The chair as the camera sees it. Every camera is level, so a box standing upright shows only upright
+ * faces, each a plain rectangle on screen: at most two per box (one along the chair, one across it),
+ * rounded where they meet the silhouette. Boxes are drawn far to near; the rear posts are split at the
+ * seat, so the seat never has to cross them.
+ */
+function chairFaces(chair: Chair, floorY: number, anchor: Vec3, view: View, placeW: (p: Vec3) => Vec, depthW: (p: Vec3) => number): ChairFace[] {
+  const C = CHAIR
+  const seatTop = floorY - (chair.height ?? C.height)
+  const seatLow = seatTop + C.seat
+  const yaw = rad(chair.facing ?? 0)
+  const c = v3(anchor.x + (chair.at.x ?? 0), 0, anchor.z + chair.at.z)
+  // the chair's frame: x across (its own right), z towards where it faces
+  const ax = v3(Math.cos(yaw), 0, -Math.sin(yaw))
+  const az = v3(Math.sin(yaw), 0, Math.cos(yaw))
+  const toW = (x: number, z: number) => add(c, add(mul(ax, x), mul(az, z)))
+  type Box = { x: [number, number]; y: [number, number]; z: [number, number]; mat: 'seat' | 'frame'; r: number }
+  const boxes: Box[] = [{ x: [-C.half, C.half], y: [seatTop, seatLow], z: [-C.deep, C.deep], mat: 'seat', r: 1.4 }]
+  const L = C.leg
+  const lx = C.half - L - 0.4
+  const lz = C.deep - L - 0.4
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) boxes.push({ x: [sx * lx - L, sx * lx + L], y: [seatLow, floorY], z: [sz * lz - L, sz * lz + L], mat: 'frame', r: 0.5 })
+    // rear post, up from the seat to the top of the backrest
+    boxes.push({ x: [sx * lx - L, sx * lx + L], y: [seatTop - C.back, seatTop], z: [-lz - L, -lz + L], mat: 'frame', r: 0.7 })
+  }
+  // backrest panel between the posts, and a rail under the seat at the front
+  boxes.push({ x: [-lx + L, lx - L], y: [seatTop - C.panel[1], seatTop - C.panel[0]], z: [-lz - C.rail / 2, -lz + C.rail / 2], mat: 'seat', r: 1 })
+  boxes.push({ x: [-lx + L, lx - L], y: [seatLow, seatLow + 3.2], z: [lz - 0.9, lz + 0.9], mat: 'frame', r: 0.4 })
+  const vd = viewDir(view)
+  const f = (n: number) => n.toFixed(2)
+  /** A rectangle with its own corner radius on the left and right. */
+  const rect = (x0: number, x1: number, y0: number, y1: number, rl: number, rr: number) => {
+    rl = Math.min(rl, (x1 - x0) / 2, (y1 - y0) / 2)
+    rr = Math.min(rr, (x1 - x0) / 2, (y1 - y0) / 2)
+    return `M${f(x0 + rl)},${f(y0)}H${f(x1 - rr)}Q${f(x1)},${f(y0)} ${f(x1)},${f(y0 + rr)}V${f(y1 - rr)}Q${f(x1)},${f(y1)} ${f(x1 - rr)},${f(y1)}H${f(x0 + rl)}Q${f(x0)},${f(y1)} ${f(x0)},${f(y1 - rl)}V${f(y0 + rl)}Q${f(x0)},${f(y0)} ${f(x0 + rl)},${f(y0)}Z`
+  }
+  const sx = dot(ax, vd)
+  const sz = dot(az, vd)
+  const out: { depth: number; faces: ChairFace[] }[] = []
+  for (const b of boxes) {
+    const y0 = placeW(v3(0, b.y[0], 0)).y
+    const y1 = placeW(v3(0, b.y[1], 0)).y
+    const xs = (pts: Vec3[]) => pts.map((p) => placeW(p).x)
+    // the face along the chair (normal ±x) and the one across it (±z) that turn towards the camera
+    const fx = sx > 0 ? b.x[1] : b.x[0]
+    const fz = sz > 0 ? b.z[1] : b.z[0]
+    const side = Math.abs(sx) > 0.02 ? xs([toW(fx, b.z[0]), toW(fx, b.z[1])]) : null
+    const end = Math.abs(sz) > 0.02 ? xs([toW(b.x[0], fz), toW(b.x[1], fz)]) : null
+    const all = [...(side ?? []), ...(end ?? [])]
+    const x0 = Math.min(...all)
+    const x1 = Math.max(...all)
+    const tone = (e: boolean): ChairFace['tone'] => (b.mat === 'seat' ? (e ? 'seatEnd' : 'seat') : e ? 'frameEnd' : 'frame')
+    const faces: ChairFace[] = []
+    if (side && end) {
+      // the silhouette in the side's tone, the end face over its part, rounded only on the outside
+      const ex0 = Math.min(...end)
+      const ex1 = Math.max(...end)
+      faces.push({ d: rect(x0, x1, y0, y1, b.r, b.r), tone: tone(false), x0, x1, y0, y1 })
+      faces.push({ d: rect(ex0, ex1, y0, y1, ex0 <= x0 + 1e-6 ? b.r : 0, ex1 >= x1 - 1e-6 ? b.r : 0), tone: tone(true), x0: ex0, x1: ex1, y0, y1 })
+    } else faces.push({ d: rect(x0, x1, y0, y1, b.r, b.r), tone: tone(!side), x0, x1, y0, y1 })
+    if (b.mat === 'seat') faces[0]!.rim = `M${f(x0 + b.r)},${f(y0 + 0.9)}H${f(x1 - b.r)}`
+    out.push({ depth: depthW(toW((b.x[0] + b.x[1]) / 2, (b.z[0] + b.z[1]) / 2)), faces })
+  }
+  return out.sort((p, q) => p.depth - q.depth).flatMap((o) => o.faces)
+}
+
+/** Where a chair's legs touch the floor, in the world (for the contact shadow). */
+function chairFeet(chair: Chair, anchor: Vec3): Vec3[] {
+  const yaw = rad(chair.facing ?? 0)
+  const c = v3(anchor.x + (chair.at.x ?? 0), 0, anchor.z + chair.at.z)
+  return [-1, 1].flatMap((x) => [-1, 1].map((z) => add(c, v3(x * CHAIR.half * Math.cos(yaw) + z * CHAIR.deep * Math.sin(yaw), 0, -x * CHAIR.half * Math.sin(yaw) + z * CHAIR.deep * Math.cos(yaw)))))
+}
+
 export interface Figure {
   parts: Part[]
+  /** The chair, if any: drawn behind the body (the body sits on it, or rests a foot or hand on it). */
+  chair?: ChairFace[]
   floor: number
   place: (p: Vec3) => Vec
   depthOf: (p: Vec3) => number
@@ -778,10 +905,11 @@ export interface FigureOptions {
   plant?: AnimationSpec['plant']
   pin?: AnimationSpec['pin']
   hands?: AnimationSpec['hands']
+  chair?: Chair
 }
 /** `figure` for a spec's options. */
 export function figureFor(spec: AnimationSpec, body: Body3, view: View, origin: Vec): Figure {
-  return figure(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands })
+  return figure(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands, chair: spec.chair })
 }
 
 /**
@@ -789,24 +917,30 @@ export function figureFor(spec: AnimationSpec, body: Body3, view: View, origin: 
  * of both) stays put across the floor, and the floor stays at `origin.y + ankleHeight`.
  */
 export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, opts: FigureOptions | AnimationSpec['plant'] = {}): Figure {
-  const { plant = 'both', pin = 'pelvis', hands = 'fist' } = typeof opts === 'string' ? { plant: opts } : opts
+  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair } = typeof opts === 'string' ? { plant: opts } : opts
   const down = worldDown(body)
   const reach = anchor === 'floor' ? surfaceReach(body, down, hands) : []
+  const seated = anchor === 'pelvis' && chair !== undefined
   // world y of the floor (the body frame and the world share the pelvis as origin)
-  const floorY = anchor === 'floor' ? Math.max(...reach.map((s) => s.reach)) : Math.max(soleY(body.left), soleY(body.right))
+  const floorY =
+    anchor === 'floor' ? Math.max(...reach.map((s) => s.reach)) : seated ? seatReach(body) + (chair.height ?? CHAIR.height) : Math.max(soleY(body.left), soleY(body.right))
   const mid2 = (a: Vec3, b: Vec3) => mul(add(a, b), 0.5)
-  let a: P2
+  // the anchor point in the world, put at `origin`: on the floor plane (ankle height) under what stays put
+  let at: Vec3
   if (anchor === 'floor') {
-    const at = toWorld(body, pin === 'feet' ? mid2(body.left.toe, body.right.toe) : pin === 'hands' ? mid2(body.left.hand, body.right.hand) : body.pelvis)
-    a = project(v3(at.x, floorY - BONES.ankleHeight, at.z), view)
-  } else {
+    const w = toWorld(body, pin === 'feet' ? mid2(body.left.toe, body.right.toe) : pin === 'hands' ? mid2(body.left.hand, body.right.hand) : body.pelvis)
+    at = v3(w.x, floorY - BONES.ankleHeight, w.z)
+  } else if (seated) at = v3(0, floorY - BONES.ankleHeight, 0)
+  else {
     const planted = plant === 'near' ? body.left.ankle : plant === 'far' ? body.right.ankle : mid2(body.left.ankle, body.right.ankle)
-    a = project(anchor === 'feet' ? v3(planted.x, floorY - BONES.ankleHeight, planted.z) : body.pelvis, view)
+    at = anchor === 'feet' ? v3(planted.x, floorY - BONES.ankleHeight, planted.z) : body.pelvis
   }
-  const place = (p: Vec3): Vec => {
-    const q = project(toWorld(body, p), view)
+  const a = project(at, view)
+  const placeW = (p: Vec3): Vec => {
+    const q = project(p, view)
     return { x: q.x - a.x + origin.x, y: q.y - a.y + origin.y }
   }
+  const place = (p: Vec3): Vec => placeW(toWorld(body, p))
   const depthOf = (p: Vec3) => project(toWorld(body, p), view).d
   const mid = depthOf(add(body.pelvis, mul(body.spine, BONES.torso / 2)))
   const parts: Part[] = []
@@ -972,7 +1106,9 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     anchor === 'floor'
       ? reach.filter((r) => r.reach > floorY - 4).map((r) => place(r.p).x)
       : [body.left, body.right].flatMap((sd) => [place(sd.heel).x, place(sd.toe).x])
-  return { parts, floor: floorY - a.y + origin.y, place, depthOf, body, toViewer: vd, contact: { x0: Math.min(...xs), x1: Math.max(...xs) } }
+  const chairDraw = chair ? chairFaces(chair, floorY, at, view, placeW, (p) => project(p, view).d) : undefined
+  if (chair) for (const p of chairFeet(chair, at)) xs.push(placeW(v3(p.x, floorY, p.z)).x)
+  return { parts, chair: chairDraw, floor: floorY - a.y + origin.y, place, depthOf, body, toViewer: vd, contact: { x0: Math.min(...xs), x1: Math.max(...xs) } }
 }
 
 // ── Muscles ────────────────────────────────────────────────────────────────
@@ -1236,7 +1372,9 @@ export const FLOOR_ASPECT = 1.5
 export function frameBox(spec: AnimationSpec, view: View, origin: Vec, pad = 6): string {
   const b = BASE_BOX
   const floor = spec.anchor === 'floor'
-  let minX = floor ? Infinity : b.x, maxX = floor ? -Infinity : b.x + b.w, minY = floor ? Infinity : b.y
+  // a chair reaches out past the body: that frame is centred on what it holds instead of on the figure
+  const fit = floor || spec.chair !== undefined
+  let minX = fit ? Infinity : b.x, maxX = fit ? -Infinity : b.x + b.w, minY = floor ? Infinity : b.y
   for (let i = 0; i <= 20; i++) {
     const f = figureFor(spec, solve3(poseAlong(spec.keyframes, i / 20)), view, origin)
     const pts: [Vec3, number][] = [[f.body.head, BONES.headR], [f.body.left.elbow, 5], [f.body.right.elbow, 5], [f.body.left.toe, 4], [f.body.right.toe, 4], [f.body.left.heel, 4], [f.body.right.heel, 4]]
@@ -1249,6 +1387,11 @@ export function frameBox(spec: AnimationSpec, view: View, origin: Vec, pad = 6):
       maxX = Math.max(maxX, q.x + r + pad)
       minY = Math.min(minY, q.y - r - pad)
     }
+    // the chair: every face
+    for (const face of f.chair ?? []) {
+      minX = Math.min(minX, face.x0 - pad)
+      maxX = Math.max(maxX, face.x1 + pad)
+    }
   }
   const bottom = b.y + b.h
   const r1 = (n: number) => Math.round(n * 10) / 10
@@ -1257,6 +1400,12 @@ export function frameBox(spec: AnimationSpec, view: View, origin: Vec, pad = 6):
     const w = Math.max(maxX - minX, (bottom - minY) * FLOOR_ASPECT)
     const cx0 = (minX + maxX) / 2
     return `${r1(cx0 - w / 2)} ${r1(bottom - w / FLOOR_ASPECT)} ${r1(w)} ${r1(w / FLOOR_ASPECT)}`
+  }
+  if (fit) {
+    // the standard frame's shape and size (bigger only if needed), centred on its content, floor put
+    const k = Math.max(1, (bottom - minY) / b.h, (maxX - minX) / b.w)
+    const cx0 = (minX + maxX) / 2
+    return `${r1(cx0 - (b.w * k) / 2)} ${r1(bottom - b.h * k)} ${r1(b.w * k)} ${r1(b.h * k)}`
   }
   const cx = b.x + b.w / 2
   const k = Math.max(1, (bottom - minY) / b.h, (2 * Math.max(cx - minX, maxX - cx)) / b.w)

@@ -11,7 +11,7 @@ import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
 import FigureSvg from '@/components/FigureSvg.vue'
 import MuscleMap from '@/components/MuscleMap.vue'
 import { BUILT_IN } from '@/animations'
-import { bells, figure, frameAt, frameBox, poseAlong, solve3, type Vec } from '@/lib/rig'
+import { bells, figure, figureFor, frameAt, frameBox, poseAlong, solve3, type Vec } from '@/lib/rig'
 
 const OUT = process.env.RENDER_OUT!
 const VIEWS = (process.env.VIEWS ?? 'side,front').split(',') as ('side' | 'quarter' | 'rear' | 'front')[]
@@ -46,7 +46,7 @@ it('renders', () => {
           for (const at of process.env.AT ? AT : [t.down * 0.5, t.down + t.pauseBottom + t.up * 0.5]) {
             n++
             const origin = view === 'side' ? { x: 116, y: 206 } : view === 'quarter' ? { x: 114, y: 206 } : { x: 120, y: 206 }
-            const layout = (sec: number) => figure(solve3(poseAlong(s.keyframes, frameAt(t, sec).depth)), view, s.anchor, origin, s.plant)
+            const layout = (sec: number) => figureFor(s, solve3(poseAlong(s.keyframes, frameAt(t, sec).depth)), view, origin)
             const pts: Vec[][] = []
             for (let i = 0; i < 16; i++) {
               const f = layout(at - i * 0.035)

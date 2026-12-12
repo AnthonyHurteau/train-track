@@ -5,7 +5,7 @@
  * holding them (see `lib/layers`).
  */
 import { computed, useId } from 'vue'
-import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type Figure, type Region, type Vec, type View } from '@/lib/rig'
+import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type ChairFace, type Figure, type Region, type Vec, type View } from '@/lib/rig'
 import { MUSCLES, type Muscle } from '@/lib/types'
 import { handOf, layers, nearSide, type Layer } from '@/lib/layers'
 import BellShape, { type BellPieceDraw } from './BellShape.vue'
@@ -164,6 +164,13 @@ const STEEL = {
   '--steel': 'color-mix(in oklch, var(--fg) 62%, var(--bg-elev))',
   '--steel-lo': 'color-mix(in oklch, var(--fg) 40%, var(--bg-elev))',
 }
+/** The chair: muted, so it stays behind the figure; seat and backrest a touch lighter than the legs; end faces in shadow. */
+const CHAIR_FILL: Record<ChairFace['tone'], string> = {
+  seat: 'color-mix(in oklch, var(--fg) 34%, var(--bg-elev))',
+  seatEnd: 'color-mix(in oklch, var(--fg) 24%, var(--bg-elev))',
+  frame: 'color-mix(in oklch, var(--fg) 30%, var(--bg-elev))',
+  frameEnd: 'color-mix(in oklch, var(--fg) 21%, var(--bg-elev))',
+}
 
 type Part = Figure['parts'][number]
 /**
@@ -249,6 +256,14 @@ const shadowBox = computed(() => {
       <ellipse :cx="shadowBox.cx" :cy="fig.floor + 1" :rx="shadowBox.rx" ry="5" :fill="`url(#shadow${uid})`" />
     </template>
 
+
+    <!-- the chair, behind the body that sits on it -->
+    <g v-if="fig.chair" stroke="var(--bg)" stroke-width="1.1" stroke-linejoin="round">
+      <template v-for="(b, i) in fig.chair" :key="`c${i}`">
+        <path :d="b.d" :fill="CHAIR_FILL[b.tone]" />
+        <path v-if="b.rim" :d="b.rim" stroke="color-mix(in oklch, var(--fg) 48%, var(--bg-elev))" stroke-opacity="0.55" stroke-width="0.9" stroke-linecap="round" fill="none" />
+      </template>
+    </g>
 
     <template v-for="it in items" :key="it.key">
       <g v-if="it.kind === 'run'">
