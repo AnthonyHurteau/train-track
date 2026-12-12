@@ -290,6 +290,13 @@ export const PROFILES: Record<'upperArm' | 'forearm' | 'thigh' | 'shin' | 'foot'
   neck: [{ t: -0.1, r: 6.8 }, { t: 0.5, r: 5.8 }, { t: 1, r: 5.4 }],
 }
 
+/** A profile starting further down the limb, at `t0`. */
+export function trimProfile(prof: Profile, t0: number): Profile {
+  if (t0 <= prof[0]!.t) return prof
+  const { r, s } = sampleProfile(prof, t0)
+  return [{ t: t0, r, s }, ...prof.filter((q) => q.t > t0)]
+}
+
 /** Front of a limb: perpendicular to it, in the sagittal sense. */
 function limbFront(u: Vec3): Vec3 {
   const n = cross(X, u)
@@ -819,7 +826,7 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   const thighsAt = Math.max(...[body.left, body.right].map((s) => depthOf(s.knee) - depthOf(s.hip)))
   const crotch = place(add(body.pelvis, mul(body.spine, -4)))
   const hip = place(add(add(body.pelvis, mul(body.chestN, -2)), mul(body.spine, 1)))
-  const fade = core ? { ...crotch, rx: 32, ry: 20, strength: 1 - 0.4 * smoothstep(6, 36, thighsAt) } : { ...hip, rx: 23, ry: 18, strength: 1 }
+  const fade = core ? { ...crotch, rx: 46, ry: 20, strength: 1 - 0.4 * smoothstep(6, 36, thighsAt) } : { ...hip, rx: 23, ry: 18, strength: 1 }
   for (const [name, s, sg] of [['l', body.left, -1], ['r', body.right, 1]] as const) {
     // Leg: thigh, shin, kneecap, foot (heel + forefoot).
     const fd = norm(sub(s.toe, s.heel))
@@ -829,7 +836,13 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     const thigh = limbFrame(s.hip, s.knee, sg)
     const kneeF = norm(add(thigh.f, shin.f))
     // the top rounds off over the hip, flattening as the thigh comes at the camera
-    const thighPath = limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, 1 - (view === 'front' ? 0.6 : 0.3) * smoothstep(4, 30, Math.abs(depthOf(s.knee) - depthOf(s.hip))))
+    const comeAt = smoothstep(4, 30, Math.abs(depthOf(s.knee) - depthOf(s.hip)))
+    // Legs drawn over the trunk (front, 3/4): a thigh hanging straight down starts below the groin with a
+    // low top (its seam fades into the trunk), so it never domes up over the belly; as it swings at the
+    // camera (squat) it grows back to the full rounded top, which then sits below the belly anyway.
+    const thighProf = legsOver ? trimProfile(PROFILES.thigh, lerp(0.12, PROFILES.thigh[0]!.t, comeAt)) : PROFILES.thigh
+    const thighCap = legsOver ? lerp(0.35, 1 - (view === 'front' ? 0.6 : 0.3), comeAt) : 1 - (view === 'front' ? 0.6 : 0.3) * comeAt
+    const thighPath = limbOutline(s.hip, s.knee, thighProf, view, place, thighCap)
     const shinPath = limbOutline(s.knee, s.ankle, PROFILES.shin, view, place)
     // only lying down do the thigh and shin cross on screen (knees up, seen from the feet)
     const segments = anchor === 'floor' ? { thigh: thighPath, shin: shinPath, near: avgDepth([s.knee, s.ankle]) > avgDepth([s.hip, s.knee]) ? ('shin' as const) : ('thigh' as const) } : undefined
@@ -838,7 +851,7 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
       shinPath,
       ell(add(s.knee, mul(kneeF, 3.4)), [mul(kneeF, 3), mul(lat, 3.6), mul(norm(sub(thigh.u, shin.u)), 3.8)]),
       ...footShapes(s, sg).map((f) => ell(f.c, f.e)),
-    ], core ? { group: 'core', fade, far: false, depth: (legsOver ? mid + 1 : mid - 1) - sg * 0.01, segments } : { group: 'core', fade, depth: mid + sg * -0.5, segments })
+    ], core ? { group: 'core', fade, far: false, depth: (legsOver ? mid + 0.05 : mid - 1) - sg * 0.01, segments } : { group: 'core', fade, depth: mid + sg * -0.5, segments })
     // Arm: upper arm with the deltoid, then forearm and hand. The forearm gets its own outline only
     // when it is in front of the upper arm (a bent arm seen from the front), so it never blobs.
     const ua = limbFrame(s.shoulder, s.elbow, sg)

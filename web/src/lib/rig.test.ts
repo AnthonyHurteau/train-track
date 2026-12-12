@@ -239,6 +239,30 @@ describe('poses and timeline', () => {
   })
 })
 
+describe('hips from the front and 3/4', () => {
+  const ys = (d: string) => (d.match(/-?\d+\.\d+/g) ?? []).map(Number).filter((_, i) => i % 2 === 1)
+  it('standing thighs never dome up over the belly, and share the trunk outline (arms never split them off)', () => {
+    for (const id of ['biceps-curl', 'farmer-hold', 'lateral-raise'])
+      for (const view of ['front', 'quarter'] as const)
+        for (const u of [0, 1]) {
+          const spec = BUILT_IN[id]!
+          const f = figureFor(spec, solve3(poseAlong(spec.keyframes, u)), view, { x: 0, y: 0 })
+          const keys = f.parts.map((p) => p.key)
+          const run = keys.slice(keys.indexOf('trunk'), Math.max(keys.indexOf('leg-l'), keys.indexOf('leg-r')) + 1)
+          expect(run.every((k) => k === 'trunk' || k.startsWith('leg')), `${id} ${view} ${u}: ${run}`).toBe(true)
+          const hipY = f.place(f.body.left.hip).y
+          for (const leg of ['leg-l', 'leg-r']) expect(Math.min(...ys(f.parts.find((p) => p.key === leg)!.paths[0]!)), `${id} ${view} ${leg}`).toBeGreaterThan(hipY)
+        }
+  })
+
+  it('in a deep squat the thigh keeps its full rounded top', () => {
+    const spec = BUILT_IN['goblet-squat']!
+    const f = figureFor(spec, solve3(spec.keyframes.at(-1)!), 'front', { x: 0, y: 0 })
+    const hipY = f.place(f.body.left.hip).y
+    expect(Math.min(...ys(f.parts.find((p) => p.key === 'leg-l')!.paths[0]!))).toBeLessThan(hipY)
+  })
+})
+
 describe('animationFor', () => {
   it("prefers the exercise's own spec, falls back to the built-in", () => {
     const own = { anchor: 'pelvis', keyframes: [stand] }

@@ -124,6 +124,11 @@ Session 6 (2026-12-12), awaiting review:
   fold over themselves (limb seen end-on) fall back to the convex hull of their visible samples.
   Preview: `EX=push-up,plank,floor-press,dead-bug VIEWS=side,quarter` / `EX=side-plank VIEWS=front,quarter`.
 
+- Fix (user report, biceps curl 3/4): thighs domed up over the belly in front/3/4. Cause: hanging forearms
+  sorted between trunk and legs, so the legs got their own hard outline instead of the faded `core` seam.
+  Now legs sit just over the trunk (`mid + 0.05`), a standing thigh starts lower (t 0.12, soft cap) and grows
+  back to the full rounded top as it comes at the camera (squat unchanged), crotch fade widened (rx 46).
+
 Backlog from the user (2026-12-12), not started:
 - User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
   a small colour theme chooser (a few accent palettes swapping `--accent` / `--accent-2` etc. in
