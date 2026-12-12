@@ -55,3 +55,8 @@ export function layers<P extends LayerPart, B extends LayerBell>(parts: P[], bel
   }
   return out
 }
+
+/** The forearm part holding a one-hand bell (`bell-l` → `farm-l`); none for a goblet. */
+export const handOf = (bellKey: string): string | undefined => (bellKey.startsWith('bell-') ? bellKey.replace('bell-', 'farm-') : undefined)
+/** Whether a bell piece from `k0` to `k1` along the handle is on the camera's side of the grip (`toward`: handle · view). */
+export const nearSide = (k0: number, k1: number, toward: number): boolean => (k0 + k1) * toward > 0

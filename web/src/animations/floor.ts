@@ -211,7 +211,14 @@ export function floorPressAt(s: number): Pose {
 }
 
 function floorPress(): AnimationSpec {
-  return { anchor: 'floor', dumbbell: { grip: 'pair' }, keyframes: steps(6, 0, 1, floorPressAt), tempo: { down: 3, pauseBottom: 0, up: 1, pauseTop: 0 } }
+  return {
+    anchor: 'floor',
+    dumbbell: { grip: 'pair' },
+    // 3/4 from the head end: from the feet end the raised knees hide the far arm
+    views: ['side', 'rear'],
+    keyframes: steps(6, 0, 1, floorPressAt),
+    tempo: { down: 3, pauseBottom: 0, up: 1, pauseTop: 0 },
+  }
 }
 
 /** Dead bug: arms up, knees over hips; then the near arm reaches overhead and the far leg straightens out, both just off the floor. */

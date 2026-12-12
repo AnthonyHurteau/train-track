@@ -7,7 +7,7 @@
 import { computed, useId } from 'vue'
 import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type Figure, type Region, type Vec, type View } from '@/lib/rig'
 import { MUSCLES, type Muscle } from '@/lib/types'
-import { layers, type Layer } from '@/lib/layers'
+import { handOf, layers, nearSide, type Layer } from '@/lib/layers'
 import BellShape, { type BellPieceDraw } from './BellShape.vue'
 
 const props = withDefaults(
@@ -119,9 +119,9 @@ const bellDraws = computed<BellDraw[]>(() => {
       })
     const depth = props.fig.depthOf(b.center) + 0.5
     // held in one hand: split at the grip, the half beyond it (and the grip) behind the fist
-    const hand = b.key.startsWith('bell-') ? b.key.replace('bell-', 'farm-') : undefined
+    const hand = handOf(b.key)
     if (!hand) return [{ key: b.key, depth, pieces }]
-    const front = all.map((p) => (p.k0 + p.k1) * toward > 0)
+    const front = all.map((p) => nearSide(p.k0, p.k1, toward))
     return [
       { key: `${b.key}-back`, depth, hand, half: 'back', pieces: pieces.filter((_, i) => !front[i]) },
       { key: `${b.key}-front`, depth, hand, half: 'front', pieces: pieces.filter((_, i) => front[i]) },

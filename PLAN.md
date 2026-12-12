@@ -143,6 +143,12 @@ Session 6 (2026-12-12), awaiting review:
   they hopped over/under the hand, and the far one over the trunk at the top. `lib/layers.ts` now layers a
   one-hand bell around its forearm: far half (beyond the grip) inside the arm run just before the forearm,
   near half right after the run. Goblet still by depth. Bell markup moved to `BellShape.vue`.
+- Floor press 3/4 now from the head end (`rear`): from the feet end the raised knees hid the far arm.
+- `pnpm --filter web audit:figure` (also run by the web `test`): for every built-in, camera and 1% of the
+  rep, how much of each part/bell is visible after occlusion (FigureSvg's draw order). Fails on a "pop"
+  (visibility jumps > 22% between frames) or a moving limb (arm+bell, leg) under 35% visible for > 20% of the
+  rep in a non-side view. Accepted overlaps are listed in `EXPECTED` with why; a canary checks it still
+  catches the old floor-press camera. Run it after any figure change.
 
 Backlog from the user (2026-12-12), not started:
 - User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
