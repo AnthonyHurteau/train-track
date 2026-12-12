@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Edit the plate inventory: handle, collars, and how many plates of each size. */
-import { ref, watch } from 'vue'
+import { ref, toRaw, watch } from 'vue'
 import { Plus, Trash2 } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
@@ -21,7 +21,8 @@ watch(open, async (o) => {
   error.value = ''
   try {
     await training.loadInventory()
-    draft.value = structuredClone(training.inventory!)
+    // toRaw: structuredClone throws on the store's reactive proxy
+    draft.value = structuredClone(toRaw(training.inventory!))
   } catch {
     error.value = 'Could not load your plates.'
   }

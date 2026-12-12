@@ -27,6 +27,9 @@ const strength = computed(() => {
 })
 const mismatch = computed(() => confirm.value.length > 0 && confirm.value !== next.value)
 
+/** Back where the user came from (the settings menu), or Home if they landed here directly. */
+const cancel = () => (window.history.state?.back ? router.back() : router.replace('/'))
+
 async function submit() {
   error.value = ''
   if (next.value.length < 12) return (error.value = 'Use at least 12 characters.')
@@ -77,6 +80,7 @@ async function submit() {
         <Button type="submit" size="lg" class="mt-2 w-full" :loading="loading" :disabled="!current || !next || mismatch">
           Save password
         </Button>
+        <Button v-if="!auth.me?.mustChangePassword" variant="ghost" class="w-full" @click="cancel">Cancel</Button>
       </form>
     </motion.div>
   </main>
