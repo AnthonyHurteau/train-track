@@ -97,13 +97,24 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-12, session 6)
+## Status (updated 2026-12-12, end of session 6)
 
-**Next session:** ask the user to review session 5 + 6 work (below) and the standing animations, then seated
-(bench/seat prop: seated press, overhead triceps extension, wrist work, gripper, bike), Bulgarian split squat,
-one-arm row. The user menu is its own task (user's call): do it as a separate piece of work, not bundled.
+**Next session:** 16 of the 26 seed exercises have a built-in animation. Still missing (10), in the order
+to build them:
+1. Seated family (needs a bench/seat prop in the rig, `anchor: 'pelvis'` on the seat): seated overhead press,
+   overhead triceps extension, wrist curl, reverse wrist curl, wrist rotations, hammer tilts (forearms on the
+   thighs), gripper (no dumbbell: a hand gripper prop, squeeze = finger flexion).
+2. Bulgarian split squat (rear foot up on a bench: same prop), one-arm row (hand and knee on the bench).
+3. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
+For each: check main/helper muscles against standard references (CLAUDE.md), run `audit:figure`, review
+side + 3/4 by eye (arms out where it matters, see the hip lesson below), then get the user's OK.
+Open question for the user: wrist curl / reverse wrist curl as one bell or a pair (descriptions say "the
+bell", picker currently opens on one).
+The user menu is its own task (user's call): do it as a separate piece of work, not bundled.
+State: everything below is committed and pushed (origin/main = 0d56a37); the user is reviewing the
+animations as we go and reports glitches one at a time.
 
-Session 6 (2026-12-12), awaiting review:
+Session 6 (2026-12-12), reviewed by the user as reported below (fixes in response to their notes):
 - Weight picker draws both bells for a pair (fe1fa9e, done by a subagent): back bell offset up-right, 0.92 scale,
   faded; slides in/out with the Pair / One switch. `dumbbellsUsed(exercise)` in `lib/plates.ts`: the animation's
   `dumbbell.grip`, else a list of one-bell seed exercises, else a pair. One-bell exercises now open on "One
