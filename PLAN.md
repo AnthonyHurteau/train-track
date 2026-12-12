@@ -169,10 +169,17 @@ Session 6 (2026-12-12), reviewed by the user as reported below (fixes in respons
   (`lib/pageLeave.ts`, 400 ms fallback).
 
 Backlog from the user (2026-12-12), not started:
-- User menu (one place for settings), its own task: theme mode (light / dark / system; today only a toggle in `lib/theme.ts`),
-  a small colour theme chooser (a few accent palettes swapping `--accent` / `--accent-2` etc. in
-  `styles/main.css`, saved like the theme mode), and the equipment/plates editor (`EquipmentSheet.vue` exists,
-  opened from Home and the weight picker; move or link it there so buying plates has an obvious home).
+- User menu: DONE (branch `worktree-agent-ada02debf3dab5ecd`, awaiting review). `components/UserMenu.vue`:
+  the avatar button in the Home header (replaces the theme / plates / sign-out buttons) opens a "Settings" sheet:
+  theme mode Light / Dark / System (`Segmented`, now with icons), accent palette (Ember default, Ocean, Jade, Iris,
+  Berry; reka RadioGroup swatches, arrow keys work), Plates (summary line, hands over to `EquipmentSheet`; the
+  weight picker link stays), Change password (PasswordView gained Cancel), Sign out. Palettes live in
+  `styles/main.css` as `[data-accent='…']` rules (light + dark; `--ring` / `--glow` derived from `--accent`),
+  so `public/theme-init.js` applies the saved `tt-accent` before first paint; any element with `data-accent`
+  previews that palette (the swatches). Theme/accent changes cross-fade via View Transitions (not with reduced
+  motion). `lib/theme.test.ts` checks every palette's contrast (light: white text on both ends >= 3, accent on
+  cards >= 3; dark: accent on cards >= 4.5) and that the pre-paint script matches the app. Also fixed: the
+  plates editor always showed "Could not load your plates" (structuredClone of the store's reactive proxy).
 
 Session 5 (2026-12-12), awaiting review:
 - Tracking: the user says it works fine so far.

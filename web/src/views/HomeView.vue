@@ -2,11 +2,10 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { motion } from 'motion-v'
-import { ChevronRight, Clock, Dumbbell, Flame, LogOut, Play, Plus } from 'lucide-vue-next'
-import EquipmentSheet from '@/components/EquipmentSheet.vue'
+import { ChevronRight, Clock, Flame, Play, Plus } from 'lucide-vue-next'
 import { useTraining } from '@/stores/training'
 import Button from '@/components/ui/Button.vue'
-import ThemeToggle from '@/components/ThemeToggle.vue'
+import UserMenu from '@/components/UserMenu.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
 import { useAuth } from '@/stores/auth'
 import { useLibrary } from '@/stores/library'
@@ -31,7 +30,6 @@ const greeting = computed(() => {
 })
 
 const training = useTraining()
-const platesOpen = ref(false)
 // Hidden while leaving for /session, or it flashes on the outgoing page.
 const starting = ref(false)
 const resume = computed(() => (training.active && !starting.value ? training.workout : undefined))
@@ -43,11 +41,6 @@ function start(id: string) {
   training.start(id)
   router.push('/session')
 }
-
-async function logout() {
-  await auth.logout()
-  router.replace('/login')
-}
 </script>
 
 <template>
@@ -57,23 +50,7 @@ async function logout() {
         <p class="text-sm text-fg-muted">{{ greeting }}</p>
         <h1 class="font-display text-2xl font-bold capitalize">{{ auth.me?.username }}</h1>
       </div>
-      <div class="flex gap-2">
-        <ThemeToggle />
-        <button
-          class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg"
-          aria-label="Plates"
-          @click="platesOpen = true"
-        >
-          <Dumbbell class="size-5" />
-        </button>
-        <button
-          class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg"
-          aria-label="Sign out"
-          @click="logout"
-        >
-          <LogOut class="size-5" />
-        </button>
-      </div>
+      <UserMenu />
     </header>
 
     <motion.button
@@ -145,6 +122,5 @@ async function logout() {
         </motion.div>
       </div>
     </section>
-    <EquipmentSheet v-model:open="platesOpen" />
   </main>
 </template>

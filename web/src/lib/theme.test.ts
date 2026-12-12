@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { readFileSync } from 'node:fs'
+import initScript from '../../public/theme-init.js?raw'
+import { ACCENTS } from './theme'
+
+// read from disk: vitest stubs out CSS imports, `?raw` included
+const css = readFileSync(`${__dirname}/../styles/main.css`, 'utf8')
 
 /** Controllable `prefers-color-scheme: dark` media query. */
 function stubMatchMedia(dark: boolean) {
@@ -12,7 +18,8 @@ function stubMatchMedia(dark: boolean) {
     addListener: () => {},
     removeListener: () => {},
   }
-  vi.stubGlobal('matchMedia', vi.fn(() => mql))
+  const still = { ...mql, media: '(prefers-reduced-motion: reduce)', matches: false }
+  vi.stubGlobal('matchMedia', vi.fn((q: string) => (q.includes('reduced-motion') ? still : mql)))
   return (next: boolean) => {
     mql.matches = next
     listeners.forEach((fn) => fn({ matches: next }))
@@ -26,6 +33,7 @@ async function load() {
   return mod.useTheme()
 }
 
+const accentAttr = () => document.documentElement.dataset.accent
 const isDark = () => document.documentElement.classList.contains('dark')
 const themeColor = () => document.querySelector('meta[name="theme-color"]')!.getAttribute('content')
 
@@ -33,6 +41,8 @@ describe('theme', () => {
   beforeEach(() => {
     localStorage.clear()
     document.documentElement.className = ''
+    delete document.documentElement.dataset.accent
+    delete (document as { startViewTransition?: unknown }).startViewTransition
     document.head.innerHTML = '<meta name="theme-color" content="">'
   })
 
@@ -79,5 +89,137 @@ describe('theme', () => {
     toggle()
     await nextTick()
     expect([mode.value, isDark()]).toEqual(['system', false])
+  })
+
+  it('setMode picks a mode outright, saved; system keeps following the OS', async () => {
+    const setOs = stubMatchMedia(false)
+    const { mode, setMode } = await load()
+    setMode('dark')
+    expect([mode.value, isDark(), localStorage.getItem('tt-theme')]).toEqual(['dark', true, 'dark'])
+    setOs(false)
+    await nextTick()
+    expect(isDark()).toBe(true) // forced dark ignores the OS
+    setMode('system')
+    expect(isDark()).toBe(false)
+    setOs(true)
+    await nextTick()
+    expect(isDark()).toBe(true)
+  })
+
+  it('accent defaults to ember, is saved, restored, and junk falls back', async () => {
+    stubMatchMedia(false)
+    let t = await load()
+    expect([t.accent.value, accentAttr()]).toEqual(['ember', 'ember'])
+    t.setAccent('jade')
+    expect([accentAttr(), localStorage.getItem('tt-accent')]).toEqual(['jade', 'jade'])
+
+    t = await load()
+    expect(t.accent.value).toBe('jade')
+
+    localStorage.setItem('tt-accent', 'neon')
+    localStorage.setItem('tt-theme', 'sepia')
+    t = await load()
+    expect([t.accent.value, t.mode.value, accentAttr()]).toEqual(['ember', 'system', 'ember'])
+  })
+
+  it('cross-fades with a view transition, applying the change inside it', async () => {
+    stubMatchMedia(false)
+    const seen: string[] = []
+    const startViewTransition = vi.fn((cb: () => void) => {
+      cb()
+      seen.push(`${accentAttr()}:${isDark()}`) // the "after" snapshot sees the new look
+    })
+    Object.assign(document, { startViewTransition })
+    const { setAccent, setMode } = await load()
+    setAccent('iris')
+    setMode('dark')
+    setMode('dark') // no change, no transition
+    expect(seen).toEqual(['iris:false', 'iris:true'])
+  })
+
+  it('no view transition for reduced motion', async () => {
+    stubMatchMedia(false)
+    vi.stubGlobal('matchMedia', vi.fn((q: string) => ({ matches: q.includes('reduced-motion'), addEventListener() {}, removeEventListener() {} })))
+    const startViewTransition = vi.fn()
+    Object.assign(document, { startViewTransition })
+    const { setAccent } = await load()
+    setAccent('ocean')
+    expect(startViewTransition).not.toHaveBeenCalled()
+    expect(accentAttr()).toBe('ocean')
+  })
+
+  it('the pre-paint script (no flash) matches what the app applies', async () => {
+    for (const [theme, os, accent] of [['system', true, 'berry'], ['light', true, 'ocean'], ['dark', false, null], [null, false, null]] as const) {
+      localStorage.clear()
+      if (theme) localStorage.setItem('tt-theme', theme)
+      if (accent) localStorage.setItem('tt-accent', accent)
+      stubMatchMedia(os)
+      document.documentElement.className = ''
+      delete document.documentElement.dataset.accent
+      new Function(initScript)()
+      const before = [isDark(), accentAttr(), themeColor()]
+      await load()
+      expect([isDark(), accentAttr(), themeColor()]).toEqual(before)
+    }
+  })
+})
+
+/** WCAG relative luminance of an `oklch(L C H)` colour (gamut-clipped sRGB). */
+function luminance(c: number[]) {
+  const [L = 0, C = 0, H = 0] = c
+  const h = (H * Math.PI) / 180
+  const a = C * Math.cos(h), b = C * Math.sin(h)
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
+  const clip = (x: number) => Math.min(1, Math.max(0, x))
+  const r = clip(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)
+  const g = clip(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)
+  const bl = clip(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+}
+const contrast = (x: number[], y: number[]) => {
+  const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p) as [number, number]
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** The `--name: oklch(...)` values of every rule whose selector list contains `selector` (later rules win). */
+function tokens(selector: string) {
+  const out: Record<string, number[]> = {}
+  for (const [, sel = '', body = ''] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^}]*)\}/g)) {
+    if (!sel.split(',').some((s) => s.trim() === selector)) continue
+    for (const [, k = '', v = ''] of body.matchAll(/(--[\w-]+):\s*oklch\(([\d.\s]+)\)/g)) out[k] = v.trim().split(/\s+/).map(Number)
+  }
+  return out
+}
+/** One colour token of a rule; fails the test if the rule doesn't set it. */
+function color(selector: string, name: string) {
+  const c = tokens(selector)[name]
+  expect(c, `${selector} ${name}`).toHaveLength(3)
+  return c!
+}
+
+describe('accent palettes', () => {
+  const white = [0.99, 0, 0]
+
+  it.each(ACCENTS.map((a) => a.id))('%s has light and dark colours that read', (id) => {
+    const [lightBg, darkBg] = [color(':root', '--bg-elev'), color('.dark', '--bg-elev')]
+    const light = (n: string) => color(`[data-accent='${id}']`, n)
+    const dark = (n: string) => color(`.dark[data-accent='${id}']`, n)
+    // light: white button text on both gradient ends, accent text/links on the cards
+    expect(contrast(white, light('--accent'))).toBeGreaterThanOrEqual(3)
+    expect(contrast(white, light('--accent-2'))).toBeGreaterThanOrEqual(3)
+    expect(contrast(light('--accent'), lightBg)).toBeGreaterThanOrEqual(3)
+    // dark: accent text on the cards; white button text no worse than the original ember
+    expect(contrast(dark('--accent'), darkBg)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(dark('--accent-2'), darkBg)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(white, dark('--accent'))).toBeGreaterThanOrEqual(2.55)
+  })
+
+  it('every palette in the CSS is offered, and ember is the default', () => {
+    const ids = [...css.matchAll(/^\[data-accent='(\w+)'\]/gm)].map((m) => m[1])
+    expect(ids.sort()).toEqual(ACCENTS.map((a) => a.id).sort())
+    expect(color(':root', '--accent')).toEqual(color(`[data-accent='ember']`, '--accent'))
+    expect(color('.dark', '--accent')).toEqual(color(`.dark[data-accent='ember']`, '--accent'))
   })
 })

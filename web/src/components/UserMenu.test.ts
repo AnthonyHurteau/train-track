@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { defineComponent, nextTick } from 'vue'
+import UserMenu from './UserMenu.vue'
+import { useAuth } from '@/stores/auth'
+import { useTraining } from '@/stores/training'
+import { useTheme } from '@/lib/theme'
+import { mockFetch } from '@/__tests__/helpers'
+
+const Stub = defineComponent({ render: () => null })
+let wrapper: VueWrapper | undefined
+
+beforeEach(() => {
+  localStorage.clear()
+  useTheme().setMode('system')
+  useTheme().setAccent('ember')
+})
+afterEach(() => {
+  wrapper?.unmount()
+  document.body.innerHTML = ''
+  vi.useRealTimers()
+})
+
+async function mountMenu() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAuth().me = { username: 'sam', mustChangePassword: false }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: ['/', '/login', '/password'].map((path) => ({ path, component: Stub })),
+  })
+  await router.push('/')
+  wrapper = mount(UserMenu, { global: { plugins: [pinia, router] }, attachTo: document.body })
+  await wrapper.get('button[aria-label="Settings"]').trigger('click')
+  await flushPromises()
+  return { router, dialog: () => document.querySelector<HTMLElement>('[role="dialog"]') }
+}
+
+const click = async (el: Element | null | undefined) => {
+  ;(el as HTMLElement).click()
+  await flushPromises()
+}
+const buttonWith = (root: ParentNode, text: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.includes(text))
+
+describe('UserMenu', () => {
+  it('the avatar opens the settings sheet with the user', async () => {
+    const { dialog } = await mountMenu()
+    expect(wrapper!.text()).toBe('S')
+    expect(dialog()?.textContent).toContain('Settings')
+    expect(dialog()?.textContent).toContain('sam')
+  })
+
+  it('picks the theme mode', async () => {
+    const { dialog } = await mountMenu()
+    await click(dialog()!.querySelector('[role="radio"][aria-checked="false"]:not([data-accent])')) // Light
+    expect(useTheme().mode.value).toBe('light')
+    await click(buttonWith(dialog()!, 'Dark'))
+    expect([useTheme().mode.value, document.documentElement.classList.contains('dark')]).toEqual(['dark', true])
+    expect(buttonWith(dialog()!, 'Dark')!.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('picks the accent; each swatch previews its own palette', async () => {
+    const { dialog } = await mountMenu()
+    const swatches = [...dialog()!.querySelectorAll<HTMLElement>('[role="radio"][data-accent]')]
+    expect(swatches.map((s) => s.dataset.accent)).toEqual(['ember', 'ocean', 'jade', 'iris', 'berry'])
+    expect(swatches[0]!.getAttribute('aria-checked')).toBe('true')
+    await click(swatches[3]!)
+    expect([useTheme().accent.value, document.documentElement.dataset.accent, localStorage.getItem('tt-accent')]).toEqual(['iris', 'iris', 'iris'])
+    expect(swatches[3]!.getAttribute('aria-checked')).toBe('true')
+    expect(swatches[0]!.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('shows the equipment summary and hands over to the plates editor', async () => {
+    const { dialog } = await mountMenu()
+    expect(dialog()!.textContent).toContain('Handle, collars and plates you own')
+    useTraining().inventory = { handleKg: 2, collarsKg: 0.5, dumbbells: 2, plates: [{ kg: 5, count: 4 }, { kg: 2.5, count: 4 }] }
+    await nextTick()
+    expect(dialog()!.textContent).toContain('Handle 2 kg · 8 plates')
+
+    vi.useFakeTimers()
+    mockFetch()
+    buttonWith(dialog()!, 'Plates')!.click()
+    await nextTick()
+    vi.advanceTimersByTime(300)
+    vi.useRealTimers()
+    await flushPromises()
+    const titles = [...document.querySelectorAll('[role="dialog"] h2')].map((h) => h.textContent)
+    expect(titles).toEqual(['Plates'])
+    // the editor opens on a copy of the store's inventory (once failed: structuredClone of a reactive proxy)
+    const sheet = document.querySelector('[role="dialog"]')!
+    expect(sheet.textContent).not.toContain('Could not load')
+    expect(sheet.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('2')
+  })
+
+  it('change password and sign out', async () => {
+    let { router, dialog } = await mountMenu()
+    vi.useFakeTimers()
+    buttonWith(dialog()!, 'Change password')!.click()
+    vi.advanceTimersByTime(300)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/password')
+
+    wrapper!.unmount()
+    document.body.innerHTML = ''
+    ;({ router, dialog } = await mountMenu())
+    const calls = mockFetch({ status: 204 })
+    await click(buttonWith(dialog()!, 'Sign out'))
+    expect(calls[0]!.url).toContain('/auth/logout')
+    expect(useAuth().me).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/login')
+  })
+})

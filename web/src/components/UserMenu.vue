@@ -1,0 +1,160 @@
+<script setup lang="ts">
+/**
+ * The user menu: the one place for settings. An avatar button (Home header) opens a sheet with the
+ * look (theme mode, accent palette), the equipment (plates editor) and the account.
+ */
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
+import { motion } from 'motion-v'
+import { Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sun } from 'lucide-vue-next'
+import Sheet from '@/components/ui/Sheet.vue'
+import Segmented from '@/components/ui/Segmented.vue'
+import EquipmentSheet from '@/components/EquipmentSheet.vue'
+import { ACCENTS, useTheme, type AccentId, type ThemeMode } from '@/lib/theme'
+import { formatKg } from '@/lib/plates'
+import { useAuth } from '@/stores/auth'
+import { useTraining } from '@/stores/training'
+
+const open = ref(false)
+const platesOpen = ref(false)
+const auth = useAuth()
+const training = useTraining()
+const router = useRouter()
+const theme = useTheme()
+
+const name = computed(() => auth.me?.username ?? '')
+const initial = computed(() => name.value.charAt(0).toUpperCase() || '?')
+
+const modes: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor },
+]
+const mode = computed({ get: () => theme.mode.value, set: theme.setMode })
+const accent = computed({ get: () => theme.accent.value, set: (a: AccentId) => theme.setAccent(a) })
+
+/** "Handle 2 kg · 12 plates", once the inventory is loaded (it is after a session or a visit to the editor). */
+const equipment = computed(() => {
+  const inv = training.inventory
+  if (!inv) return 'Handle, collars and plates you own'
+  const plates = inv.plates.reduce((n, p) => n + p.count, 0)
+  return `Handle ${formatKg(inv.handleKg)} kg · ${plates} plate${plates === 1 ? '' : 's'}`
+})
+
+/** Hand over to another sheet once this one has slid away, so they don't stack. */
+function then(go: () => void) {
+  open.value = false
+  setTimeout(go, 220)
+}
+const editPlates = () => then(() => (platesOpen.value = true))
+const changePassword = () => then(() => router.push('/password'))
+
+async function logout() {
+  open.value = false
+  await auth.logout()
+  router.replace('/login')
+}
+</script>
+
+<template>
+  <button
+    class="group relative grid size-11 place-items-center rounded-2xl ring-1 ring-border transition hover:ring-accent/50 active:scale-95"
+    aria-label="Settings"
+    aria-haspopup="dialog"
+    :aria-expanded="open"
+    @click="open = true"
+  >
+    <span class="grid size-8 place-items-center rounded-xl bg-gradient-accent font-display text-sm font-bold text-white shadow-glow transition group-hover:brightness-110">
+      {{ initial }}
+    </span>
+  </button>
+
+  <Sheet v-model:open="open" title="Settings">
+    <div class="space-y-7 pb-5">
+      <div class="flex items-center gap-3">
+        <span class="grid size-12 place-items-center rounded-2xl bg-gradient-accent font-display text-xl font-bold text-white shadow-glow">
+          {{ initial }}
+        </span>
+        <div class="min-w-0">
+          <p class="truncate font-display text-lg font-semibold capitalize">{{ name }}</p>
+          <p class="text-sm text-fg-muted">Signed in</p>
+        </div>
+      </div>
+
+      <section aria-labelledby="menu-look">
+        <h3 id="menu-look" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Appearance</h3>
+        <Segmented v-model="mode" :options="modes" label="Theme" />
+        <RadioGroupRoot
+          v-model="accent"
+          aria-label="Accent colour"
+          orientation="horizontal"
+          class="mt-3 grid grid-cols-5 gap-2 rounded-2xl bg-surface p-2 ring-1 ring-border"
+        >
+          <RadioGroupItem
+            v-for="a in ACCENTS"
+            :key="a.id"
+            :value="a.id"
+            :data-accent="a.id"
+            class="group flex flex-col items-center gap-1.5 rounded-xl py-2 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <span class="relative grid size-10 place-items-center">
+              <motion.span
+                v-if="accent === a.id"
+                layout-id="accent-ring"
+                class="absolute -inset-1 rounded-full ring-2 ring-accent"
+                :transition="{ type: 'spring', stiffness: 480, damping: 34 }"
+              />
+              <span class="size-10 rounded-full bg-gradient-accent shadow-glow transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-105 group-active:scale-95" />
+              <RadioGroupIndicator force-mount class="absolute grid place-items-center text-white">
+                <motion.span
+                  v-if="accent === a.id"
+                  :initial="{ scale: 0.3, opacity: 0 }"
+                  :animate="{ scale: 1, opacity: 1 }"
+                  :transition="{ type: 'spring', stiffness: 600, damping: 26 }"
+                >
+                  <Check class="size-5 drop-shadow-sm" stroke-width="3" />
+                </motion.span>
+              </RadioGroupIndicator>
+            </span>
+            <span
+              class="text-[11px] font-medium transition-colors"
+              :class="accent === a.id ? 'text-fg' : 'text-fg-muted group-hover:text-fg'"
+            >{{ a.label }}</span>
+          </RadioGroupItem>
+        </RadioGroupRoot>
+      </section>
+
+      <section aria-labelledby="menu-gear">
+        <h3 id="menu-gear" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Equipment</h3>
+        <button
+          class="group flex w-full items-center gap-3 rounded-2xl bg-surface p-3 text-left ring-1 ring-border transition hover:ring-accent/50"
+          @click="editPlates"
+        >
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-bg-elev text-accent ring-1 ring-border"><Dumbbell class="size-5" /></span>
+          <span class="min-w-0 flex-1">
+            <span class="block font-medium">Plates</span>
+            <span class="block truncate text-sm text-fg-muted">{{ equipment }}</span>
+          </span>
+          <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
+        </button>
+      </section>
+
+      <section aria-labelledby="menu-account">
+        <h3 id="menu-account" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Account</h3>
+        <div class="divide-y divide-border overflow-hidden rounded-2xl bg-surface ring-1 ring-border">
+          <button class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="changePassword">
+            <KeyRound class="size-5 text-fg-muted" />
+            <span class="flex-1 font-medium">Change password</span>
+            <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
+          </button>
+          <button class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-danger transition hover:bg-bg-elev" @click="logout">
+            <LogOut class="size-5" />
+            <span class="flex-1 font-medium">Sign out</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </Sheet>
+  <EquipmentSheet v-model:open="platesOpen" />
+</template>
