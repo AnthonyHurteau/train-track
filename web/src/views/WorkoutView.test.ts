@@ -50,6 +50,11 @@ describe('WorkoutView', () => {
     expect(wrapper.text()).toContain('3 × 10–12')
   })
 
+  it('has the settings menu button', async () => {
+    const { wrapper } = await mountAt('w1')
+    expect(wrapper.find('button[aria-label="Settings"]').exists()).toBe(true)
+  })
+
   it('split a superset and save sends the new block structure', async () => {
     const { wrapper, lib } = await mountAt('w1')
     await button(wrapper, 'Edit').trigger('click')

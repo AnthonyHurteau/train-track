@@ -19,6 +19,7 @@ import { useLibrary } from '@/stores/library'
 import { ApiError } from '@/lib/api'
 import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
 import type { Equipment, ExerciseInput, Tracking } from '@/lib/types'
+import UserMenu from '@/components/UserMenu.vue'
 
 const props = defineProps<{ id: string }>()
 const lib = useLibrary()
@@ -115,9 +116,12 @@ async function confirmDelete() {
       <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back" @click="router.back()">
         <ArrowLeft class="size-5" />
       </button>
-      <div v-if="saved && !editing" class="flex gap-1">
-        <Button variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
-        <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
+      <div class="flex items-center gap-2">
+        <div v-if="saved && !editing" class="flex gap-1">
+          <Button variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
+          <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
+        </div>
+        <UserMenu />
       </div>
     </nav>
 

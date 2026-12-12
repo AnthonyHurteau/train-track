@@ -22,6 +22,7 @@ import {
   sameWorkout, unlinkAfter,
 } from '@/lib/workout-edit'
 import type { Block, BlockItem, Exercise, Workout } from '@/lib/types'
+import UserMenu from '@/components/UserMenu.vue'
 
 const props = defineProps<{ id: string }>()
 const lib = useLibrary()
@@ -174,10 +175,13 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
       <RouterLink to="/workouts" class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back to workouts">
         <ArrowLeft class="size-5" />
       </RouterLink>
-      <div v-if="saved && !editing" class="flex gap-1">
-        <Button variant="ghost" size="icon" aria-label="Duplicate" :loading="duplicating" @click="duplicate"><Copy class="size-5" /></Button>
-        <Button variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
-        <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
+      <div class="flex items-center gap-2">
+        <div v-if="saved && !editing" class="flex gap-1">
+          <Button variant="ghost" size="icon" aria-label="Duplicate" :loading="duplicating" @click="duplicate"><Copy class="size-5" /></Button>
+          <Button variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
+          <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
+        </div>
+        <UserMenu />
       </div>
     </nav>
 

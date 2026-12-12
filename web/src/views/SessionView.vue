@@ -25,6 +25,7 @@ import { dumbbellsUsed, formatKg } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
 import type { LoggedSet, SessionLog } from '@/lib/types'
+import UserMenu from '@/components/UserMenu.vue'
 
 const router = useRouter()
 const lib = useLibrary()
@@ -185,6 +186,7 @@ function close() {
         >
           <ChevronLeft class="size-5" />
         </button>
+        <UserMenu />
       </header>
 
       <div class="mt-4 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">

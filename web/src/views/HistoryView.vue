@@ -9,6 +9,7 @@ import { useTraining } from '@/stores/training'
 import { byDay, dayKey, monthGrid, weekStreak } from '@/lib/history'
 import { formatClock, summarize } from '@/lib/session'
 import type { SessionLog } from '@/lib/types'
+import UserMenu from '@/components/UserMenu.vue'
 
 const t = useTraining()
 const error = ref('')
@@ -43,7 +44,10 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
 
 <template>
   <main class="mx-auto max-w-lg px-5 pt-6 pb-32">
-    <h1 class="font-display text-3xl font-bold">History</h1>
+    <header class="flex items-center justify-between">
+      <h1 class="font-display text-3xl font-bold">History</h1>
+      <UserMenu />
+    </header>
 
     <div class="mt-5 grid grid-cols-3 gap-3">
       <div class="rounded-2xl bg-bg-elev p-3 ring-1 ring-border">

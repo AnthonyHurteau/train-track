@@ -49,6 +49,11 @@ describe('HistoryView', () => {
     expect(wrapper.text()).toContain('2sessions this month')
   })
 
+  it('has the settings menu button', async () => {
+    const { wrapper } = await mountHistory([])
+    expect(wrapper.find('button[aria-label="Settings"]').exists()).toBe(true)
+  })
+
   it('opens a session and deletes it', async () => {
     const { wrapper } = await mountHistory([log('1', 8)])
     await wrapper.findAll('button').find((b) => b.text().includes('Push'))!.trigger('click')

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserMenu from '@/components/UserMenu.vue'
 import { computed, ref } from 'vue'
 import { motion } from 'motion-v'
 import { ChevronRight, Plus, Search } from 'lucide-vue-next'
@@ -20,9 +21,12 @@ const keysUsing = (id: string) => lib.usedIn(id).map((w) => w.key)
   <main class="mx-auto max-w-lg px-5 pt-6 pb-32">
     <header class="mb-5 flex items-center justify-between">
       <h1 class="font-display text-3xl font-bold tracking-tight">Exercises</h1>
-      <RouterLink to="/exercises/new" class="grid size-11 place-items-center rounded-2xl bg-surface ring-1 ring-border transition hover:ring-accent/50 active:scale-95" aria-label="New exercise">
-        <Plus class="size-5" />
-      </RouterLink>
+      <div class="flex gap-2">
+        <RouterLink to="/exercises/new" class="grid size-11 place-items-center rounded-2xl bg-surface ring-1 ring-border transition hover:ring-accent/50 active:scale-95" aria-label="New exercise">
+          <Plus class="size-5" />
+        </RouterLink>
+        <UserMenu />
+      </div>
     </header>
 
     <label class="mb-3 flex items-center gap-2 rounded-2xl bg-surface px-4 ring-1 ring-border transition focus-within:bg-bg-elev focus-within:ring-2 focus-within:ring-accent">

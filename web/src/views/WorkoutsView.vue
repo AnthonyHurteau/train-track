@@ -6,6 +6,7 @@ import KeyBadge from '@/components/KeyBadge.vue'
 import RotationSheet from '@/components/editor/RotationSheet.vue'
 import { useLibrary } from '@/stores/library'
 import { estimateWorkoutMin, summarizeBlocks } from '@/lib/format'
+import UserMenu from '@/components/UserMenu.vue'
 
 const lib = useLibrary()
 const rotationOpen = ref(false)
@@ -16,13 +17,16 @@ const inRotation = (id: string) => lib.rotation.order.includes(id)
   <main class="mx-auto max-w-lg px-5 pt-6 pb-32">
     <header class="mb-6 flex items-center justify-between">
       <h1 class="font-display text-3xl font-bold tracking-tight">Workouts</h1>
-      <RouterLink
-        to="/workouts/new"
-        class="grid size-11 place-items-center rounded-2xl bg-surface text-fg ring-1 ring-border transition hover:ring-accent/50 active:scale-95"
-        aria-label="New workout"
-      >
-        <Plus class="size-5" />
-      </RouterLink>
+      <div class="flex gap-2">
+        <RouterLink
+          to="/workouts/new"
+          class="grid size-11 place-items-center rounded-2xl bg-surface text-fg ring-1 ring-border transition hover:ring-accent/50 active:scale-95"
+          aria-label="New workout"
+        >
+          <Plus class="size-5" />
+        </RouterLink>
+        <UserMenu />
+      </div>
     </header>
 
     <button

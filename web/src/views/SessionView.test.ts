@@ -61,6 +61,11 @@ describe('SessionView', () => {
     expect(wrapper.find('h1').text()).toBe('Floor press') // still on the set
   })
 
+  it('has the settings menu button during a session', async () => {
+    const { wrapper } = await mountSession()
+    expect(wrapper.find('button[aria-label="Settings"]').exists()).toBe(true)
+  })
+
   it('prefills from last time and shows the plates', async () => {
     const { wrapper } = await mountSession()
     expect(wrapper.find('h1').text()).toBe('Floor press')
