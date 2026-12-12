@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useElementVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import FigureSvg from './FigureSvg.vue'
 import { useClock } from '@/lib/clock'
-import { PHASES, bells, effort, figureFor, frameBox, frameAt, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
+import { PHASES, bells, effort, heldItems, figureFor, frameBox, frameAt, loopFrame, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
 import type { Muscle, Tempo } from '@/lib/types'
 
 const props = withDefaults(
@@ -39,20 +39,25 @@ const tempo = computed(() => props.tempo ?? props.spec.tempo ?? { down: 2, pause
 const durations = computed(() => phaseDurations(tempo.value))
 /** Seconds into the loop. Reduced motion holds the bottom of the rep. */
 const seconds = computed(() => (props.at !== undefined ? props.at : reduced.value === 'reduce' ? durations.value.down : (now.value - start) / 1000))
-const frame = computed(() => frameAt(tempo.value, seconds.value))
+/** A rep's frame from the tempo, or a loop's (pedalling) at its even pace. */
+const frameOf = (sec: number) => (props.spec.loop ? loopFrame(props.spec.loop, sec) : frameAt(tempo.value, sec))
+const frame = computed(() => frameOf(seconds.value))
 
 const ORIGIN = computed(() => (props.view === 'side' ? { x: 116, y: 206 } : props.view === 'quarter' ? { x: 114, y: 206 } : { x: 120, y: 206 }))
 /** Fixed for the whole animation; bigger only for movements that reach outside the standing frame. */
 const viewBox = computed(() => frameBox(props.spec, props.view, ORIGIN.value))
 const layout = (sec: number) => {
-  const body = solve3(poseAlong(props.spec.keyframes, frameAt(tempo.value, sec).depth))
+  const body = solve3(poseAlong(props.spec.keyframes, frameOf(sec).depth))
   return figureFor(props.spec, body, props.view, ORIGIN.value)
 }
 const fig = computed(() => layout(seconds.value))
-const bellList = computed(() => (props.spec.dumbbell ? bells(fig.value.body, props.spec.dumbbell.grip, props.spec.dumbbell.handle, props.plates, props.fixedKg) : []))
+const bellList = computed(() => heldItems(props.spec, fig.value.body, props.plates, props.fixedKg))
 
 /** 0 at rest, 1 at the hardest point (bottom and drive): a wide range so the flex reads. */
-const pulse = computed(() => Math.min(1, Math.max(0, (effort(frame.value) - 0.35) / 0.65)))
+const pulse = computed(() =>
+  // a loop works steadily: a little surge with each pedal stroke (two per turn)
+  props.spec.loop ? 0.6 + 0.25 * Math.abs(Math.sin(2 * Math.PI * frame.value.repT)) : Math.min(1, Math.max(0, (effort(frame.value) - 0.35) / 0.65)),
+)
 const glow = computed(() => [
   // helpers: a pale wash that breathes a little; main movers: dim at rest, full at the hardest point
   ...(props.muscles?.helps ?? []).map((muscle) => ({ muscle, strength: 0.12 + 0.13 * pulse.value })),
@@ -99,7 +104,7 @@ defineExpose({ frame })
     <button type="button" class="block w-full cursor-pointer" :aria-label="paused ? 'Play animation' : 'Pause animation'" @click="paused = !paused">
       <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trails="trails" :view-box="viewBox" />
     </button>
-    <div v-if="timeline" class="mt-2 flex gap-1.5" aria-hidden="true">
+    <div v-if="timeline && !spec.loop" class="mt-2 flex gap-1.5" aria-hidden="true">
       <div v-for="b in bars" :key="b.p" class="min-w-0" :style="{ flex: b.flex }">
         <div class="h-1 overflow-hidden rounded-full bg-border">
           <div class="h-full rounded-full bg-gradient-accent" :style="{ width: `${b.fill * 100}%` }" />

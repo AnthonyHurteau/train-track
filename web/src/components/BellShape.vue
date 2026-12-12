@@ -41,6 +41,11 @@ const hexEdges = (p: BellPieceDraw) =>
   [-0.5, 0.5].map((k) => ({ x1: p.x - half(p), x2: p.x + half(p), y: p.y + k * p.ry }))
 const hexFace = (f: NonNullable<BellPieceDraw['face']>, scale = 1) => pts(HEX.map(([c, s]) => [f.x + c * f.rx * scale, f.y + s * f.ry * scale]))
 const EDGE = 'color-mix(in oklab, var(--accent-2) 55%, black)'
+/** Turns drawn across a coil spring seen from the side. */
+const COIL_TURNS = 4
+/** The bike's tubes and flywheel: muted like the chair, so the figure stays in front. */
+const FRAME = 'color-mix(in oklch, var(--fg) 30%, var(--bg-elev))'
+const FRAME_FACE = 'color-mix(in oklch, var(--fg) 24%, var(--bg-elev))'
 </script>
 
 <template>
@@ -60,10 +65,22 @@ const EDGE = 'color-mix(in oklab, var(--accent-2) 55%, black)'
       v-else
       :x="p.x - p.w / 2" :y="p.y - p.h / 2" :width="p.w" :height="p.h" :rx="p.rx" :ry="p.ry"
       :transform="`rotate(${p.rot} ${p.x} ${p.y})`"
-      :fill="p.kind === 'plate' ? `url(#iron${uid})` : p.kind === 'grip' ? 'var(--steel-lo)' : 'var(--steel)'"
+      :fill="p.kind === 'plate' ? `url(#iron${uid})` : p.kind === 'grip' ? 'var(--steel-lo)' : p.kind === 'frame' ? FRAME : 'var(--steel)'"
       :stroke="p.kind === 'plate' ? 'color-mix(in oklab, var(--accent-2) 55%, black)' : 'color-mix(in oklch, var(--fg) 25%, var(--bg))'" stroke-width="0.5"
     />
-    <template v-if="p.face && p.kind !== 'hex'">
+    <g v-if="p.kind === 'coil'" :transform="`rotate(${p.rot} ${p.x} ${p.y})`">
+      <line v-for="k in COIL_TURNS" :key="k" :x1="p.x + (k / (COIL_TURNS + 1) - 0.5) * (p.w - 2 * p.rx)" :x2="p.x + (k / (COIL_TURNS + 1) - 0.5) * (p.w - 2 * p.rx)" :y1="p.y - p.ry" :y2="p.y + p.ry" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.35" />
+    </g>
+    <template v-if="p.face && p.kind === 'frame'">
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" :fill="FRAME_FACE" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.5" />
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.82" :ry="p.face.ry * 0.82" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="none" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-opacity="0.5" stroke-width="0.5" />
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.16" :ry="p.face.ry * 0.16" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="var(--steel)" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.4" />
+    </template>
+    <template v-else-if="p.face && p.kind === 'coil'">
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="var(--steel)" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.45" />
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.5" :ry="p.face.ry * 0.5" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="var(--bg)" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.4" />
+    </template>
+    <template v-else-if="p.face && p.kind !== 'hex'">
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="color-mix(in oklab, var(--accent) 82%, white)" stroke="color-mix(in oklab, var(--accent-2) 55%, black)" stroke-width="0.45" />
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.72" :ry="p.face.ry * 0.72" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="none" stroke="color-mix(in oklab, var(--accent-2) 70%, black)" stroke-opacity="0.35" stroke-width="0.6" />
     </template>

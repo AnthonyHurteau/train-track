@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
+import { BUILT_IN } from '.'
+import { bikePose } from './bike'
+import { BASE_BOX, BIKE, BONES, bikeFloor, bikePieces, figureFor, frameBox, loopFrame, pedalAt, poseAlong, solve3 } from '@/lib/rig'
+
+const origin = { x: 116, y: 206 }
+const bike = BUILT_IN['bike']!
+
+describe('stationary bike', () => {
+  it('is a built-in loop on the bike, the last keyframe the same as the first', () => {
+    expect(bike.bike).toBe(true)
+    expect(bike.anchor).toBe('pelvis')
+    expect(bike.loop).toBeGreaterThan(0)
+    const first = bike.keyframes[0]!
+    const last = bike.keyframes.at(-1)!
+    expect(last.crank! - first.crank!).toBe(360)
+    for (const k of ['thigh', 'shin', 'upperArm'] as const) expect(last.near[k]).toBeCloseTo(first.near[k], 6)
+  })
+
+  it('a loop runs at an even pace, round and round', () => {
+    expect(loopFrame(2, 0.5).depth).toBeCloseTo(0.25, 9)
+    expect(loopFrame(2, 2.5).depth).toBeCloseTo(0.25, 9)
+    expect(loopFrame(2, -0.5).depth).toBeCloseTo(0.75, 9)
+  })
+
+  it('keeps both feet on the pedals all the way round', () => {
+    for (let i = 0; i <= 32; i++) {
+      const u = i / 32
+      const b = solve3(poseAlong(bike.keyframes, u))
+      for (const [s, side, a] of [[b.left, -1, b.crank], [b.right, 1, b.crank + 180]] as const) {
+        const p = pedalAt(b, a, side)
+        // the ankle 6 above and 9 behind its pedal, within a unit between the solved keyframes
+        expect(Math.hypot(s.ankle.y - (p.y - 6), s.ankle.z - (p.z - 9)), `${u}`).toBeLessThan(1)
+      }
+    }
+  })
+
+  it('the pedals go round the bottom bracket, opposite each other', () => {
+    const b = solve3(bikePose(90))
+    const near = pedalAt(b, 90, -1)
+    const far = pedalAt(b, 270, 1)
+    const floor = bikeFloor(b)
+    expect(near.y).toBeCloseTo(floor - BIKE.bb.h, 6)
+    expect(near.z - far.z).toBeCloseTo(2 * BIKE.crank, 6)
+  })
+
+  it('hands on the bar, the glutes on the saddle, the floor where it is standing', () => {
+    const f = figureFor(bike, solve3(bike.keyframes[0]!), 'side', origin)
+    expect(f.floor).toBeCloseTo(origin.y + BONES.ankleHeight, 6)
+    const b = f.body
+    const barY = bikeFloor(b) - BIKE.bar.h
+    expect(Math.abs(b.left.hand.y - barY)).toBeLessThan(3)
+    expect(Math.abs(b.left.hand.z - BIKE.bar.z)).toBeLessThan(3)
+  })
+
+  it('draws the bike between the legs: frame behind the near leg, in front of the far one', () => {
+    const pieces = bikePieces(solve3(bike.keyframes[0]!))
+    expect(pieces.every((p) => p.key.startsWith('bike-') && p.pieces && p.bias !== undefined)).toBe(true)
+    const crank = pieces.find((p) => p.key === 'bike-crank-1')!
+    expect(crank.bias).toBeGreaterThan(-2)
+    const html = mount(ExerciseAnimation, { props: { spec: bike, at: 0.3 } }).html()
+    expect(html).not.toMatch(/NaN/)
+    // no rep timeline for a loop
+    expect(html).not.toContain('Lower')
+  })
+
+  it('frames the bike and rider at the standard shape', () => {
+    const [, y, w, h] = frameBox(bike, 'side', origin).split(' ').map(Number) as [number, number, number, number]
+    expect(y + h).toBeCloseTo(BASE_BOX.y + BASE_BOX.h, 0)
+    expect(w / h).toBeCloseTo(BASE_BOX.w / BASE_BOX.h, 2)
+  })
+})

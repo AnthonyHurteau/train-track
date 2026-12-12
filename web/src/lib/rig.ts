@@ -25,6 +25,18 @@ export interface Limbs {
   shinOut?: number
   /** Toe-out, degrees. */
   footOut?: number
+  /**
+   * Forearm rotation, degrees from the neutral (hammer) grip, where the thumb points along the forearm's
+   * front and the palm faces the body's middle: + supinates (palm turns forwards, then up when the
+   * forearm is level), − pronates.
+   */
+  twist?: number
+  /** Wrist flexion, degrees: + bends the hand towards the palm, − back (extension). */
+  wrist?: number
+  /** Wrist deviation, degrees: + towards the thumb (radial), − towards the little finger (ulnar). */
+  wristDev?: number
+  /** How far the fingers open from a fist, 0..1 (a hand gripper's handles pushed apart at 1). */
+  fingers?: number
 }
 
 export interface Pose {
@@ -37,6 +49,8 @@ export interface Pose {
    * back needs no roll: `lean` past 90 tips the torso down, with the limbs at their world angles.
    */
   roll?: number
+  /** On the bike: the near pedal's crank angle, degrees from straight up, forwards (the far one is opposite). */
+  crank?: number
 }
 
 /** `rear`: 3/4 from behind-left (from the head end for a body lying on its back). */
@@ -62,7 +76,9 @@ export interface AnimationSpec {
   plant?: 'both' | 'near' | 'far'
   /**
    * `goblet`: one bell upright in both hands at the chest. `pair`: one in each hand. `near`: left hand only.
-   * `handle`: `across` (palms facing back or forward, default) or `neutral` (palms facing in: hammer grip).
+   * `handle`: `across` (palms facing back or forward, default), `neutral` (across the fist, towards the
+   * thumb: palms facing in, a hammer grip, unless the pose twists the forearm) or `end`: like `neutral`
+   * but held at one end, the rest of the bell sticking out past the thumb (hammer tilts, wrist rotations).
    */
   dumbbell?: Dumbbell
   /**
@@ -70,6 +86,26 @@ export interface AnimationSpec {
    * seat, the pelvis stays put across it and the floor is the seat's height below.
    */
   chair?: Chair
+  /**
+   * `hands`: a close-up on the forearms, hands and bells, for wrist and grip work where the rest of the
+   * body holds still. Default: the whole body.
+   */
+  frame?: 'body' | 'hands'
+  /**
+   * A hand gripper in the near hand: two handles in a V from a coil spring above the thumb, squeezed by
+   * the fingers (`Limbs.fingers`: 0 closed, 1 open).
+   */
+  gripper?: boolean
+  /**
+   * A stationary bike (with `anchor: 'pelvis'`): the glutes on its saddle, `BIKE.saddle` above the floor;
+   * the bike is drawn from the poses' `crank` angle.
+   */
+  bike?: boolean
+  /**
+   * A continuous loop of this many seconds (pedalling) instead of a rep: the keyframes play forwards
+   * round and round, the last one the same as the first. The tempo is then unused.
+   */
+  loop?: number
   /** Top (start) first, bottom last. */
   keyframes: Pose[]
   tempo?: Tempo
@@ -90,7 +126,7 @@ export interface Chair {
 
 export interface Dumbbell {
   grip: 'goblet' | 'pair' | 'near'
-  handle?: 'across' | 'neutral'
+  handle?: 'across' | 'neutral' | 'end'
 }
 
 export interface Vec3 {
@@ -107,7 +143,7 @@ export interface Vec {
 export const CHAIR = { height: 42, half: 21, deep: 20, seat: 4.6, leg: 1.8, back: 40, rail: 2.2, panel: [17, 37] as const }
 
 export const BONES = {
-  torso: 50, neck: 5, headR: 10.5, upperArm: 29, forearm: 26, hand: 4, thigh: 43, shin: 42, foot: 19, heel: 5,
+  torso: 50, neck: 5, headR: 10.5, upperArm: 29, forearm: 26, hand: 5.5, thigh: 43, shin: 42, foot: 19, heel: 5,
   ankleHeight: 6, shoulderHalf: 16.5, hipHalf: 8.5,
 }
 
@@ -142,7 +178,7 @@ export const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
   return t * t * (3 - 2 * t)
 }
-const LIMB_KEYS = ['upperArm', 'forearm', 'thigh', 'shin', 'foot', 'armOut', 'forearmOut', 'legOut', 'shinOut', 'footOut'] as const
+const LIMB_KEYS = ['upperArm', 'forearm', 'thigh', 'shin', 'foot', 'armOut', 'forearmOut', 'legOut', 'shinOut', 'footOut', 'twist', 'wrist', 'wristDev', 'fingers'] as const
 
 export function limbsOf(p: Pose, side: 'near' | 'far'): Limbs {
   return side === 'near' ? p.near : { ...p.near, ...p.far }
@@ -156,6 +192,7 @@ export function lerpPose(a: Pose, b: Pose, t: number): Pose {
   }
   const pose: Pose = { lean: lerp(a.lean, b.lean, t), neck: lerp(a.neck, b.neck, t), near: l(a.near, b.near), far: l(limbsOf(a, 'far'), limbsOf(b, 'far')) }
   if (a.roll !== undefined || b.roll !== undefined) pose.roll = lerp(a.roll ?? 0, b.roll ?? 0, t)
+  if (a.crank !== undefined || b.crank !== undefined) pose.crank = lerp(a.crank ?? 0, b.crank ?? 0, t)
   return pose
 }
 
@@ -174,6 +211,14 @@ export interface Side3 {
   elbow: Vec3
   wrist: Vec3
   hand: Vec3
+  /** The hand's own frame: along it (wrist to knuckles), towards the thumb, out of the palm. Unit vectors. */
+  handU: Vec3
+  thumb: Vec3
+  palm: Vec3
+  /** Forearm rotation from neutral, degrees (`Limbs.twist`): the forearm's muscles turn with it. */
+  twist: number
+  /** `Limbs.fingers`: 0 a fist, 1 open around a gripper. */
+  fingers: number
   hip: Vec3
   knee: Vec3
   ankle: Vec3
@@ -194,6 +239,8 @@ export interface Body3 {
   right: Side3
   /** Pose `roll`: the body's frame is turned in the world by this much (see `worldDown`). */
   roll: number
+  /** `Pose.crank`. */
+  crank: number
 }
 
 function side3(p: Pose, which: 'near' | 'far', pelvis: Vec3, spine: Vec3, chestN: Vec3): Side3 {
@@ -204,12 +251,24 @@ function side3(p: Pose, which: 'near' | 'far', pelvis: Vec3, spine: Vec3, chestN
   const elbow = add(shoulder, mul(limbDir(l.upperArm, l.armOut ?? 0, s), BONES.upperArm))
   const fdir = limbDir(l.forearm, l.forearmOut ?? l.armOut ?? 0, s)
   const wrist = add(elbow, mul(fdir, BONES.forearm))
-  const hand = add(wrist, mul(fdir, BONES.hand))
+  // the hand: neutral = thumb along the forearm's front, palm to the body's middle; then the forearm's
+  // twist, the wrist's flexion (about the thumb axis) and deviation (about the palm's normal)
+  const fa = limbFrame(elbow, wrist, s)
+  const tw = rad(l.twist ?? 0)
+  const thumb0 = add(mul(fa.f, Math.cos(tw)), mul(fa.o, Math.sin(tw)))
+  const palm0 = add(mul(fa.o, -Math.cos(tw)), mul(fa.f, Math.sin(tw)))
+  const fl = rad(l.wrist ?? 0)
+  const u1 = add(mul(fa.u, Math.cos(fl)), mul(palm0, Math.sin(fl)))
+  const palm1 = add(mul(palm0, Math.cos(fl)), mul(fa.u, -Math.sin(fl)))
+  const dv = rad(l.wristDev ?? 0)
+  const handU = norm(add(mul(u1, Math.cos(dv)), mul(thumb0, Math.sin(dv))))
+  const thumb = norm(add(mul(thumb0, Math.cos(dv)), mul(u1, -Math.sin(dv))))
+  const hand = add(wrist, mul(handU, BONES.hand))
   const hip = add(pelvis, mul(X, s * BONES.hipHalf))
   const knee = add(hip, mul(limbDir(l.thigh, l.legOut ?? 0, s), BONES.thigh))
   const ankle = add(knee, mul(limbDir(l.shin, l.shinOut ?? l.legOut ?? 0, s), BONES.shin))
   const fd = footDir(l.foot, l.footOut ?? 0, s)
-  return { shoulder, elbow, wrist, hand, hip, knee, ankle, heel: add(ankle, mul(fd, -BONES.heel)), toe: add(ankle, mul(fd, BONES.foot)) }
+  return { shoulder, elbow, wrist, hand, handU, thumb, palm: norm(palm1), twist: l.twist ?? 0, fingers: l.fingers ?? 0, hip, knee, ankle, heel: add(ankle, mul(fd, -BONES.heel)), toe: add(ankle, mul(fd, BONES.foot)) }
 }
 
 /** Forward kinematics with the pelvis at the origin. */
@@ -222,7 +281,7 @@ export function solve3(p: Pose): Body3 {
   const headUp = v3(0, -Math.cos(h), Math.sin(h))
   const headFwd = v3(0, Math.sin(h), Math.cos(h))
   const head = add(neckBase, mul(headUp, BONES.neck + BONES.headR))
-  return { pelvis, spine, chestN, neckBase, head, headUp, headFwd, left: side3(p, 'near', pelvis, spine, chestN), right: side3(p, 'far', pelvis, spine, chestN), roll: p.roll ?? 0 }
+  return { pelvis, spine, chestN, neckBase, head, headUp, headFwd, left: side3(p, 'near', pelvis, spine, chestN), right: side3(p, 'far', pelvis, spine, chestN), roll: p.roll ?? 0, crank: p.crank ?? 0 }
 }
 
 /**
@@ -583,6 +642,10 @@ export interface Bell {
   plates?: number[]
   /** A fixed (non-modular) dumbbell of this weight: hex rubber heads on a steel grip, no plates. */
   fixedKg?: number
+  /** Its pieces as they are (a gripper's handles and spring, a bike's tubes), instead of a dumbbell's. */
+  pieces?: BellPiece[]
+  /** Added to its depth when layered with the body (the bike's frame sits between the legs). */
+  bias?: number
 }
 
 /**
@@ -600,7 +663,8 @@ const BELL_SIDE: { k0: number; k1: number; r: number; kind: BellPiece['kind'] }[
 const BELL_HALF = 18.2
 
 export interface BellPiece {
-  kind: 'grip' | 'collar' | 'plate' | 'bar' | 'hex'
+  /** `coil`: a coil spring (steel turns; a ring with a hole end-on). */
+  kind: 'grip' | 'collar' | 'plate' | 'bar' | 'hex' | 'coil' | 'frame'
   /** Along the axis from the bell's centre, k0 < k1. */
   k0: number
   k1: number
@@ -626,6 +690,8 @@ export function hexSize(kg: number): { r: number; w: number } {
 }
 /** Half the grip of a fixed dumbbell: the heads start here. */
 const HEX_GRIP = 6.4
+/** Held at one end (`handle: 'end'`): the fist's centre is this far in from the end of the grip. */
+const END_HOLD = 3.6
 
 /** One side of a bell loaded with `plates` (kg, inside out): inner collar, the plates, spin-lock nut, bar end. */
 function loadedSide(plates: number[]): { k0: number; k1: number; r: number; kind: BellPiece['kind'] }[] {
@@ -642,6 +708,7 @@ function loadedSide(plates: number[]): { k0: number; k1: number; r: number; kind
 
 /** The bell's coaxial cylinders, both sides: the generic bell scaled to its plate size, or its actual plates. */
 export function bellPieces(b: Bell): BellPiece[] {
+  if (b.pieces) return b.pieces
   if (b.fixedKg !== undefined) {
     const { r, w } = hexSize(b.fixedKg)
     return [
@@ -681,13 +748,149 @@ export function bells(b: Body3, grip: Dumbbell['grip'], handle: Dumbbell['handle
     const under = fixedKg !== undefined ? HEX_GRIP + 1.4 : plates ? 7.2 + 1.4 : 11
     return [{ key: 'bell', center: add(top, v3(0, under, 1.5)), axis: v3(0, 1, 0), ...sz }]
   }
-  const one = (s: Side3, k: string): Bell => ({
-    key: k,
-    center: s.hand,
-    axis: handle === 'neutral' ? limbFront(norm(sub(s.hand, s.wrist))) : X,
-    ...sized(9),
-  })
+  const one = (s: Side3, k: string): Bell => {
+    const sz = sized(9)
+    if (handle === 'across') return { key: k, center: s.hand, axis: X, ...sz }
+    // held at one end: the fist (half as wide as `END_HOLD`) against the inner collar of the far head
+    const grip = fixedKg !== undefined ? HEX_GRIP : 6 * (plates ? 1 : sz.plateR / 9)
+    const off = handle === 'end' ? Math.max(0, grip - END_HOLD) : 0
+    return { key: k, center: add(s.hand, mul(s.thumb, off)), axis: s.thumb, ...sz }
+  }
   return grip === 'near' ? [one(b.left, 'bell-l')] : [one(b.left, 'bell-l'), one(b.right, 'bell-r')]
+}
+
+/** Hand gripper sizes, rig units: handle length and radius, how far the finger handle swings out at `fingers` 1. */
+export const GRIPPER = { len: 13, r: 1.5, open: 6, spring: 2, closed: 2.4 }
+
+/** The direction the gripper's finger handle moves away from the palm handle: out along the hand and off the palm. */
+function gripperSqueeze(s: Side3): Vec3 {
+  return norm(add(s.handU, s.palm))
+}
+
+/**
+ * A hand gripper in the near hand as coaxial pieces the bell renderer draws: the palm handle against the
+ * heel of the hand, the finger handle under the curled fingers (pushed out by `fingers`), both running
+ * along the thumb axis down through the fist, joined above the thumb by a steel coil spring whose axis
+ * stands square to the V. Keys `bell-l:…`, so they layer with the hand like a held bell.
+ */
+export function gripperPieces(b: Body3): Bell[] {
+  const s = b.left
+  const sq = gripperSqueeze(s)
+  const w = s.thumb
+  const palmAt = add(add(s.wrist, mul(s.handU, 4.8)), mul(s.palm, 1.2))
+  const top = 6.4 // the spring sits this far up the thumb axis from the fist
+  const bottom = 9
+  const spring = add(add(palmAt, mul(sq, GRIPPER.closed / 2)), mul(w, top + GRIPPER.spring))
+  const gap = GRIPPER.closed + GRIPPER.open * s.fingers
+  const handle = (key: string, from: Vec3, to: Vec3): Bell => {
+    const d = sub(to, from)
+    const L = len(d)
+    const wire = 3.2
+    return {
+      key,
+      center: mul(add(from, to), 0.5),
+      axis: norm(d),
+      plateR: GRIPPER.r,
+      halfLen: L / 2,
+      pieces: [
+        { kind: 'collar', k0: -L / 2, k1: -L / 2 + wire, r: 0.7 },
+        { kind: 'plate', k0: -L / 2 + wire, k1: L / 2, r: GRIPPER.r },
+      ],
+    }
+  }
+  const springAxis = norm(cross(w, sq))
+  return [
+    handle('bell-l:palm', add(spring, mul(sq, -0.9)), add(palmAt, mul(w, -bottom))),
+    handle('bell-l:fingers', add(spring, mul(sq, 0.9)), add(add(palmAt, mul(sq, gap)), mul(w, -bottom))),
+    { key: 'bell-l:spring', center: spring, axis: springAxis, plateR: GRIPPER.spring, halfLen: 1.4, pieces: [{ kind: 'coil', k0: -1.4, k1: 1.4, r: GRIPPER.spring }] },
+  ]
+}
+
+/** Everything held or used for a spec: its dumbbells (with these plates or fixed weight), a gripper, the bike. */
+export function heldItems(spec: AnimationSpec, b: Body3, plates?: number[], fixedKg?: number): Bell[] {
+  return [
+    ...(spec.dumbbell ? bells(b, spec.dumbbell.grip, spec.dumbbell.handle, plates, fixedKg) : []),
+    ...(spec.gripper ? gripperPieces(b) : []),
+    ...(spec.bike ? bikePieces(b) : []),
+  ]
+}
+
+/**
+ * Stationary bike sizes, rig units (about a cm), forwards (z) from the pelvis and heights above the floor:
+ * saddle top, bottom bracket (`bb`), crank length, handlebar, flywheel, the base's two feet (z) and half
+ * width (`foot`), and the pedals' distance out from the middle.
+ */
+export const BIKE = {
+  saddle: 89,
+  bb: { z: 20, h: 28 },
+  crank: 17,
+  bar: { z: 52, h: 95, half: 21 },
+  head: { z: 46, h: 76 },
+  wheel: { z: 60, h: 32, r: 20, w: 4 },
+  base: [-16, 78] as const,
+  foot: 22,
+  pedalOut: 14,
+}
+
+/** The floor's height (y, the body frame) under a body sitting on the bike: the saddle is under the glutes. */
+export function bikeFloor(b: Body3): number {
+  return trunkReach(b) + BIKE.saddle
+}
+
+/** A crank's pedal (where the ball of the foot pushes) for a crank angle, near (−1) or far (+1) side. */
+export function pedalAt(b: Body3, crank: number, side: 1 | -1): Vec3 {
+  const floor = bikeFloor(b)
+  const a = rad(crank)
+  return v3(side * BIKE.pedalOut, floor - BIKE.bb.h - BIKE.crank * Math.cos(a), BIKE.bb.z + BIKE.crank * Math.sin(a))
+}
+
+/**
+ * The bike as coaxial pieces the bell renderer draws, in the body frame: saddle, seat tube, down tube and
+ * column to the handlebar, the flywheel (a disc square to the figure's side), the base, and the cranks and
+ * pedals at the body's `crank` angle. The frame (in the middle) layers behind the trunk and the near leg
+ * and in front of the far leg; the near crank and pedal just behind the near leg.
+ */
+export function bikePieces(b: Body3): Bell[] {
+  const floor = bikeFloor(b)
+  const at = (x: number, h: number, z: number) => v3(x, floor - h, z)
+  const tube = (key: string, from: Vec3, to: Vec3, r: number, bias = -2): Bell => {
+    const d = sub(to, from)
+    const L = len(d)
+    return { key: `bike-${key}`, center: mul(add(from, to), 0.5), axis: norm(d), plateR: r, halfLen: L / 2, bias, pieces: [{ kind: 'frame', k0: -L / 2, k1: L / 2, r }] }
+  }
+  const bb = at(0, BIKE.bb.h, BIKE.bb.z)
+  const head = at(0, BIKE.head.h, BIKE.head.z)
+  const bar = at(0, BIKE.bar.h, BIKE.bar.z)
+  const w = BIKE.wheel
+  const out: Bell[] = [
+    tube('base', at(0, 3, BIKE.base[0]), at(0, 3, BIKE.base[1]), 2.4),
+    ...BIKE.base.map((z, i) => tube(`foot${i}`, at(-BIKE.foot, 2, z), at(BIKE.foot, 2, z), 2)),
+    tube('upright', bb, at(0, 3, BIKE.bb.z), 2.6),
+    tube('stay', bb, at(0, w.h, w.z), 2),
+    tube('fork', at(0, w.h, w.z), at(0, 3, w.z + 6), 2.2),
+    { key: 'bike-wheel', center: at(0, w.h, w.z), axis: X, plateR: w.r, halfLen: w.w / 2, bias: -2, pieces: [{ kind: 'frame', k0: -w.w / 2, k1: w.w / 2, r: w.r }] },
+    tube('seat', at(0, BIKE.saddle - 3, -3), bb, 2.2),
+    tube('down', bb, head, 2.6),
+    tube('column', head, bar, 2.2),
+    tube('bar', add(bar, v3(-BIKE.bar.half, 0, 0)), add(bar, v3(BIKE.bar.half, 0, 0)), 1.6, -3),
+    tube('saddle', at(0, BIKE.saddle - 2.6, -11), at(0, BIKE.saddle - 2.6, 9), 2.6),
+  ]
+  for (const side of [-1, 1] as const) {
+    const p = pedalAt(b, side === -1 ? b.crank : b.crank + 180, side)
+    const arm = side * (BIKE.pedalOut - 5)
+    const bias = side === -1 ? -0.6 : -2.4
+    out.push(
+      tube(`crank${side}`, v3(arm, bb.y, bb.z), v3(arm, p.y, p.z), 1.4, bias),
+      tube(`pedal${side}`, v3(side * (BIKE.pedalOut - 4.5), p.y, p.z), v3(side * (BIKE.pedalOut + 4.5), p.y, p.z), 1.6, bias),
+    )
+  }
+  return out
+}
+
+/** A loop's frame (`AnimationSpec.loop`): the keyframes straight through, at an even pace, over and over. */
+export function loopFrame(period: number, sec: number): Frame {
+  const repT = (((sec % period) + period) % period) / period
+  return { phase: 'down', phaseT: repT, depth: repT, repT }
 }
 
 /**
@@ -731,11 +934,14 @@ function footShapes(s: Side3, sg: 1 | -1): Ell[] {
 function handShapes(s: Side3, sg: 1 | -1, kind: 'fist' | 'flat', down: Vec3): Ell[] {
   const fa = limbFrame(s.elbow, s.wrist, sg)
   if (kind === 'fist') {
-    const palmW = fa.f // palm faces across the forearm; its width runs front to back
+    // in the hand's frame: its width runs towards the thumb, the curled fingers sit on the palm side
+    const { handU: u, thumb: w, palm: o } = s
+    // opening, the curled fingers move out with the gripper's finger handle
+    const open = mul(gripperSqueeze(s), GRIPPER.open * s.fingers * 0.75)
     return [
-      { c: add(s.wrist, mul(fa.u, 3.4)), e: [mul(fa.u, 3.8), mul(palmW, 3.5), mul(fa.o, 1.7)] },
-      ...FINGERS.map((g): Ell => ({ c: add(add(add(s.wrist, mul(fa.u, g.u)), mul(palmW, g.w)), mul(fa.o, -0.4)), e: [mul(fa.u, g.len), mul(palmW, g.r), mul(fa.o, 1.5)] })),
-      { c: add(add(s.wrist, mul(fa.u, 2.8)), mul(palmW, 3.1)), e: [mul(norm(add(fa.u, mul(palmW, 0.6))), 3), mul(palmW, 1.1), mul(fa.o, 1.1)] },
+      { c: add(s.wrist, mul(u, 3.4)), e: [mul(u, 3.8), mul(w, 3.5), mul(o, 1.7)] },
+      ...FINGERS.map((g): Ell => ({ c: add(add(add(add(s.wrist, mul(u, g.u)), mul(w, g.w)), mul(o, 0.4)), open), e: [mul(u, g.len), mul(w, g.r), mul(o, 1.5)] })),
+      { c: add(add(s.wrist, mul(u, 2.8)), mul(w, 3.1)), e: [mul(norm(add(u, mul(w, 0.6))), 3), mul(w, 1.1), mul(o, 1.1)] },
     ]
   }
   const up = mul(down, -1)
@@ -814,9 +1020,14 @@ export function floorReach(b: Body3, hands: 'fist' | 'flat' = 'fist'): number {
  * How far below the pelvis a seated body's underside reaches (world down): the glutes, the base of the
  * trunk and the tops of the thighs, which is what rests on a seat.
  */
+/** How far the trunk's underside (the glutes) reaches below the pelvis: on a bike saddle, only that rests. */
+export function trunkReach(b: Body3): number {
+  return Math.max(...surfaceReach(b, worldDown(b), 'fist').filter((s) => s.on === 'trunk').map((s) => s.reach))
+}
+
 export function seatReach(b: Body3): number {
   const down = worldDown(b)
-  let r = Math.max(...surfaceReach(b, down, 'fist').filter((s) => s.on === 'trunk').map((s) => s.reach))
+  let r = trunkReach(b)
   for (const s of [b.left, b.right])
     for (let i = 0; i <= 6; i++) {
       // the top of the thigh, as far as a seat's front edge (beyond it the thigh is off the pad)
@@ -933,10 +1144,11 @@ export interface FigureOptions {
   pin?: AnimationSpec['pin']
   hands?: AnimationSpec['hands']
   chair?: Chair
+  bike?: boolean
 }
 /** `figure` for a spec's options. */
 export function figureFor(spec: AnimationSpec, body: Body3, view: View, origin: Vec): Figure {
-  return figure(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands, chair: spec.chair })
+  return figure(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands, chair: spec.chair, bike: spec.bike })
 }
 
 /**
@@ -944,20 +1156,26 @@ export function figureFor(spec: AnimationSpec, body: Body3, view: View, origin: 
  * of both) stays put across the floor, and the floor stays at `origin.y + ankleHeight`.
  */
 export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, opts: FigureOptions | AnimationSpec['plant'] = {}): Figure {
-  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair } = typeof opts === 'string' ? { plant: opts } : opts
+  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair, bike } = typeof opts === 'string' ? { plant: opts } : opts
   const down = worldDown(body)
   const reach = anchor === 'floor' ? surfaceReach(body, down, hands) : []
   const seated = anchor === 'pelvis' && chair !== undefined
   // world y of the floor (the body frame and the world share the pelvis as origin)
   const floorY =
-    anchor === 'floor' ? Math.max(...reach.map((s) => s.reach)) : seated ? seatReach(body) + (chair.height ?? CHAIR.height) : Math.max(soleY(body.left), soleY(body.right))
+    anchor === 'floor'
+      ? Math.max(...reach.map((s) => s.reach))
+      : seated
+        ? seatReach(body) + (chair.height ?? CHAIR.height)
+        : anchor === 'pelvis' && bike
+          ? bikeFloor(body)
+          : Math.max(soleY(body.left), soleY(body.right))
   const mid2 = (a: Vec3, b: Vec3) => mul(add(a, b), 0.5)
   // the anchor point in the world, put at `origin`: on the floor plane (ankle height) under what stays put
   let at: Vec3
   if (anchor === 'floor') {
     const w = toWorld(body, pin === 'feet' ? mid2(body.left.toe, body.right.toe) : pin === 'hands' ? mid2(body.left.hand, body.right.hand) : body.pelvis)
     at = v3(w.x, floorY - BONES.ankleHeight, w.z)
-  } else if (seated) at = v3(0, floorY - BONES.ankleHeight, 0)
+  } else if (seated || (anchor === 'pelvis' && bike)) at = v3(0, floorY - BONES.ankleHeight, 0)
   else {
     const planted = plant === 'near' ? body.left.ankle : plant === 'far' ? body.right.ankle : mid2(body.left.ankle, body.right.ankle)
     at = anchor === 'feet' ? v3(planted.x, floorY - BONES.ankleHeight, planted.z) : body.pelvis
@@ -970,6 +1188,17 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   const place = (p: Vec3): Vec => placeW(toWorld(body, p))
   const depthOf = (p: Vec3) => project(toWorld(body, p), view).d
   const mid = depthOf(add(body.pelvis, mul(body.spine, BONES.torso / 2)))
+  // standing with a chair: a wrist just above its seat, over it, rests there (one-arm row)
+  const onSeat = (wrist: Vec3): boolean => {
+    if (!chair || seated) return false
+    const w = toWorld(body, wrist)
+    const top = floorY - (chair.height ?? CHAIR.height)
+    if (w.y < top - 8 || w.y > top + 1) return false
+    const yaw = rad(chair.facing ?? 0)
+    const dx = w.x - (at.x + (chair.at.x ?? 0))
+    const dz = w.z - (at.z + chair.at.z)
+    return Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) < CHAIR.half && Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < CHAIR.deep
+  }
   const parts: Part[] = []
   const ell = (c: Vec3, e: [Vec3, Vec3, Vec3]) => ellipsoidPath(c, e, place)
   const avgDepth = (pts: Vec3[]) => pts.reduce((s, p) => s + depthOf(p), 0) / pts.length
@@ -1053,7 +1282,11 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     // ...and so does its forearm, unless it comes well out in front (a goblet held at the chest): a far
     // hand hanging under a hinged torso sits about level with the body, and depth alone flips it over
     // the trunk and legs partway through the rep.
-    const foreDepth = farShoulder && foreD < mid + 2 ? upperDepth + 0.01 : Math.max(upperD, foreD) + 0.01
+    // A forearm reaching back behind the head (overhead triceps extension) goes behind the trunk, which
+    // holds the head, even though its upper arm (elbow up in front) stays in front.
+    // (front view only: from the side or 3/4 the forearm passes beside the head, and switching there pops)
+    const behindHead = view === 'front' && dot(s.wrist, down) < dot(body.neckBase, down) && depthOf(s.wrist) < depthOf(body.head) - 6
+    const foreDepth = behindHead ? Math.min(foreD, mid - 0.5) : farShoulder && foreD < mid + 2 ? upperDepth + 0.01 : Math.max(upperD, foreD) + 0.01
     // behind the body = dimmer, fading in and out with depth rather than switching
     const dim = lerp(0.62, 1, smoothstep(mid - 6, mid, (upperD + foreD) / 2))
     limb(`uarm-${name}`, [s.shoulder, s.elbow], [
@@ -1063,7 +1296,7 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     limb(`farm-${name}`, [s.elbow, s.wrist], [
       limbOutline(s.elbow, s.wrist, PROFILES.forearm, view, place),
       // open hands only where they rest on the floor; a raised hand stays a fist
-      ...handShapes(s, sg, hands === 'flat' && dot(s.wrist, down) > floorY - 12 ? 'flat' : 'fist', down).map((h) => ell(h.c, h.e)),
+      ...handShapes(s, sg, hands === 'flat' && (dot(s.wrist, down) > floorY - 12 || onSeat(s.wrist)) ? 'flat' : 'fist', down).map((h) => ell(h.c, h.e)),
     ], { group: `arm-${name}`, far: armFar, dim, depth: foreDepth, edge: smoothstep(1.5, 6, foreD - upperD) })
   }
   // Trunk: torso, glutes, chest, neck, head.
@@ -1135,6 +1368,7 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
       : [body.left, body.right].flatMap((sd) => [place(sd.heel).x, place(sd.toe).x])
   const chairDraw = chair ? chairFaces(chair, floorY, at, view, placeW, (p) => project(p, view).d) : undefined
   if (chair) for (const p of chairFeet(chair, at)) xs.push(placeW(v3(p.x, floorY, p.z)).x)
+  if (bike) for (const z of [BIKE.base[0], BIKE.base[1]]) for (const x of [-BIKE.foot, BIKE.foot]) xs.push(place(v3(x, floorY, z)).x)
   return { parts, chair: chairDraw, floor: floorY - a.y + origin.y, place, depthOf, body, toViewer: vd, contact: { x0: Math.min(...xs), x1: Math.max(...xs) } }
 }
 
@@ -1316,7 +1550,9 @@ function patchRegions(fig: Figure, view: View, patches: Patch[]): Region[] {
       const [a, z, part] =
         patch.on === 'upperArm' ? [side.shoulder, side.elbow, 'uarm'] : patch.on === 'forearm' ? [side.elbow, side.wrist, 'farm'] : patch.on === 'thigh' ? [side.hip, side.knee, 'leg'] : [side.knee, side.ankle, 'leg']
       const prof = PROFILES[patch.on]
-      add1(`${part}-${name}`, (t, ph) => limbSurface(a, z, prof, t, ph, sgn), patch)
+      // forearm muscles turn with the forearm (`twist`): the flexors follow the palm
+      const turn = patch.on === 'forearm' ? side.twist : 0
+      add1(`${part}-${name}`, (t, ph) => limbSurface(a, z, prof, t, ph + turn, sgn), patch)
     }
   }
   return out
@@ -1389,6 +1625,40 @@ export const ANATOMY_POSE: Pose = {
 
 /** The standing figure's frame; `frameBox` grows it (same shape) when a movement reaches outside. */
 export const BASE_BOX = { x: 34, y: 18, w: 172, h: 204 }
+/** A close-up is at most this many times the standard frame's scale: both hands, or one (a gripper). */
+const HANDS_ZOOM = { both: 1.6, one: 2.6 }
+
+/**
+ * The close-up frame (`frame: 'hands'`): the standard frame's shape, fitted to the elbows, hands and what
+ * they hold over the whole rep (only the near arm when one hand works), centred on them, never zoomed in
+ * past `HANDS_ZOOM`.
+ */
+function handsBox(spec: AnimationSpec, view: View, origin: Vec): string {
+  const b = BASE_BOX
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+  // one working hand: frame just that arm
+  const one = spec.gripper === true || spec.dumbbell?.grip === 'near'
+  for (let i = 0; i <= 20; i++) {
+    const f = figureFor(spec, solve3(poseAlong(spec.keyframes, i / 20)), view, origin)
+    const pts: [Vec3, number][] = []
+    for (const s of one ? [f.body.left] : [f.body.left, f.body.right]) pts.push([s.elbow, 6], [s.wrist, 5], [s.hand, 6])
+    for (const bell of heldItems(spec, f.body)) for (const k of [-1, 1]) pts.push([add(bell.center, mul(bell.axis, k * bell.halfLen)), bell.plateR])
+    for (const [p, r] of pts) {
+      const q = f.place(p)
+      minX = Math.min(minX, q.x - r)
+      maxX = Math.max(maxX, q.x + r)
+      minY = Math.min(minY, q.y - r)
+      maxY = Math.max(maxY, q.y + r)
+    }
+  }
+  const pad = 10
+  const k = Math.max(1 / (one ? HANDS_ZOOM.one : HANDS_ZOOM.both), (maxX - minX + 2 * pad) / b.w, (maxY - minY + 2 * pad) / b.h)
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const r1 = (n: number) => Math.round(n * 10) / 10
+  return `${r1(cx - (b.w * k) / 2)} ${r1(cy - (b.h * k) / 2)} ${r1(b.w * k)} ${r1(b.h * k)}`
+}
+
 /** Width over height of the frame for floor exercises. */
 export const FLOOR_ASPECT = 1.5
 
@@ -1398,16 +1668,20 @@ export const FLOOR_ASPECT = 1.5
  */
 export function frameBox(spec: AnimationSpec, view: View, origin: Vec, pad = 6): string {
   const b = BASE_BOX
+  if (spec.frame === 'hands') return handsBox(spec, view, origin)
   const floor = spec.anchor === 'floor'
   // a chair reaches out past the body: that frame is centred on what it holds instead of on the figure
-  const fit = floor || spec.chair !== undefined
+  const fit = floor || spec.chair !== undefined || spec.bike === true
   let minX = fit ? Infinity : b.x, maxX = fit ? -Infinity : b.x + b.w, minY = floor ? Infinity : b.y
   for (let i = 0; i <= 20; i++) {
     const f = figureFor(spec, solve3(poseAlong(spec.keyframes, i / 20)), view, origin)
     const pts: [Vec3, number][] = [[f.body.head, BONES.headR], [f.body.left.elbow, 5], [f.body.right.elbow, 5], [f.body.left.toe, 4], [f.body.right.toe, 4], [f.body.left.heel, 4], [f.body.right.heel, 4]]
     for (const s of [f.body.left, f.body.right]) pts.push([s.hand, 5], [s.knee, 7], [s.shoulder, 8])
     if (floor) for (const t of [0.15, 0.5, 0.85]) pts.push([add(f.body.pelvis, mul(f.body.spine, t * BONES.torso)), 14])
-    if (spec.dumbbell) for (const bell of bells(f.body, spec.dumbbell.grip, spec.dumbbell.handle)) pts.push([bell.center, bell.halfLen + 2])
+    for (const bell of heldItems(spec, f.body))
+      // long pieces (the bike's tubes) by their ends, a dumbbell by a circle round it
+      if (bell.pieces) for (const k of [-1, 1]) pts.push([add(bell.center, mul(bell.axis, k * bell.halfLen)), bell.plateR + 1])
+      else pts.push([bell.center, bell.halfLen + 2])
     for (const [p, r] of pts) {
       const q = f.place(p)
       minX = Math.min(minX, q.x - r - pad)

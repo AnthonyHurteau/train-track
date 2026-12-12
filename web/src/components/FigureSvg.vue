@@ -114,14 +114,15 @@ const bellDraws = computed<BellDraw[]>(() => {
           ry: p.r,
           rot,
           // a plate's near face shows once it turns towards the camera
-          face: (p.kind === 'plate' || p.kind === 'hex') && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
+          face: (p.kind === 'plate' || p.kind === 'hex' || p.kind === 'coil' || p.kind === 'frame') && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
         }
       })
-    const depth = props.fig.depthOf(b.center) + 0.5
+    const depth = props.fig.depthOf(b.center) + 0.5 + (b.bias ?? 0)
     // held in one hand: split at the grip, the half beyond it (and the grip) behind the fist
     const hand = handOf(b.key)
     if (!hand) return [{ key: b.key, depth, pieces }]
-    const front = all.map((p) => nearSide(p.k0, p.k1, toward))
+    // a gripper (its own pieces) runs through the fist: all of it behind the hand, its ends showing past it
+    const front = all.map((p) => !b.pieces && nearSide(p.k0, p.k1, toward))
     return [
       { key: `${b.key}-back`, depth, hand, half: 'back', pieces: pieces.filter((_, i) => !front[i]) },
       { key: `${b.key}-front`, depth, hand, half: 'front', pieces: pieces.filter((_, i) => front[i]) },

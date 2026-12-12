@@ -97,25 +97,40 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-12, end of session 7)
+## Status (updated 2026-12-12, end of session 8)
 
-**Next session:** first ask the user for their review of what session 7 shipped (all awaiting it):
-the seated overhead press on the chair, the user menu (theme mode, accents, equipment, account; button on
-every signed-in screen), and fixed hex dumbbells (Equipment sheet, picker, how-to figure). Fix what they report.
-State: all committed on main up to the handoff commit (last code commit 8f75942, `pnpm test` green); the
-user pushes it themselves. Worktree of the menu job removed, its branch deleted.
+**Next session:** first ask the user for their review of what session 8 shipped (awaiting it): the last 9
+built-in animations (all 26 seed exercises now have one) and theme mode + accent stored on the account.
+Fix what they report. State: all committed on main (`pnpm test` green); the user pushes it themselves.
+The user approved session 7 (seated press, user menu, fixed dumbbells) at the start of session 8.
 
-17 of the 26 seed exercises have a built-in animation. The seated overhead press (on the new chair prop) needs
-the user's OK before building the rest. Still missing (9), in order:
-1. Seated family, on the chair: overhead triceps extension (one bell, both hands), wrist curl, reverse wrist
-   curl (forearms on the thighs), gripper (no dumbbell: a hand gripper prop, squeeze = finger flexion).
-2. Standing family (no prop): hammer tilts (arm hanging, per the description), wrist rotations (elbow tucked
-   at the side, bent 90°).
-3. On the chair: Bulgarian split squat (rear foot on the chair seat: `anchor: 'feet'`, `plant: 'near'`, chair
-   behind facing the same way, `facing: 0`, so its seat front is under the rear foot), one-arm row (hand on the chair seat).
-4. Stationary bike (bike prop, pedalling loop rather than a down/up rep).
-For each: check main/helper muscles against standard references (CLAUDE.md), run `audit:figure`, review
-side + 3/4 by eye (arms out where it matters, see the hip lesson below), then get the user's OK.
+Session 8 animations (awaiting review; muscles checked against standard references, seed unchanged):
+- Rig: the hand has its own frame (`Side3.handU / thumb / palm`) from `Limbs.twist` (forearm rotation,
+  + supinates), `wrist` (flexion, + towards the palm) and `wristDev` (+ towards the thumb); forearm muscle
+  patches turn with the twist; `fingers` (0 fist .. 1 open) opens the curled fingers. `BONES.hand` 4 → 5.5
+  (the bell's handle now sits in the fist's hole; existing exercises compared by eye: no visible change).
+  Handles: `neutral` now runs along the thumb (same as before without twist), new `end` = held at one end,
+  the bell sticking out past the thumb. `frame: 'hands'` = close-up on the forearms/hands/what they hold
+  (both hands ≤ 1.6×, one hand ≤ 2.6×). Forearms reaching behind the head draw behind the trunk (front
+  view only: elsewhere it popped). Flat hands also rest on a chair seat (`hands: 'flat'` + a standing chair).
+- `animations/seated.ts`: wrist curl / reverse wrist curl (`forearmsOnThighs`: lean bisected so the
+  forearms lie on the thighs, wrists past the knees, knees wide so the bells clear; views side + front),
+  overhead triceps extension (goblet grip overhead, `handsTogether` solves the forearm swing so both hands
+  stay on the bell), gripper (`gripper: true`: palm + finger handles and a coil spring, drawn as bell
+  pieces `bell-l:…` behind the fist; new piece kind `coil`).
+- `animations/index.ts`: hammer tilts and wrist rotations (standing, `handle: 'end'`, one bell; rotations
+  views front + 3/4).
+- `animations/chair.ts`: Bulgarian split squat (front leg = far, `plant: 'far'`, so the rear leg on the
+  seat stays in view in 3/4; rear leg by IK onto the seat at 5 keyframes; rear foot along the seat, ≥ 40°
+  off the shin), one-arm row (rear foot behind the hip, front foot solved level; free arm IK onto the seat,
+  chair facing the figure, `hands: 'flat'`).
+- `animations/bike.ts`: stationary bike: `bike: true` (`BIKE` sizes, `bikePieces`: tubes, saddle, bar,
+  flywheel, cranks/pedals at `Pose.crank`, kind `frame`, `Bell.bias` layers the frame between the legs),
+  `loop` seconds (`loopFrame`: keyframes straight through, last = first, no timeline, steady glow), legs by
+  IK onto the pedals every 22.5°, hands on the bar (palms down).
+- Render script: `CELL=` (cell width), `HANDZOOM=` (frame the near hand), `NOBELL=1`; `shot.sh` takes a width.
+Known limits: the chair is always drawn behind the body (the row's front view shows it behind); wrist curl
+from the side hides the hand behind the plate (front view shows it).
 User menu done (merged), and its button is on every signed-in screen (87d4ea8). Theme mode + accent now
 follow the account: `GET/PUT /api/preferences` (`PREFS` item, `api/src/preferences.rs`; `{}` = none set, unknown
 values read as not set, PUT needs both). Web (`lib/theme.ts`): local copy first (pre-paint script unchanged);

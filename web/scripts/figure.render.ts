@@ -3,6 +3,7 @@
 // Rows: the goblet squat at top / middle / bottom per view, then three muscle maps.
 // EX=biceps-curl,lateral-raise: those built-ins instead (with their muscles from the seed program), one
 // row each; AT then defaults to the start, middle and end of the lowering.
+// HANDZOOM=40 frames the near hand, 40 units wide. NOBELL=1 leaves the dumbbells out, to see the hands. CELL=520 draws each cell that many px wide (default 350) for close-ups; the sheet grows to fit.
 // PLATES=2,1,1 draws the bells with those plates per side. FIXED=12.5 draws fixed hex bells of that weight.
 import { mount } from '@vue/test-utils'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -11,7 +12,7 @@ import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
 import FigureSvg from '@/components/FigureSvg.vue'
 import MuscleMap from '@/components/MuscleMap.vue'
 import { BUILT_IN } from '@/animations'
-import { bells, figure, figureFor, frameAt, frameBox, poseAlong, solve3, type Vec } from '@/lib/rig'
+import { bells, figure, figureFor, frameAt, frameBox, loopFrame, poseAlong, solve3, type Vec } from '@/lib/rig'
 
 const OUT = process.env.RENDER_OUT!
 const VIEWS = (process.env.VIEWS ?? 'side,front').split(',') as ('side' | 'quarter' | 'rear' | 'front')[]
@@ -23,6 +24,8 @@ const TRAIL = process.env.TRAIL === '1'
 /** PLATES=2,1,1: draw the bells with these plates per side (kg, inside out), as in a workout set. */
 const PLATES = process.env.PLATES !== undefined ? process.env.PLATES.split(',').filter(Boolean).map(Number) : undefined
 /** FIXED=12.5: draw fixed hex dumbbells of this weight instead. */
+/** HANDZOOM=40: frame each cell on the near hand, this many units wide. */
+const HANDZOOM = process.env.HANDZOOM ? Number(process.env.HANDZOOM) : undefined
 const FIXED = process.env.FIXED ? Number(process.env.FIXED) : undefined
 const TONES = '--fig-hi:color-mix(in oklch, var(--fg) 20%, var(--bg-elev));--fig-lo:color-mix(in oklch, var(--fg) 13%, var(--bg-elev));--fig-muscle:color-mix(in oklch, var(--fg) 36%, var(--bg-elev));--fig-groove:color-mix(in oklch, var(--fg) 9%, var(--bg-elev))'
 it('renders', () => {
@@ -34,14 +37,24 @@ it('renders', () => {
   if (EX) {
     const seed = JSON.parse(readFileSync('../api/seed/program.json', 'utf8')) as { exercises: { id: string; muscles: { main: string[]; helps: string[] } }[] }
     for (const id of EX) {
-      const s = BUILT_IN[id]!
+      // NOBELL=1: leave the dumbbells out (to see the hands)
+      const s = process.env.NOBELL === '1' ? { ...BUILT_IN[id]!, dumbbell: undefined } : BUILT_IN[id]!
       const t = s.tempo ?? { down: 2, pauseBottom: 0, up: 1, pauseTop: 0 }
       const muscles = seed.exercises.find((e) => e.id === id)!.muscles
       cells.push(`<div class="h">${id}</div>`)
       for (const view of VIEWS)
         for (const at of process.env.AT ? AT : [0.01, t.down / 2, t.down + 0.02]) {
           n++
-          cells.push(`<div class="c">${pre(mount(ExerciseAnimation, { props: { spec: s, view, at, timeline: false, muscles: muscles as never, plates: PLATES, fixedKg: FIXED } }).html())}</div>`)
+          let html = mount(ExerciseAnimation, { props: { spec: s, view, at, timeline: false, muscles: muscles as never, plates: PLATES, fixedKg: FIXED } }).html()
+          if (HANDZOOM) {
+            // a box this many units wide around the near hand
+            const origin = view === 'side' ? { x: 116, y: 206 } : view === 'quarter' ? { x: 114, y: 206 } : { x: 120, y: 206 }
+            const f = figureFor(s, solve3(poseAlong(s.keyframes, (s.loop ? loopFrame(s.loop, at) : frameAt(t, at)).depth)), view, origin)
+            const h = f.place(f.body.left.hand)
+            const w = HANDZOOM
+            html = html.replace(/viewBox="[^"]*"/, `viewBox="${h.x - w / 2} ${h.y - (w * 1.19) / 2} ${w} ${w * 1.19}"`)
+          }
+          cells.push(`<div class="c">${pre(html)}</div>`)
         }
       if (TRAIL && s.dumbbell)
         for (const view of VIEWS)
@@ -87,10 +100,11 @@ it('renders', () => {
     n++
     cells.push(`<div class="m">${pre(mount(MuscleMap, { props: { main: [...main], helps: [...helps] } }).html())}</div>`)
   }
+  const cell = Number(process.env.CELL ?? 350)
   const css = `
   :root{--bg:oklch(0.13 0.008 280);--bg-elev:oklch(0.17 0.01 280);--fg:oklch(0.96 0.005 80);--fg-muted:#999;--accent:oklch(0.72 0.19 45);--accent-2:oklch(0.66 0.22 18);--fig-hi:color-mix(in oklch, var(--fg) 80%, var(--bg));--fig-lo:color-mix(in oklch, var(--fg) 48%, var(--bg))}
-  body{margin:0;background:var(--bg);display:flex;flex-wrap:wrap;gap:8px;padding:8px;width:1080px;font:12px sans-serif;color:#999}
-  .c{width:350px}.h{width:100%;font-size:14px;color:#ccc}.m{width:350px;background:var(--bg-elev)}svg{width:100%}button{background:none;border:0;padding:0;display:block;width:100%}figure{margin:0}
+  body{margin:0;background:var(--bg);display:flex;flex-wrap:wrap;gap:8px;padding:8px;width:${Math.max(1080, cell * 3 + 30)}px;font:12px sans-serif;color:#999}
+  .c{width:${cell}px}.h{width:100%;font-size:14px;color:#ccc}.m{width:350px;background:var(--bg-elev)}svg{width:100%}button{background:none;border:0;padding:0;display:block;width:100%}figure{margin:0}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}ul{display:none}`
   writeFileSync(OUT, `<!doctype html><style>${css}</style>${cells.join('')}`)
 })

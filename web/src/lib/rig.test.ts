@@ -270,7 +270,7 @@ describe('animationFor', () => {
     expect(animationFor({ id: 'goblet-squat', animation: own })).toBe(own)
     expect(animationFor({ id: 'goblet-squat', animation: null })).toBe(BUILT_IN['goblet-squat'])
     expect(animationFor({ id: 'goblet-squat', animation: { junk: 1 } })).toBe(BUILT_IN['goblet-squat'])
-    expect(animationFor({ id: 'gripper', animation: null })).toBeUndefined()
+    expect(animationFor({ id: 'my-own-move', animation: null })).toBeUndefined()
   })
 })
 

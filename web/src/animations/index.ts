@@ -7,6 +7,8 @@
  * down whatever the lean.
  */
 import type { AnimationSpec, Limbs } from '@/lib/rig'
+import { BIKE_FAMILY } from './bike'
+import { CHAIR_FAMILY } from './chair'
 import { FLOOR } from './floor'
 import { PRESS_ARMS, SEATED } from './seated'
 
@@ -142,7 +144,42 @@ const rearDeltFly: AnimationSpec = {
   tempo: { down: 2, pauseBottom: 0, up: 1, pauseTop: 1 },
 }
 
+/** The free arm on one-arm wrist work: hanging relaxed. */
+const FREE_ARM: Partial<Limbs> = { upperArm: 2, forearm: 8, armOut: 8, forearmOut: 6 }
+
+/**
+ * Hammer tilts: arm hanging, the bell held at one end and sticking out in front; only the wrist moves,
+ * tilting the front end down (towards the little finger), then up (towards the thumb).
+ */
+const hammerTilt: AnimationSpec = {
+  anchor: 'feet',
+  dumbbell: { grip: 'near', handle: 'end' },
+  keyframes: [
+    { lean: 0, neck: -4, near: { ...STAND, upperArm: 0, forearm: 0, armOut: 8, forearmOut: 8, wristDev: 22 }, far: FREE_ARM },
+    { lean: 0, neck: -4, near: { ...STAND, upperArm: 0, forearm: 0, armOut: 8, forearmOut: 8, wristDev: -32 }, far: FREE_ARM },
+  ],
+  tempo: { down: 2, pauseBottom: 0.5, up: 1.5, pauseTop: 0.5 },
+}
+
+/**
+ * Wrist rotations: elbow tucked at the side and bent 90°, the bell held at one end standing up like a
+ * hammer; the forearm turns it out flat (supination), then back up.
+ */
+const wristRotation: AnimationSpec = {
+  anchor: 'feet',
+  views: ['front', 'quarter'],
+  dumbbell: { grip: 'near', handle: 'end' },
+  keyframes: [
+    { lean: 0, neck: -4, near: { ...STAND, upperArm: 4, forearm: 90, armOut: 6, forearmOut: 2, twist: 0 }, far: FREE_ARM },
+    { lean: 0, neck: -4, near: { ...STAND, upperArm: 4, forearm: 90, armOut: 6, forearmOut: 2, twist: 45 }, far: FREE_ARM },
+    { lean: 0, neck: -4, near: { ...STAND, upperArm: 4, forearm: 90, armOut: 6, forearmOut: 2, twist: 88 }, far: FREE_ARM },
+  ],
+  tempo: { down: 2, pauseBottom: 0.5, up: 2, pauseTop: 0.5 },
+}
+
 export const BUILT_IN: Record<string, AnimationSpec> = {
+  'hammer-tilt': hammerTilt,
+  'wrist-rotation': wristRotation,
   'goblet-squat': gobletSquat,
   'biceps-curl': bicepsCurl,
   'hammer-curl': hammerCurl,
@@ -156,6 +193,8 @@ export const BUILT_IN: Record<string, AnimationSpec> = {
   'rear-delt-fly': rearDeltFly,
   ...FLOOR,
   ...SEATED,
+  ...CHAIR_FAMILY,
+  ...BIKE_FAMILY,
 }
 
 /** The exercise's own animation if it looks like a spec, else the built-in one. */
