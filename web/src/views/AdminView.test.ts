@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -34,6 +34,11 @@ const buttonIn = (root: ParentNode, text: string) => {
   return b
 }
 const body = (c: { init: RequestInit }) => JSON.parse(String(c.init.body))
+/** Mutating requests hash their body with crypto.subtle (off the main thread): wait for `n` calls, then settle. */
+async function untilCalls(calls: unknown[], n: number) {
+  await vi.waitFor(() => expect(calls).toHaveLength(n))
+  await flushPromises()
+}
 
 afterEach(() => {
   wrapper?.unmount()
@@ -68,7 +73,7 @@ describe('AdminView', () => {
     input.dispatchEvent(new Event('input'))
     await flushPromises()
     buttonIn(dialog(), 'Create account').click()
-    await flushPromises()
+    await untilCalls(calls, 2)
     expect(calls[1]!.url).toBe('/api/admin/users')
     expect(body(calls[1]!)).toEqual({ username: 'Sam.B', admin: false })
     expect(dialog().querySelector('[data-password]')!.textContent).toBe('Generated-Password-24chr')
@@ -86,7 +91,7 @@ describe('AdminView', () => {
     await wrapper.get('[data-user="sam"]').trigger('click')
     await flushPromises()
     buttonIn(dialog(), 'Reset password').click()
-    await flushPromises()
+    await untilCalls(calls, 2)
     expect(calls[1]!.url).toBe('/api/admin/users/sam/password')
     expect(dialog().querySelector('[data-password]')!.textContent).toBe('New-One-Time-Password-24')
     buttonIn(dialog(), 'Done').click()
@@ -95,11 +100,11 @@ describe('AdminView', () => {
     const [adminSwitch, signInSwitch] = [...dialog().querySelectorAll<HTMLButtonElement>('[role="switch"]')]
     expect(adminSwitch!.getAttribute('aria-checked')).toBe('false')
     adminSwitch!.click()
-    await flushPromises()
+    await untilCalls(calls, 3)
     expect(calls[2]!.init.method).toBe('PATCH')
     expect(body(calls[2]!)).toEqual({ admin: true })
     signInSwitch!.click()
-    await flushPromises()
+    await untilCalls(calls, 4)
     expect(body(calls[3]!)).toEqual({ disabled: true })
     expect(wrapper.get('[data-user="sam"]').text()).toContain('Disabled')
   })
@@ -113,7 +118,7 @@ describe('AdminView', () => {
     expect(calls).toHaveLength(1)
     expect(dialog().textContent).toContain("can't be undone")
     buttonIn(dialog(), 'Delete').click()
-    await flushPromises()
+    await untilCalls(calls, 2)
     expect(calls[1]!.init.method).toBe('DELETE')
     expect(calls[1]!.url).toBe('/api/admin/users/sam')
     expect(wrapper.findAll('[data-user]').map((r) => r.attributes('data-user'))).toEqual(['admin'])
@@ -129,7 +134,7 @@ describe('AdminView', () => {
   })
 
   it('shows what the API refused', async () => {
-    const { wrapper } = await mountAdmin({ status: 200, body: [ADMIN] }, { status: 400, body: { error: 'bad_request', message: 'sam already exists' } })
+    const { wrapper, calls } = await mountAdmin({ status: 200, body: [ADMIN] }, { status: 400, body: { error: 'bad_request', message: 'sam already exists' } })
     await wrapper.get('button[aria-label="Add user"]').trigger('click')
     await flushPromises()
     const input = dialog().querySelector('input')!
@@ -137,7 +142,8 @@ describe('AdminView', () => {
     input.dispatchEvent(new Event('input'))
     await flushPromises()
     buttonIn(dialog(), 'Create account').click()
-    await flushPromises()
+    await untilCalls(calls, 2)
+    await vi.waitFor(() => expect(dialog().querySelector('[role="alert"]')).not.toBeNull())
     expect(dialog().querySelector('[role="alert"]')!.textContent).toBe('Sam already exists')
   })
 })
