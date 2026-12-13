@@ -102,11 +102,75 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-13, session 11)
+## Status (updated 2026-12-13, end of session 11)
 
 **Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
-`train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Admin `anthony`, seeded on
-the first boot from the GitHub secret `ADMIN_PASSWORD_HASH`; the user signed in fine (session 10).
+`train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). **The user deleted every
+item in the DynamoDB table** (session 11, the table itself kept): the admin `anthony` is created at its
+first sign-in from the GitHub secret `ADMIN_PASSWORD_HASH` (then must set a new password). Everything of
+session 11 is pushed and deployed except the handoff commit (this text). Local `.data/` was wiped too.
+
+**Next session:**
+1. Ask how the deploy went and what the phone shows: first sign-in as `anthony` (creates the account),
+   install (Share → Add to Home Screen), the status bar / glass scrim at the top on iOS, an update after
+   a deploy (should land on the next page change), DevTools → Application → Manifest: the "Richer PWA
+   install UI" warnings gone, the 5 screenshots previewed (PNG).
+2. Continue **polish** (phase 6): haptics, motion, empty states, a11y (PWA and clear-on-logout are done).
+   **After each task: a reviewer subagent on that task's diff**, fix what it confirms, then report (the
+   user's rule, session 11).
+3. After polish, before phase 5 (agent / MCP / API keys): a **regular full-codebase review** (not
+   `/code-review ultra`, the user said).
+Open small questions: the "Most reps" record keeps the earliest session on a tie (so it can read
+"6 kg × 12" next to heavier 12-rep sets), offered to prefer the heavier set; session lifetimes, offered to
+drop/raise the 180-day cap. No answers yet.
+
+Session 11 shipped (all reviewed: `/code-review high` on the day's commits found nothing; the screenshots
+task by a reviewer subagent, two findings fixed):
+- **Installable app (PWA)**, **clear state on logout**, **built-in exercises as a catalog**, **nothing at
+  Lambda start**: details below.
+- **Fewer DynamoDB reads**: `GET /logs` reads only the newest N (`Store::query_last`, a backward limited
+  query in DynamoDB; conformance-tested on every store); saving a log checks built-in exercise ids without
+  a read (`Library::has_exercise`); the program check at sign-in runs once (`programSeeded` on the
+  profile); `/library`'s three reads run at once (`tokio::try_join!`). Left on purpose: delete-log's read
+  before delete, the Users screen's read per account.
+- **Install-dialog screenshots** in the manifest: 3 `narrow` (780×1688) + 2 `wide` (1280×800) PNGs in
+  `web/public/screenshots/`, captured from the real app by `pnpm --filter web screenshots` (steps in
+  `web/scripts/screenshots.mjs`: local API + `vite preview` on 4173, headless Chrome over CDP; it changes
+  the local admin's password, wipe `.data` after). Not precached by the service worker.
+  `web/pwa/manifest.test.ts` checks both form factors and every image's declared size. Protocol handlers
+  skipped on purpose (optional; nothing to open from other apps).
+- The two clippy warnings fixed (`cargo clippy --all-targets --features aws` is clean).
+
+**Session 11 (polish started): installable app (PWA).** `web/public/manifest.webmanifest` + icons
+(`web/public/icons/`, drawn from favicon.svg by `pnpm --filter web icons`, no image tooling needed). Service
+worker `web/pwa/sw.js`, written to `dist/sw.js` by the Vite plugin `web/pwa/vite-plugin.ts` with the build id
+(hash of every deployed file) and the full file list: whole build precached per version, pages network-first
+(cached shell after 3 s or offline), `/api/*` never touched. Updates (`web/src/lib/pwa.ts`): checked on load
+and when the app returns to the foreground; a new version waits, then the router's `beforeResolve` loads the
+next page fresh under it (never mid-screen; an unfinished workout resumes from localStorage). iOS installed:
+status bar `black-translucent`, body padded by the safe-area top, a glass scrim behind the clock, sticky
+SwipeTabs offset. CDN: two `BucketDeployment`s, `assets/*` `immutable` 1 year and never pruned (old pages
+still load their chunks), everything else `no-cache` + a `/*` invalidation the deploy waits for. 
+
+**Session 11: built-in exercises are a catalog (code), not per-user copies.** `library::catalog()` (from
+`seed/program.json`, no `version` any more) is the same for everyone; `ensure_program` seeds only workouts
++ rotation. Editing a built-in stores only the changed fields (`EXO#<id>`, `edits_of` / `apply_edits`), so
+catalog fixes reach everyone on deploy except in fields they changed; `MUSCLE_FIXES` / `TEXT_FIXES` are gone.
+Exercises carry server-set `builtIn` / `edited`. Built-ins can't be deleted (409); `DELETE
+/api/exercises/:id/edits` resets one (refused if the catalog's tracking no longer fits a workout). Web:
+no Delete on built-ins, "Reset to default" (rotate icon) on edited ones. Old `EX#<built-in id>` copies are
+ignored.
+
+**Session 11: nothing at Lambda start.** The deployed admin used to be ensured on every cold start (a
+profile read, an unconditional account-list write that reset its `createdAt`, and a redundant
+`ensure_program`). Now the login route creates it at the first sign-in as `anthony` when no such profile
+exists (`seed::admin_from_hash`, `Config.admin_password_hash`, CreateOnly), and the cold start only checks
+the hash's form. Local dev still creates `admin` at server start (password file).
+
+**Done (session 11): clear state on logout.** `auth.logout()` removes `tt.session` and does a full page load
+to `/login` (no store survives). The active session records its `user`; another account never resumes it
+(sessions saved before keep resuming). `main.ts` also reloads if a different account signs in in the same
+tab without a sign-out (expired cookie). The look (`tt-theme`, `tt-accent`) is the device's and stays.
 
 Session 10: the user approved **all animations** (session 8's included) and keeps the session lifetimes
 (30 days idle, 180 absolute). Shipped **Progress in History**: History has **Calendar | Progress** swipe
@@ -122,43 +186,6 @@ work a Weight | Reps | Volume switch (`metricsFor`; `volume` = session reps × k
 change, then the chart (reps get whole-number ticks; the peak label sits on the latest best). Fixed: the
 chart's area gradient id came from the title (spaces → the area drew solid black).
 Checked in a browser (dark + light); the user reviewed Progress and approved it ("awesome").
-
-**Session 11 (polish started): installable app (PWA).** `web/public/manifest.webmanifest` + icons
-(`web/public/icons/`, drawn from favicon.svg by `pnpm --filter web icons`, no image tooling needed). Service
-worker `web/pwa/sw.js`, written to `dist/sw.js` by the Vite plugin `web/pwa/vite-plugin.ts` with the build id
-(hash of every deployed file) and the full file list: whole build precached per version, pages network-first
-(cached shell after 3 s or offline), `/api/*` never touched. Updates (`web/src/lib/pwa.ts`): checked on load
-and when the app returns to the foreground; a new version waits, then the router's `beforeResolve` loads the
-next page fresh under it (never mid-screen; an unfinished workout resumes from localStorage). iOS installed:
-status bar `black-translucent`, body padded by the safe-area top, a glass scrim behind the clock, sticky
-SwipeTabs offset. CDN: two `BucketDeployment`s, `assets/*` `immutable` 1 year and never pruned (old pages
-still load their chunks), everything else `no-cache` + a `/*` invalidation the deploy waits for. Not yet
-checked on a real phone (install, status bar, update after a deploy).
-
-**Session 11: built-in exercises are a catalog (code), not per-user copies.** `library::catalog()` (from
-`seed/program.json`, no `version` any more) is the same for everyone; `ensure_program` seeds only workouts
-+ rotation. Editing a built-in stores only the changed fields (`EXO#<id>`, `edits_of` / `apply_edits`), so
-catalog fixes reach everyone on deploy except in fields they changed; `MUSCLE_FIXES` / `TEXT_FIXES` are gone.
-Exercises carry server-set `builtIn` / `edited`. Built-ins can't be deleted (409); `DELETE
-/api/exercises/:id/edits` resets one (refused if the catalog's tracking no longer fits a workout). Web:
-no Delete on built-ins, "Reset to default" (rotate icon) on edited ones. Old `EX#<built-in id>` copies are
-ignored; the user is fine wiping the table (not used yet).
-
-**Session 11: nothing at Lambda start.** The deployed admin used to be ensured on every cold start (a
-profile read, an unconditional account-list write that reset its `createdAt`, and a redundant
-`ensure_program`). Now the login route creates it at the first sign-in as `anthony` when no such profile
-exists (`seed::admin_from_hash`, `Config.admin_password_hash`, CreateOnly), and the cold start only checks
-the hash's form. Local dev still creates `admin` at server start (password file).
-
-**Next session:** ask whether the push of session 10 deployed green and how Progress looks on the phone
-with real data, then **polish** (phase 6: PWA, haptics, motion, empty states, a11y). Open small question:
-the "Most reps" record keeps the earliest session on a tie (so it can read "6 kg × 12" next to heavier
-12-rep sets); offered to prefer the heavier set, no answer yet.
-
-**Done (session 11): clear state on logout.** `auth.logout()` removes `tt.session` and does a full page load
-to `/login` (no store survives). The active session records its `user`; another account never resumes it
-(sessions saved before keep resuming). `main.ts` also reloads if a different account signs in in the same
-tab without a sign-out (expired cookie). The look (`tt-theme`, `tt-accent`) is the device's and stays.
 
 **Cost rule (the user, firm): infra under $0.05/month.** Nothing with a fixed monthly fee (no SSM
 parameters/Secrets Manager either: SSM was removed at the user's request, KMS CMKs, NAT, WAF, alarms,
