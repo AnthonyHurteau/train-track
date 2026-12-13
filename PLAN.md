@@ -97,7 +97,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-13, session 10)
+## Status (updated 2026-12-13, end of session 10)
 
 **Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
 `train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Admin `anthony`, seeded on
@@ -116,7 +116,12 @@ The list shows 6 rows, then "Show all N exercises". Rows link to `/exercises/:id
 work a Weight | Reps | Volume switch (`metricsFor`; `volume` = session reps × kg), the latest value + its
 change, then the chart (reps get whole-number ticks; the peak label sits on the latest best). Fixed: the
 chart's area gradient id came from the title (spaces → the area drew solid black).
-Checked in a browser (dark + light). **Next:** the user's review of Progress, then polish.
+Checked in a browser (dark + light); the user reviewed Progress and approved it ("awesome").
+
+**Next session:** ask whether the push of session 10 deployed green and how Progress looks on the phone
+with real data, then **polish** (phase 6: PWA, haptics, motion, empty states, a11y). Open small question:
+the "Most reps" record keeps the earliest session on a tie (so it can read "6 kg × 12" next to heavier
+12-rep sets); offered to prefer the heavier set, no answer yet.
 
 **Cost rule (the user, firm): infra under $0.05/month.** Nothing with a fixed monthly fee (no SSM
 parameters/Secrets Manager either: SSM was removed at the user's request, KMS CMKs, NAT, WAF, alarms,
@@ -151,7 +156,7 @@ Browser check recipe: a throwaway API (`TT_DATA_DIR=… TT_ADDR=127.0.0.1:8799 a
 and Vite with a temp config proxying to it, driven over CDP (`--remote-debugging-port`); the admin
 password file is `username: …` / `password: …` lines; first login must change the password. The user runs
 their own dev servers on 8787/5173: leave them alone.
-State: all committed and pushed (681fe6e deployed green), `pnpm test` green.
+State (end of session 9): 681fe6e deployed green.
 
 Session 8 animations (approved in session 10; muscles checked against standard references, seed unchanged):
 - Rig: the hand has its own frame (`Side3.handU / thumb / palm`) from `Limbs.twist` (forearm rotation,
