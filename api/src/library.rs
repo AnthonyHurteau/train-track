@@ -121,7 +121,67 @@ const MUSCLE_FIXES: &[(&str, u32, &str)] = &[
     ("side-plank", 2, r#"{"main":["obliques"],"helps":["abs"]}"#),
 ];
 
-/// Bring a user seeded with an older program version up to date (see `MUSCLE_FIXES`).
+/// Descriptions, cues and the per-side flag corrected in a later program version: (exercise, the version
+/// that fixed it, the fields before, as `{"description", "cues", "perSide"}`, any of them). Each field
+/// takes the seed's value only where the user's still equals the old one, so their own edits are kept.
+/// Version 3: standalone descriptions (none refers to another exercise or workout); hammer tilts and
+/// wrist rotations take a bell in each hand at once (no longer per side).
+const TEXT_FIXES: &[(&str, u32, &str)] = &[
+    ("bike", 3, r#"{"description": "Warm-up, intervals or steady cardio."}"#),
+    ("push-up", 3, r#"{"description": "Body in one straight line. Lower your chest to just above the floor, push up. Feet on the couch if it gets easy."}"#),
+    ("floor-press", 3, r#"{"description": "Lie on your back, knees bent. Elbows touch the floor, press straight up."}"#),
+    ("seated-overhead-press", 3, r#"{"description": "Sit tall. Press from shoulder height to straight overhead."}"#),
+    ("lateral-raise", 3, r#"{"description": "Slight elbow bend, raise to shoulder height, lower slowly."}"#),
+    ("overhead-triceps-extension", 3, r#"{"description": "One bell, both hands. Elbows point up; only the forearms move."}"#),
+    ("plank", 3, r#"{"description": "Forearms and toes, body in one line."}"#),
+    ("goblet-squat", 3, r#"{"description": "Hold one bell at your chest. Sit hips back and down, chest up."}"#),
+    ("bulgarian-split-squat", 3, r#"{"description": "Back foot on a chair. Drop the back knee straight down."}"#),
+    ("romanian-deadlift", 3, r#"{"description": "Soft knees, flat back. Push hips back until the hamstrings stretch."}"#),
+    ("single-leg-calf-raise", 3, r#"{"description": "Stand on one foot, hold a wall. Rise onto your toes."}"#),
+    ("dead-bug", 3, r#"{"description": "On your back, arms up, knees over hips. Lower the opposite arm and leg, then switch."}"#),
+    ("reverse-lunge", 3, r#"{"description": "Step back, lower until both knees are about 90 degrees, push back up."}"#),
+    ("one-arm-row", 3, r#"{"description": "Hand on a chair, back flat. Pull the elbow toward your hip."}"#),
+    ("bent-over-row", 3, r#"{"description": "Hinge forward, back flat. Row both bells, hold 1 sec at the top."}"#),
+    ("rear-delt-fly", 3, r#"{"description": "Bent forward. Open arms out wide like wings, slowly."}"#),
+    ("biceps-curl", 3, r#"{"description": "Elbows pinned to your sides. Curl up, lower slowly."}"#),
+    ("hammer-curl", 3, r#"{"description": "Like a biceps curl with palms facing each other."}"#),
+    ("side-plank", 3, r#"{"description": "On one forearm, feet stacked, body in one line."}"#),
+    ("standing-overhead-press", 3, r#"{"description": "Squeeze glutes, ribs down. Press from shoulders to straight overhead."}"#),
+    ("wrist-curl", 3, r#"{"description": "Sit, forearms on thighs, palms up, wrists past the knees. Lower the bell, then curl it up."}"#),
+    ("reverse-wrist-curl", 3, r#"{"description": "Same position, palms down. Lower the bell, then lift the back of your hand."}"#),
+    ("wrist-rotation", 3, r#"{"description": "Elbow bent 90°, hold one end like a hammer. Slowly turn it out flat, then back.", "cues": ["Hold one end like a hammer"], "perSide": true}"#),
+    ("hammer-tilt", 3, r#"{"description": "Arm hanging, hold one end. Use only the wrist to tilt the bell up and down.", "cues": ["Arm at side, tilt front end down, then up"], "perSide": true}"#),
+    ("farmer-hold", 3, r#"{"description": "Both bells at your sides, shoulders back. Hold or walk."}"#),
+    ("gripper", 3, r#"{"description": "Close the gripper fully, control the release. 3 sets per hand, 3 times a week after A or C. Not daily."}"#),
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct TextBefore {
+    description: Option<String>,
+    cues: Option<Vec<String>>,
+    per_side: Option<bool>,
+}
+
+/// Apply one `TEXT_FIXES` entry to a user's exercise; whether anything changed.
+fn fix_text(e: &mut Exercise, seed: &Exercise, before: &TextBefore) -> bool {
+    let mut changed = false;
+    if before.description.as_ref().is_some_and(|d| *d == e.description && *d != seed.description) {
+        e.description = seed.description.clone();
+        changed = true;
+    }
+    if before.cues.as_ref().is_some_and(|c| *c == e.cues && *c != seed.cues) {
+        e.cues = seed.cues.clone();
+        changed = true;
+    }
+    if before.per_side.is_some_and(|p| p == e.per_side && p != seed.per_side) {
+        e.per_side = seed.per_side;
+        changed = true;
+    }
+    changed
+}
+
+/// Bring a user seeded with an older program version up to date (see `MUSCLE_FIXES`, `TEXT_FIXES`).
 async fn upgrade_program(store: &dyn Store, username: &str, mut marker: Item) -> Result<(), StoreError> {
     let program = seed_program();
     let from = marker.get("version").and_then(Value::as_u64).unwrap_or(1) as u32;
@@ -139,6 +199,19 @@ async fn upgrade_program(store: &dyn Store, username: &str, mut marker: Item) ->
         };
         if e.muscles == before {
             e.muscles = seed.muscles.clone();
+            e.updated_at = now_secs();
+            lib.put_exercise(&e, PutMode::Overwrite).await?;
+        }
+    }
+    for &(id, fixed_in, before) in TEXT_FIXES {
+        if fixed_in <= from {
+            continue;
+        }
+        let before: TextBefore = serde_json::from_str(before).expect("TEXT_FIXES entries are valid");
+        let (Some(mut e), Some(seed)) = (lib.exercise(id).await?, program.exercises.iter().find(|e| e.id == id)) else {
+            continue;
+        };
+        if fix_text(&mut e, seed, &before) {
             e.updated_at = now_secs();
             lib.put_exercise(&e, PutMode::Overwrite).await?;
         }
@@ -280,6 +353,66 @@ mod tests {
             let e = seed.exercises.iter().find(|e| e.id == id).expect("fix names a seeded exercise");
             assert_ne!(e.muscles, before, "{id}");
             assert!(fixed_in <= seed.version);
+        }
+    }
+
+    #[tokio::test]
+    async fn upgrade_rewrites_old_descriptions_but_keeps_user_edits() {
+        let store = MemoryStore::new();
+        ensure_program(&store, "admin").await.unwrap();
+        let lib = Library::new(&store, "admin");
+        // a version-2 user: old texts everywhere, one description edited by the user
+        for &(id, _, before) in TEXT_FIXES {
+            let b: TextBefore = serde_json::from_str(before).unwrap();
+            let mut e = lib.exercise(id).await.unwrap().unwrap();
+            e.description = b.description.unwrap_or(e.description);
+            e.cues = b.cues.unwrap_or(e.cues);
+            e.per_side = b.per_side.unwrap_or(e.per_side);
+            lib.put_exercise(&e, PutMode::Overwrite).await.unwrap();
+        }
+        let mut mine = lib.exercise("hammer-curl").await.unwrap().unwrap();
+        mine.description = "My own words.".into();
+        lib.put_exercise(&mine, PutMode::Overwrite).await.unwrap();
+        let mut marker = store.get(&user_pk("admin"), SEED_SK).await.unwrap().unwrap();
+        marker.insert("version".into(), 2.into());
+        store.put(marker, PutMode::Overwrite).await.unwrap();
+
+        ensure_program(&store, "admin").await.unwrap();
+        let seed = seed_program();
+        for &(id, _, _) in TEXT_FIXES {
+            let got = lib.exercise(id).await.unwrap().unwrap();
+            let want = seed.exercises.iter().find(|e| e.id == id).unwrap();
+            if id == "hammer-curl" {
+                assert_eq!(got.description, "My own words.", "user edit kept");
+            } else {
+                assert_eq!(got.description, want.description, "{id}");
+            }
+            assert_eq!((got.cues, got.per_side), (want.cues.clone(), want.per_side), "{id}");
+        }
+        assert!(!lib.exercise("hammer-tilt").await.unwrap().unwrap().per_side);
+    }
+
+    #[test]
+    fn text_fixes_describe_a_real_change() {
+        let seed = seed_program();
+        for &(id, fixed_in, before) in TEXT_FIXES {
+            let b: TextBefore = serde_json::from_str(before).unwrap();
+            let e = seed.exercises.iter().find(|e| e.id == id).expect("fix names a seeded exercise");
+            assert!(b.description.is_some() || b.cues.is_some() || b.per_side.is_some(), "{id}");
+            assert!(b.description.is_none_or(|d| d != e.description), "{id}");
+            assert!(b.cues.is_none_or(|c| c != e.cues), "{id}");
+            assert!(b.per_side.is_none_or(|p| p != e.per_side), "{id}");
+            assert!(fixed_in <= seed.version);
+        }
+    }
+
+    #[test]
+    fn seed_descriptions_stand_alone() {
+        for e in seed_program().exercises {
+            let d = e.description.to_lowercase();
+            for word in ["same ", "like a biceps", "like the ", " a or ", " b or ", " c or ", "after a", "after b", "after c"] {
+                assert!(!d.contains(word), "{}: {:?} refers elsewhere", e.id, e.description);
+            }
         }
     }
 

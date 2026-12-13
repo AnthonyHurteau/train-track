@@ -70,12 +70,11 @@ export function formatKg(kg: number): string {
 
 /**
  * Seed exercises held with one bell that have no animation yet (the animation's `dumbbell.grip` says it
- * once they do): two hands on one bell, or one arm at a time. The wrist curls are a bell in each hand
- * (the user's call), so they are not in it.
+ * once they do): two hands on one bell, or one arm at a time. The wrist curls, hammer tilts and wrist
+ * rotations are a bell in each hand (the user's call), so they are not in it.
  */
 const ONE_BELL = new Set([
   'goblet-squat', 'overhead-triceps-extension', 'single-leg-calf-raise', 'one-arm-row',
-  'wrist-rotation', 'hammer-tilt',
 ])
 
 /**

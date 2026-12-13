@@ -12,7 +12,7 @@ import { reach2 } from './floor'
 const rad = (d: number) => (d * Math.PI) / 180
 
 /** Front foot to the rear ankle, forwards: a long split stance. */
-const STANCE = 66
+const STANCE = 76
 /** The rear ankle sits this far above the seat (the top of the foot rests on it) and in from its front edge. */
 const ANKLE_ON_SEAT = { up: 6.5, inFromEdge: 4 }
 const REAR_OUT = { thigh: 4, shin: 2 }
@@ -70,8 +70,10 @@ const bulgarianSplitSquat: AnimationSpec = {
   plant: 'far',
   chair: splitChair(),
   dumbbell: { grip: 'pair', handle: 'neutral' },
-  // tall with the front knee soft, down until the front thigh is about level, the torso leaning a little
-  keyframes: steps(5, (t) => splitPose(lerp(6, 22, t), lerp(20, 84, t), lerp(4, 16, t))),
+  // tall with the front knee soft, down until the front thigh is about level, the torso leaning a little.
+  // The hip drops nearly straight down (the front knee travels forwards as the thigh lowers), so the rear
+  // knee bends to about 100° at the bottom, hovering above the floor
+  keyframes: steps(5, (t) => splitPose(lerp(6, 20, t), lerp(26, 78, t), lerp(0, -24, t))),
   tempo: { down: 2, pauseBottom: 0.5, up: 1, pauseTop: 0.5 },
 }
 

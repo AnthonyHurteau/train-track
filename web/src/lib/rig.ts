@@ -644,8 +644,10 @@ export interface Bell {
   fixedKg?: number
   /** Its pieces as they are (a gripper's handles and spring, a bike's tubes), instead of a dumbbell's. */
   pieces?: BellPiece[]
-  /** Added to its depth when layered with the body (the bike's frame sits between the legs). */
+  /** Added to its depth when layered with the body. */
   bias?: number
+  /** `legs`: layered between the far leg and the near one (the bike's frame), whatever its own depth. */
+  layer?: 'legs'
 }
 
 /**
@@ -848,15 +850,17 @@ export function pedalAt(b: Body3, crank: number, side: 1 | -1): Vec3 {
  * The bike as coaxial pieces the bell renderer draws, in the body frame: saddle, seat tube, down tube and
  * column to the handlebar, the flywheel (a disc square to the figure's side), the base, and the cranks and
  * pedals at the body's `crank` angle. The frame (in the middle) layers behind the trunk and the near leg
- * and in front of the far leg; the near crank and pedal just behind the near leg.
+ * and in front of the far leg (`layer: 'legs'`); the saddle and bar behind the whole body; the near crank
+ * and pedal just behind the near leg, the far ones behind everything.
  */
 export function bikePieces(b: Body3): Bell[] {
   const floor = bikeFloor(b)
   const at = (x: number, h: number, z: number) => v3(x, floor - h, z)
-  const tube = (key: string, from: Vec3, to: Vec3, r: number, bias = -2): Bell => {
+  // the frame between the legs (behind the near leg, over the far one); `bias` instead: behind the whole body
+  const tube = (key: string, from: Vec3, to: Vec3, r: number, bias?: number): Bell => {
     const d = sub(to, from)
     const L = len(d)
-    return { key: `bike-${key}`, center: mul(add(from, to), 0.5), axis: norm(d), plateR: r, halfLen: L / 2, bias, pieces: [{ kind: 'frame', k0: -L / 2, k1: L / 2, r }] }
+    return { key: `bike-${key}`, center: mul(add(from, to), 0.5), axis: norm(d), plateR: r, halfLen: L / 2, ...(bias === undefined ? { layer: 'legs' as const } : { bias }), pieces: [{ kind: 'frame', k0: -L / 2, k1: L / 2, r }] }
   }
   const bb = at(0, BIKE.bb.h, BIKE.bb.z)
   const head = at(0, BIKE.head.h, BIKE.head.z)
@@ -868,12 +872,12 @@ export function bikePieces(b: Body3): Bell[] {
     tube('upright', bb, at(0, 3, BIKE.bb.z), 2.6),
     tube('stay', bb, at(0, w.h, w.z), 2),
     tube('fork', at(0, w.h, w.z), at(0, 3, w.z + 6), 2.2),
-    { key: 'bike-wheel', center: at(0, w.h, w.z), axis: X, plateR: w.r, halfLen: w.w / 2, bias: -2, pieces: [{ kind: 'frame', k0: -w.w / 2, k1: w.w / 2, r: w.r }] },
+    { key: 'bike-wheel', center: at(0, w.h, w.z), axis: X, plateR: w.r, halfLen: w.w / 2, layer: 'legs', pieces: [{ kind: 'frame', k0: -w.w / 2, k1: w.w / 2, r: w.r }] },
     tube('seat', at(0, BIKE.saddle - 3, -3), bb, 2.2),
     tube('down', bb, head, 2.6),
     tube('column', head, bar, 2.2),
     tube('bar', add(bar, v3(-BIKE.bar.half, 0, 0)), add(bar, v3(BIKE.bar.half, 0, 0)), 1.6, -3),
-    tube('saddle', at(0, BIKE.saddle - 2.6, -11), at(0, BIKE.saddle - 2.6, 9), 2.6),
+    tube('saddle', at(0, BIKE.saddle - 2.6, -11), at(0, BIKE.saddle - 2.6, 9), 2.6, -2),
   ]
   for (const side of [-1, 1] as const) {
     const p = pedalAt(b, side === -1 ? b.crank : b.crank + 180, side)
@@ -1137,6 +1141,18 @@ export interface Figure {
   toViewer: Vec3
   /** Screen x span of what touches the floor, for the contact shadow. */
   contact: { x0: number; x1: number }
+}
+
+/**
+ * A prop's depth when layered with the body: its centre's, nudged by `bias`; or, for `layer: 'legs'`,
+ * between the far leg and the near one, nearer the far leg (from the side, that is behind the trunk too).
+ */
+export function bellDepth(b: Bell, fig: Pick<Figure, 'parts' | 'depthOf'>): number {
+  if (b.layer === 'legs') {
+    const d = fig.parts.filter((p) => p.key === 'leg-l' || p.key === 'leg-r').map((p) => p.depth)
+    if (d.length === 2) return Math.min(...d) + 0.3 * Math.abs(d[0]! - d[1]!)
+  }
+  return fig.depthOf(b.center) + 0.5 + (b.bias ?? 0)
 }
 
 export interface FigureOptions {

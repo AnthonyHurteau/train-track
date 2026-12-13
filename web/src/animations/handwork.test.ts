@@ -131,9 +131,10 @@ describe('overhead triceps extension', () => {
 })
 
 describe('standing wrist work', () => {
-  it('hammer tilts: the bell, held at one end, tilts up then down with the wrist only', () => {
+  it('hammer tilts: a bell in each hand, held at one end, tilts up then down with the wrist only', () => {
     const ex = BUILT_IN['hammer-tilt']!
-    expect(ex.dumbbell).toEqual({ grip: 'near', handle: 'end' })
+    expect(ex.dumbbell).toEqual({ grip: 'pair', handle: 'end' })
+    expect(bells(solve3(ex.keyframes[0]!), 'pair', 'end')).toHaveLength(2)
     const [top] = bells(solve3(ex.keyframes[0]!), 'near', 'end')
     const [bottom] = bells(solve3(ex.keyframes.at(-1)!), 'near', 'end')
     expect(top!.axis.y).toBeLessThan(-0.3) // front end up
@@ -141,8 +142,9 @@ describe('standing wrist work', () => {
     expect(solve3(ex.keyframes[0]!).left.wrist).toEqual(solve3(ex.keyframes.at(-1)!).left.wrist)
   })
 
-  it('wrist rotations: elbow at 90°, the bell standing up, then turned out flat', () => {
+  it('wrist rotations: a bell in each hand, elbows at 90°, standing up, then turned out flat', () => {
     const ex = BUILT_IN['wrist-rotation']!
+    expect(ex.dumbbell).toEqual({ grip: 'pair', handle: 'end' })
     const b0 = solve3(ex.keyframes[0]!)
     const b1 = solve3(ex.keyframes.at(-1)!)
     expect(Math.abs(b0.left.wrist.y - b0.left.elbow.y)).toBeLessThan(2) // forearm level

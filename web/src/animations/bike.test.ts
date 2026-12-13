@@ -3,7 +3,8 @@ import { mount } from '@vue/test-utils'
 import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
 import { BUILT_IN } from '.'
 import { bikePose } from './bike'
-import { BASE_BOX, BIKE, BONES, bikeFloor, bikePieces, figureFor, frameBox, loopFrame, pedalAt, poseAlong, solve3 } from '@/lib/rig'
+import { layers } from '@/lib/layers'
+import { BASE_BOX, BIKE, BONES, bellDepth, bikeFloor, bikePieces, figureFor, frameBox, loopFrame, pedalAt, poseAlong, solve3 } from '@/lib/rig'
 
 const origin = { x: 116, y: 206 }
 const bike = BUILT_IN['bike']!
@@ -57,9 +58,19 @@ describe('stationary bike', () => {
 
   it('draws the bike between the legs: frame behind the near leg, in front of the far one', () => {
     const pieces = bikePieces(solve3(bike.keyframes[0]!))
-    expect(pieces.every((p) => p.key.startsWith('bike-') && p.pieces && p.bias !== undefined)).toBe(true)
+    expect(pieces.every((p) => p.key.startsWith('bike-') && p.pieces && (p.bias !== undefined || p.layer === 'legs'))).toBe(true)
     const crank = pieces.find((p) => p.key === 'bike-crank-1')!
     expect(crank.bias).toBeGreaterThan(-2)
+    // the draw order, from the side, round the crank: far leg, frame, trunk and near leg
+    for (const k of bike.keyframes) {
+      const fig = figureFor(bike, solve3(k), 'side', origin)
+      const order = layers(fig.parts, pieces.map((b) => ({ key: b.key, depth: bellDepth(b, fig) }))).flatMap((l) => (l.kind === 'run' ? l.parts.map((p) => p.key) : [l.key]))
+      const at = (key: string) => order.indexOf(key)
+      expect(at('leg-r')).toBeLessThan(at('bike-down'))
+      expect(at('bike-down')).toBeLessThan(at('trunk') === -1 ? at('leg-l') : Math.min(at('trunk'), at('leg-l')))
+      expect(at('bike-saddle')).toBeLessThan(at('leg-r'))
+      expect(at('bike-wheel')).toBeLessThan(at('leg-l'))
+    }
     const html = mount(ExerciseAnimation, { props: { spec: bike, at: 0.3 } }).html()
     expect(html).not.toMatch(/NaN/)
     // no rep timeline for a loop

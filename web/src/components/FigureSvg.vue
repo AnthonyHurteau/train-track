@@ -5,7 +5,7 @@
  * holding them (see `lib/layers`).
  */
 import { computed, useId } from 'vue'
-import { bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type ChairFace, type Figure, type Region, type Vec, type View } from '@/lib/rig'
+import { bellDepth, bellPieces, muscleRegions, neutralRegions, smoothClosed, smoothstep, type Bell, type ChairFace, type Figure, type Region, type Vec, type View } from '@/lib/rig'
 import { MUSCLES, type Muscle } from '@/lib/types'
 import { handOf, layers, nearSide, type Layer } from '@/lib/layers'
 import BellShape, { type BellPieceDraw } from './BellShape.vue'
@@ -117,7 +117,7 @@ const bellDraws = computed<BellDraw[]>(() => {
           face: (p.kind === 'plate' || p.kind === 'hex' || p.kind === 'coil' || p.kind === 'frame') && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
         }
       })
-    const depth = props.fig.depthOf(b.center) + 0.5 + (b.bias ?? 0)
+    const depth = bellDepth(b, props.fig)
     // held in one hand: split at the grip, the half beyond it (and the grip) behind the fist
     const hand = handOf(b.key)
     if (!hand) return [{ key: b.key, depth, pieces }]
