@@ -71,11 +71,14 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
         return Err(ApiError::Disabled);
     }
 
+    // the starting workouts, once per user (the profile remembers, so later sign-ins skip the check)
+    if profile.get("programSeeded").and_then(Value::as_bool) != Some(true) {
+        crate::library::ensure_program(state.store.as_ref(), &username).await?;
+        profile.insert("programSeeded".into(), true.into());
+    }
     profile.insert("failedLogins".into(), 0.into());
     profile.insert("lastLoginAt".into(), now.into());
     state.store.put(profile.clone(), PutMode::Overwrite).await?;
-    // the starting workouts, once per user
-    crate::library::ensure_program(state.store.as_ref(), &username).await?;
 
     let token = create_session(&state, &username).await?;
     let body = Json(profile_view(&state, &profile));

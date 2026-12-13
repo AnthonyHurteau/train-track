@@ -446,3 +446,16 @@ async fn only_the_admin_name_creates_an_account_and_only_with_a_hash() {
     assert_eq!(login_as(&state, "anthony", PASSWORD).await, StatusCode::UNAUTHORIZED);
     assert!(store.get(&user_pk("anthony"), "PROFILE").await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn the_program_is_checked_at_the_first_sign_in_only() {
+    let h = Harness::new().await;
+    assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::OK);
+    assert_eq!(h.profile().await["programSeeded"], true);
+    assert!(h.store.get(&user_pk("admin"), "SEED").await.unwrap().is_some());
+    // later sign-ins don't look again: even with the marker gone, nothing is re-seeded
+    h.store.delete(&user_pk("admin"), "SEED").await.unwrap();
+    h.store.delete(&user_pk("admin"), "WO#a").await.unwrap();
+    assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::OK);
+    assert!(h.store.get(&user_pk("admin"), "WO#a").await.unwrap().is_none());
+}

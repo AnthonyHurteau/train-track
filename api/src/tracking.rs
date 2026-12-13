@@ -218,8 +218,7 @@ impl<'a> Tracking<'a> {
 
     /// Newest first.
     pub async fn logs(&self, limit: usize) -> Result<Vec<SessionLog>, StoreError> {
-        let items = self.store.query(&self.pk, LOG_PREFIX).await?;
-        items.into_iter().rev().take(limit).map(from_item).collect()
+        self.store.query_last(&self.pk, LOG_PREFIX, limit).await?.into_iter().map(from_item).collect()
     }
 
     pub async fn put_log(&self, log: &SessionLog) -> Result<(), StoreError> {

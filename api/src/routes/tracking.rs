@@ -48,9 +48,16 @@ async fn create_log(
     log.validate(now_secs()).map_err(ApiError::BadRequest)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
     let w = lib.workout(&log.workout_id).await?.ok_or_else(|| ApiError::BadRequest("unknown workout".into()))?;
-    let known: Vec<String> = lib.exercises().await?.into_iter().map(|e| e.id).collect();
-    if let Some(e) = log.entries.iter().find(|e| !known.contains(&e.exercise_id)) {
-        return Err(ApiError::BadRequest(format!("unknown exercise '{}'", e.exercise_id)));
+    // built-ins are known without a read; only the user's own exercises are looked up, once each
+    let mut checked: Vec<&str> = Vec::new();
+    for id in log.entries.iter().map(|e| e.exercise_id.as_str()) {
+        if checked.contains(&id) {
+            continue;
+        }
+        if !lib.has_exercise(id).await? {
+            return Err(ApiError::BadRequest(format!("unknown exercise '{id}'")));
+        }
+        checked.push(id);
     }
     log.id = format!("{:012}", log.started_at);
     (log.workout_key, log.workout_name) = (w.key, w.name);

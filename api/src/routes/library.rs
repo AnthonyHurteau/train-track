@@ -58,11 +58,9 @@ fn new_id() -> String {
 
 async fn library(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Json<Value>> {
     let lib = Library::new(s.store.as_ref(), &user.username);
-    Ok(Json(json!({
-        "exercises": lib.exercises().await?,
-        "workouts": lib.workouts().await?,
-        "rotation": lib.rotation().await?,
-    })))
+    // independent reads: at once, not one after the other
+    let (exercises, workouts, rotation) = tokio::try_join!(lib.exercises(), lib.workouts(), lib.rotation())?;
+    Ok(Json(json!({ "exercises": exercises, "workouts": workouts, "rotation": rotation })))
 }
 
 // ── Exercises ──────────────────────────────────────────────────────────────

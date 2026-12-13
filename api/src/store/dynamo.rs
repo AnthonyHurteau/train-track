@@ -99,4 +99,39 @@ impl Store for DynamoStore {
         }
         Ok(items)
     }
+
+    async fn query_last(&self, pk: &str, sk_prefix: &str, limit: usize) -> Result<Vec<Item>, StoreError> {
+        let now = now_secs();
+        let mut items = Vec::new();
+        let mut start: Option<HashMap<String, AttributeValue>> = None;
+        // page by page, backwards, until `limit` live items (expired ones not yet swept by TTL are skipped)
+        while items.len() < limit {
+            let page = self
+                .client
+                .query()
+                .table_name(&self.table)
+                .key_condition_expression("pk = :pk AND begins_with(sk, :sk)")
+                .expression_attribute_values(":pk", AttributeValue::S(pk.into()))
+                .expression_attribute_values(":sk", AttributeValue::S(sk_prefix.into()))
+                .scan_index_forward(false)
+                .limit(i32::try_from(limit - items.len()).unwrap_or(i32::MAX))
+                .set_exclusive_start_key(start.take())
+                .consistent_read(true)
+                .send()
+                .await
+                .context("dynamodb query")?;
+            for attrs in page.items.unwrap_or_default() {
+                let item = from_attrs(attrs)?;
+                if !is_expired(&item, now) {
+                    items.push(item);
+                }
+            }
+            match page.last_evaluated_key {
+                Some(k) if !k.is_empty() => start = Some(k),
+                _ => break,
+            }
+        }
+        items.truncate(limit);
+        Ok(items)
+    }
 }
