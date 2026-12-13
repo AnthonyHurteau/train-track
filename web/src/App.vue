@@ -16,4 +16,6 @@ import { pageLeft } from '@/lib/pageLeave'
       <component :is="Component" :key="route.matched[0]?.path ?? route.path" />
     </Transition>
   </RouterView>
+  <!-- installed on iOS: a bar behind the status bar's clock, so scrolled content never runs under it -->
+  <div class="glass pointer-events-none fixed inset-x-0 top-0 z-[60] h-[env(safe-area-inset-top,0px)]" aria-hidden="true" />
 </template>

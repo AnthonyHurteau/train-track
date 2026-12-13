@@ -110,7 +110,7 @@ const height = computed(() => {
     <div
       role="tablist"
       :aria-label="label"
-      class="sticky top-0 z-20 -mx-5 px-5 py-2 transition-[background-color,backdrop-filter,box-shadow] duration-300"
+      class="sticky top-[env(safe-area-inset-top,0px)] z-20 -mx-5 px-5 py-2 transition-[background-color,backdrop-filter,box-shadow] duration-300"
       :class="stuck ? 'bg-bg/85 shadow-[0_1px_0_var(--border)] backdrop-blur-md' : 'bg-transparent'"
       @keydown="onKey"
     >

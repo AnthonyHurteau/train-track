@@ -97,7 +97,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-13, end of session 10)
+## Status (updated 2026-12-13, session 11)
 
 **Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
 `train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Admin `anthony`, seeded on
@@ -117,6 +117,18 @@ work a Weight | Reps | Volume switch (`metricsFor`; `volume` = session reps × k
 change, then the chart (reps get whole-number ticks; the peak label sits on the latest best). Fixed: the
 chart's area gradient id came from the title (spaces → the area drew solid black).
 Checked in a browser (dark + light); the user reviewed Progress and approved it ("awesome").
+
+**Session 11 (polish started): installable app (PWA).** `web/public/manifest.webmanifest` + icons
+(`web/public/icons/`, drawn from favicon.svg by `pnpm --filter web icons`, no image tooling needed). Service
+worker `web/pwa/sw.js`, written to `dist/sw.js` by the Vite plugin `web/pwa/vite-plugin.ts` with the build id
+(hash of every deployed file) and the full file list: whole build precached per version, pages network-first
+(cached shell after 3 s or offline), `/api/*` never touched. Updates (`web/src/lib/pwa.ts`): checked on load
+and when the app returns to the foreground; a new version waits, then the router's `beforeResolve` loads the
+next page fresh under it (never mid-screen; an unfinished workout resumes from localStorage). iOS installed:
+status bar `black-translucent`, body padded by the safe-area top, a glass scrim behind the clock, sticky
+SwipeTabs offset. CDN: two `BucketDeployment`s, `assets/*` `immutable` 1 year and never pruned (old pages
+still load their chunks), everything else `no-cache` + a `/*` invalidation the deploy waits for. Not yet
+checked on a real phone (install, status bar, update after a deploy).
 
 **Next session:** ask whether the push of session 10 deployed green and how Progress looks on the phone
 with real data, then **polish** (phase 6: PWA, haptics, motion, empty states, a11y). Open small question:

@@ -164,13 +164,32 @@ export class TrainTrackStack extends Stack {
       },
     })
 
-    new s3deploy.BucketDeployment(this, 'DeploySite', {
-      sources: [s3deploy.Source.asset(props.siteAssetPath ?? path.join(root, 'web/dist'))],
+    // Caching, with the installable app (web/pwa/sw.js) in mind:
+    // - assets/* have content hashes in their names: cached for a year everywhere. Never pruned, so a
+    //   page (or service worker) from an earlier deploy can still load its lazy chunks; they are tiny.
+    // - everything else (index.html, sw.js, the manifest, icons, theme-init.js) keeps its name across
+    //   deploys: `no-cache` makes browsers revalidate on every load, and the deploy invalidates them at
+    //   the edge (the job waits for it), so a new version is live the moment the deploy is green.
+    const site = s3deploy.Source.asset(props.siteAssetPath ?? path.join(root, 'web/dist'))
+    const hashedAssets = new s3deploy.BucketDeployment(this, 'DeployAssets', {
+      sources: [site],
       destinationBucket: siteBucket,
-      distribution,
-      distributionPaths: ['/index.html', '/theme-init.js'],
+      exclude: ['*'],
+      include: ['assets/*'],
+      prune: false,
+      cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')],
       memoryLimit: 256,
     })
+    const shell = new s3deploy.BucketDeployment(this, 'DeploySite', {
+      sources: [site],
+      destinationBucket: siteBucket,
+      exclude: ['assets/*'], // also keeps prune off them
+      cacheControl: [s3deploy.CacheControl.noCache()],
+      distribution,
+      distributionPaths: ['/*'], // one wildcard = one billed path (first 1,000 a month are free)
+      memoryLimit: 256,
+    })
+    shell.node.addDependency(hashedAssets) // the new index.html only goes live once its assets are there
 
     new CfnOutput(this, 'Url', { value: `https://${distribution.distributionDomainName}` })
   }

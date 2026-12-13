@@ -140,6 +140,32 @@ describe('static site', () => {
     expect(origins).toHaveLength(2)
     for (const o of origins) expect(o.OriginAccessControlId).toBeDefined()
   })
+
+  describe('deploy and caching (installable app)', () => {
+    const deployments = () => Object.entries(t.findResources('Custom::CDKBucketDeployment'))
+    const find = (pattern: RegExp) => deployments().find(([id]) => pattern.test(id))!
+
+    it('hashed assets: cached for a year, never pruned (earlier pages still load their chunks)', () => {
+      const [, assets] = find(/DeployAssets/)
+      expect(assets.Properties.Include).toEqual(['assets/*'])
+      expect(assets.Properties.Exclude).toEqual(['*'])
+      expect(assets.Properties.Prune).toBe(false)
+      expect(assets.Properties.SystemMetadata['cache-control']).toBe('public, max-age=31536000, immutable')
+      expect(assets.Properties.DistributionId).toBeUndefined()
+    })
+
+    it('everything else: revalidated on every load, invalidated at the edge, after the assets', () => {
+      const [assetsId] = find(/DeployAssets/)
+      const [, shell] = find(/DeploySite/)
+      expect(shell.Properties.Exclude).toEqual(['assets/*'])
+      expect(shell.Properties.Prune).not.toBe(false)
+      expect(shell.Properties.SystemMetadata['cache-control']).toBe('no-cache')
+      expect(shell.Properties.DistributionId).toBeDefined()
+      expect(shell.Properties.DistributionPaths).toEqual(['/*'])
+      expect(shell.Properties.WaitForDistributionInvalidation).not.toBe(false)
+      expect([shell.DependsOn].flat().some((d: string) => d.startsWith(assetsId.slice(0, 12)))).toBe(true)
+    })
+  })
 })
 
 describe('CloudFront', () => {

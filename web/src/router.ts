@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth } from '@/stores/auth'
 import { pageLeave } from '@/lib/pageLeave'
+import { takeUpdate } from '@/lib/pwa'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -51,3 +52,7 @@ router.beforeEach(async (to) => {
   if (to.meta.admin && !auth.me.admin) return '/'
   return true
 })
+
+// A new deploy waiting (lib/pwa): load the next page fresh under it. After the guards above and any
+// in-page "leave?" checks, so a cancelled navigation never reloads.
+router.beforeResolve((to, from) => (from.matched.length && takeUpdate(to.fullPath) ? false : true))

@@ -119,6 +119,8 @@
   }
   body {
     min-height: 100dvh;
+    /* installed on iOS the page runs under the status bar (black-translucent); 0 everywhere else */
+    padding-top: env(safe-area-inset-top, 0px);
   }
   ::selection {
     background: var(--ring);
@@ -191,4 +193,10 @@
 @media (prefers-reduced-motion: reduce) {
   .ambient::before, .ambient::after { animation: none; }
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* Full-height screens fit below the status bar inset (body padding above), so they don't scroll by it.
+   Unlayered, so it wins over the Tailwind utility. */
+body .min-h-dvh {
+  min-height: calc(100dvh - env(safe-area-inset-top, 0px));
 }
