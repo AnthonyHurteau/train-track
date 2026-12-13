@@ -183,7 +183,7 @@ async fn login_success_sets_hardened_cookie_and_session() {
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
     let token = session_token(&res).unwrap();
     assert_eq!(token.len(), 43);
-    assert_eq!(json_body(res).await, json!({"username": "admin", "mustChangePassword": true}));
+    assert_eq!(json_body(res).await, json!({"username": "admin", "mustChangePassword": true, "admin": true}));
 
     let s = h.session(&token).await.unwrap();
     assert_eq!(s["username"], "admin");

@@ -12,6 +12,7 @@ vi.mock('@/views/WorkoutView.vue', () => ({ default: Stub }))
 vi.mock('@/views/ExercisesView.vue', () => ({ default: Stub }))
 vi.mock('@/views/ExerciseView.vue', () => ({ default: Stub }))
 vi.mock('@/layouts/AppShell.vue', () => ({ default: Stub }))
+vi.mock('@/views/AdminView.vue', () => ({ default: Stub }))
 
 /** A fresh router + store per test; the first navigation triggers the auth check. */
 async function setup(me: { status: number; body?: unknown }) {
@@ -29,6 +30,15 @@ const SIGNED_OUT = { status: 401, body: { error: 'unauthorized' } }
 
 describe('router guards', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('the Users screen is for admins only', async () => {
+    const { router } = await setup(SIGNED_IN)
+    await router.push('/admin')
+    expect(router.currentRoute.value.path).toBe('/')
+    const admin = await setup({ status: 200, body: { username: 'admin', mustChangePassword: false, admin: true } })
+    await admin.router.push('/admin')
+    expect(admin.router.currentRoute.value.path).toBe('/admin')
+  })
 
   it('signed out: protected pages redirect to login with next', async () => {
     const { router } = await setup(SIGNED_OUT)

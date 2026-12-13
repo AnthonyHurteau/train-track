@@ -29,7 +29,7 @@ const open = defineModel<boolean>('open', { default: false })
           class="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-[28px] bg-bg-elev shadow-2xl ring-1 ring-border outline-none sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-[28px]"
         >
           <div class="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-border sm:hidden" aria-hidden="true" />
-          <header class="flex items-start justify-between gap-4 px-6 pt-4 pb-3">
+          <header class="flex items-start justify-between gap-4 px-6 pt-4 pb-2">
             <div>
               <DialogTitle class="font-display text-xl font-semibold tracking-tight">{{ title }}</DialogTitle>
               <DialogDescription v-if="description" class="mt-0.5 text-sm text-fg-muted">{{ description }}</DialogDescription>
@@ -42,7 +42,8 @@ const open = defineModel<boolean>('open', { default: false })
               <X class="size-5" />
             </button>
           </header>
-          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-safe">
+          <!-- pt-1: room for the first field's ring (and focus ring), which the scroll box would clip -->
+          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-1 pb-safe">
             <slot />
           </div>
           <footer v-if="$slots.footer" class="flex gap-3 border-t border-border px-6 pt-3 pb-safe">

@@ -1,3 +1,4 @@
+mod admin;
 mod auth;
 mod library;
 mod preferences;
@@ -21,6 +22,7 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/health", get(|| async { Json(json!({ "ok": true })) }))
         .merge(auth::router())
+        .merge(admin::router())
         .merge(library::router())
         .merge(tracking::router())
         .merge(preferences::router());

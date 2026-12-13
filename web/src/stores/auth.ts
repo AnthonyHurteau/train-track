@@ -5,6 +5,8 @@ import { api, ApiError } from '@/lib/api'
 export interface Me {
   username: string
   mustChangePassword: boolean
+  /** May manage accounts (the Users screen). */
+  admin?: boolean
 }
 
 export const useAuth = defineStore('auth', () => {

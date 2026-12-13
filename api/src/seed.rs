@@ -1,4 +1,4 @@
-//! First-run seeding of the single admin user.
+//! First-run seeding of the built-in admin user (other accounts: `users`).
 //!
 //! If the admin profile is missing, a random password is generated, handed to a
 //! `SecretSink` (local file in dev, SSM SecureString in AWS) and the argon2id hash
@@ -16,6 +16,8 @@ pub trait SecretSink: Send + Sync {
 }
 
 pub async fn ensure_admin(store: &dyn Store, sink: &dyn SecretSink, username: &str) -> anyhow::Result<()> {
+    // listed with the other accounts (idempotent; also lists an admin created before the registry)
+    crate::users::register(store, username, now_secs()).await.map_err(anyhow_store)?;
     if store.get(&user_pk(username), "PROFILE").await.map_err(anyhow_store)?.is_some() {
         return Ok(());
     }

@@ -6,6 +6,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     public?: boolean
     hideTabs?: boolean
+    /** Admins only (everyone else goes Home). */
+    admin?: boolean
   }
 }
 
@@ -30,6 +32,7 @@ export const router = createRouter({
         { path: 'history', component: () => import('@/views/HistoryView.vue') },
         { path: 'session', component: () => import('@/views/SessionView.vue'), meta: { hideTabs: true } },
         { path: 'exercises/:id', component: () => import('@/views/ExerciseView.vue'), props: true, meta: { hideTabs: true } },
+        { path: 'admin', component: () => import('@/views/AdminView.vue'), meta: { hideTabs: true, admin: true } },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -42,5 +45,6 @@ router.beforeEach(async (to) => {
   if (to.meta.public) return auth.me ? '/' : true
   if (!auth.me) return { path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} }
   if (auth.me.mustChangePassword && to.path !== '/password') return '/password'
+  if (to.meta.admin && !auth.me.admin) return '/'
   return true
 })

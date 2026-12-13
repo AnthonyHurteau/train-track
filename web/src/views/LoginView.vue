@@ -29,7 +29,9 @@ async function submit() {
     error.value =
       e instanceof ApiError && e.status === 429
         ? `Too many attempts. Try again in ${Math.ceil((e.retryAfter ?? 900) / 60)} min.`
-        : 'Wrong username or password.'
+        : e instanceof ApiError && e.code === 'account_disabled'
+          ? 'This account is disabled. Ask your admin to turn it back on.'
+          : 'Wrong username or password.'
     password.value = ''
     shake.value++
   } finally {

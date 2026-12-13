@@ -7,6 +7,7 @@ pub mod routes;
 pub mod seed;
 pub mod store;
 pub mod tracking;
+pub mod users;
 
 use std::sync::Arc;
 use store::Store;

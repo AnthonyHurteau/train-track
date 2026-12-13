@@ -23,13 +23,13 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function mountMenu() {
+async function mountMenu(admin = false) {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useAuth().me = { username: 'sam', mustChangePassword: false }
+  useAuth().me = { username: 'sam', mustChangePassword: false, admin }
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/', '/login', '/password'].map((path) => ({ path, component: Stub })),
+    routes: ['/', '/login', '/password', '/admin'].map((path) => ({ path, component: Stub })),
   })
   await router.push('/')
   wrapper = mount(UserMenu, { global: { plugins: [pinia, router] }, attachTo: document.body })
@@ -111,5 +111,19 @@ describe('UserMenu', () => {
     expect(calls[0]!.url).toContain('/auth/logout')
     expect(useAuth().me).toBeNull()
     expect(router.currentRoute.value.path).toBe('/login')
+  })
+
+  it('shows Users to admins only, and opens it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const plain = await mountMenu()
+    expect(plain.dialog()!.textContent).not.toContain('Users')
+    wrapper!.unmount()
+    document.body.innerHTML = ''
+    const { router, dialog } = await mountMenu(true)
+    const users = [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Users')!
+    users.click()
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/admin')
   })
 })

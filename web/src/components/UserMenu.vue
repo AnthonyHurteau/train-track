@@ -7,7 +7,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { motion } from 'motion-v'
-import { Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sun } from 'lucide-vue-next'
+import { Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sun, Users } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import EquipmentSheet from '@/components/EquipmentSheet.vue'
@@ -50,6 +50,7 @@ function then(go: () => void) {
 }
 const editPlates = () => then(() => (platesOpen.value = true))
 const changePassword = () => then(() => router.push('/password'))
+const manageUsers = () => then(() => router.push('/admin'))
 
 async function logout() {
   open.value = false
@@ -79,7 +80,7 @@ async function logout() {
         </span>
         <div class="min-w-0">
           <p class="truncate font-display text-lg font-semibold capitalize">{{ name }}</p>
-          <p class="text-sm text-fg-muted">Signed in</p>
+          <p class="text-sm text-fg-muted">{{ auth.me?.admin ? 'Admin' : 'Signed in' }}</p>
         </div>
       </div>
 
@@ -144,6 +145,11 @@ async function logout() {
       <section aria-labelledby="menu-account">
         <h3 id="menu-account" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Account</h3>
         <div class="divide-y divide-border overflow-hidden rounded-2xl bg-surface ring-1 ring-border">
+          <button v-if="auth.me?.admin" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="manageUsers">
+            <Users class="size-5 text-fg-muted" />
+            <span class="flex-1 font-medium">Users</span>
+            <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
+          </button>
           <button class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="changePassword">
             <KeyRound class="size-5 text-fg-muted" />
             <span class="flex-1 font-medium">Change password</span>

@@ -4,6 +4,7 @@ use crate::auth::{
 };
 use crate::error::{ApiError, ApiResult};
 use crate::store::{now_secs, PutMode};
+use crate::users;
 use crate::AppState;
 use axum::extract::State;
 use axum::http::{header, StatusCode};
@@ -58,13 +59,19 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
         return Err(ApiError::Unauthorized);
     }
 
-    if profile.get("failedLogins").and_then(Value::as_i64).unwrap_or(0) != 0 {
-        profile.insert("failedLogins".into(), 0.into());
-        state.store.put(profile.clone(), PutMode::Overwrite).await?;
+    // the right password, but switched off by an admin (only those who know the password learn this)
+    if users::is_disabled(&profile) {
+        return Err(ApiError::Disabled);
     }
 
+    profile.insert("failedLogins".into(), 0.into());
+    profile.insert("lastLoginAt".into(), now.into());
+    state.store.put(profile.clone(), PutMode::Overwrite).await?;
+    // seeded once per user; brings an account seeded with an older program up to date
+    crate::library::ensure_program(state.store.as_ref(), &username).await?;
+
     let token = create_session(&state, &username).await?;
-    let body = Json(profile_view(&profile));
+    let body = Json(profile_view(&state, &profile));
     Ok(([(header::SET_COOKIE, session_cookie(&state, &token))], body).into_response())
 }
 
@@ -75,8 +82,11 @@ async fn logout(State(state): State<AppState>, user: CurrentUser) -> ApiResult<R
 
 async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Response> {
     let profile = state.store.get(&user_pk(&user.username), "PROFILE").await?.ok_or(ApiError::Unauthorized)?;
+    if users::is_disabled(&profile) {
+        return Err(ApiError::Unauthorized);
+    }
     // Re-issue the cookie so the browser-side expiry slides with the server-side one.
-    Ok(([(header::SET_COOKIE, session_cookie(&state, &user.token))], Json(profile_view(&profile))).into_response())
+    Ok(([(header::SET_COOKIE, session_cookie(&state, &user.token))], Json(profile_view(&state, &profile))).into_response())
 }
 
 #[derive(Deserialize)]
@@ -107,9 +117,10 @@ async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn profile_view(profile: &serde_json::Map<String, Value>) -> Value {
+fn profile_view(state: &AppState, profile: &serde_json::Map<String, Value>) -> Value {
     json!({
         "username": profile.get("username"),
         "mustChangePassword": profile.get("mustChangePassword").and_then(Value::as_bool).unwrap_or(false),
+        "admin": users::is_admin(profile, &state.config.admin_username),
     })
 }
