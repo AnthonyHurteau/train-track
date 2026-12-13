@@ -14,14 +14,15 @@ function walk(dir: string): string[] {
 }
 
 /**
- * The service worker for a built `dir`: every file but sw.js and source maps is precached, and the
+ * The service worker for a built `dir`: every file but sw.js, source maps and the install screenshots
+ * (only the browser's install dialog shows them, online) is precached, and the
  * build id is a hash of their paths and contents, so sw.js changes (and browsers install it) exactly
  * when something deployed changed.
  */
 export function buildServiceWorker(dir: string, source = readFileSync(SOURCE, 'utf8')): string {
   const files = walk(dir)
     .map((p) => '/' + relative(dir, p).split(sep).join('/'))
-    .filter((u) => u !== '/sw.js' && !u.endsWith('.map'))
+    .filter((u) => u !== '/sw.js' && !u.endsWith('.map') && !u.startsWith('/screenshots/'))
     .sort()
   const hash = createHash('sha256')
   for (const u of files) hash.update(u).update('\0').update(readFileSync(join(dir, u))).update('\0')

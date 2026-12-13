@@ -13,10 +13,10 @@ function dist(files: Record<string, string>) {
   return dir
 }
 
-const BUILD = { 'index.html': '<html>', 'assets/app-abc.js': 'js', 'icons/icon-192.png': 'png', 'sw.js': 'old', 'assets/app-abc.js.map': '{}' }
+const BUILD = { 'index.html': '<html>', 'assets/app-abc.js': 'js', 'icons/icon-192.png': 'png', 'sw.js': 'old', 'assets/app-abc.js.map': '{}', 'screenshots/wide-today.webp': 'webp' }
 
 describe('buildServiceWorker', () => {
-  it('precaches every built file but itself and source maps', () => {
+  it('precaches every built file but itself, source maps and the install screenshots', () => {
     const sw = buildServiceWorker(dist(BUILD))
     expect(sw).toContain('["/assets/app-abc.js","/icons/icon-192.png","/index.html"]')
     expect(sw).not.toContain('__BUILD__')
