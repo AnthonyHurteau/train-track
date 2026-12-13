@@ -44,12 +44,17 @@ loads you can actually build symmetrically per side, and shows plates per side.
 | `USER#<u>` | `PROFILE` | password hash, failed-login count, lock-until, settings, equipment inventory |
 | `SESSION#<sha256>` | `SESSION` | userId, expiresAt, `ttl` |
 | `APIKEY#<sha256>` | `APIKEY` | userId, label, createdAt (agent hook) |
-| `USER#<u>` | `EX#<id>` | exercise: name, description, cues, muscles {main, helps}, tracking (`reps` / `time` / `perSide`), animation JSON, status (`active`/`draft`) |
+| (code) | | **built-in exercises**: the catalog in `api/seed/program.json` (`library::catalog`), the same for every user, shipped with each deploy; their animations are code too (`web/src/animations`) |
+| `USER#<u>` | `EXO#<id>` | a user's edits to a built-in: `{fields: {only the changed editable fields}, updatedAt}`; gone when it matches the catalog again or on Reset |
+| `USER#<u>` | `EX#<id>` | the user's own exercise: name, description, cues, muscles {main, helps}, tracking (`reps` / `time` / `perSide`), animation JSON, status (`active`/`draft`) |
 | `USER#<u>` | `WO#<id>` | workout: name, notes, blocks[] (superset groups of {exerciseId, sets, repMin, repMax, durationSec, tempo, restSec}), status |
 | `USER#<u>` | `ROT` | rotation `[A, B, C, B]` + pointer |
 | `USER#<u>` | `LOG#<iso>` | session: workoutId, startedAt, endedAt, entries[] {exerciseId, sets[] {reps, durationSec, weightKg, setup {platesPerSide[]}, difficulty 0–5, side}} |
 
 ## Seed content
+
+On first sign-in each user gets the workouts and rotation below (their own data from then on). The
+exercises are not copied: they are the built-in catalog.
 
 Workouts A (push), B (legs + core), C (pull), rotation **A → B → C → B**.
 Tracked too: warm-up bike, finishers (plank, bike intervals, side plank), forearm finisher block
@@ -129,6 +134,15 @@ status bar `black-translucent`, body padded by the safe-area top, a glass scrim 
 SwipeTabs offset. CDN: two `BucketDeployment`s, `assets/*` `immutable` 1 year and never pruned (old pages
 still load their chunks), everything else `no-cache` + a `/*` invalidation the deploy waits for. Not yet
 checked on a real phone (install, status bar, update after a deploy).
+
+**Session 11: built-in exercises are a catalog (code), not per-user copies.** `library::catalog()` (from
+`seed/program.json`, no `version` any more) is the same for everyone; `ensure_program` seeds only workouts
++ rotation. Editing a built-in stores only the changed fields (`EXO#<id>`, `edits_of` / `apply_edits`), so
+catalog fixes reach everyone on deploy except in fields they changed; `MUSCLE_FIXES` / `TEXT_FIXES` are gone.
+Exercises carry server-set `builtIn` / `edited`. Built-ins can't be deleted (409); `DELETE
+/api/exercises/:id/edits` resets one (refused if the catalog's tracking no longer fits a workout). Web:
+no Delete on built-ins, "Reset to default" (rotate icon) on edited ones. Old `EX#<built-in id>` copies are
+ignored; the user is fine wiping the table (not used yet).
 
 **Next session:** ask whether the push of session 10 deployed green and how Progress looks on the phone
 with real data, then **polish** (phase 6: PWA, haptics, motion, empty states, a11y). Open small question:

@@ -23,6 +23,10 @@ export interface Exercise {
   status: Status
   createdAt: number
   updatedAt: number
+  /** From the built-in catalog, the same for everyone (can't be deleted). Server-set. */
+  builtIn?: boolean
+  /** A built-in this user has changed: "Reset" brings back the catalog's version. Server-set. */
+  edited?: boolean
 }
 
 export interface Tempo {
@@ -75,7 +79,7 @@ export interface Library {
 }
 
 /** Body for create/update: server-owned fields are ignored, so they may be omitted. */
-export type ExerciseInput = Omit<Exercise, 'id' | 'createdAt' | 'updatedAt'>
+export type ExerciseInput = Omit<Exercise, 'id' | 'createdAt' | 'updatedAt' | 'builtIn' | 'edited'>
 export type WorkoutInput = Omit<Workout, 'id' | 'createdAt' | 'updatedAt'>
 
 // ── Tracking (api/src/tracking.rs) ─────────────────────────────────────────

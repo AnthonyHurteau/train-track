@@ -1,15 +1,20 @@
-//! Data access for exercises, workouts and the rotation, plus first-run seeding
-//! of the program from `seed/program.json`.
+//! Data access for exercises, workouts and the rotation. Exercises: the built-in catalog
+//! (`seed/program.json`, code) with each user's edits, plus their own. Workouts and the rotation: per
+//! user, seeded from the same file on first sign-in.
 
 use crate::auth::user_pk;
-use crate::model::{Exercise, Muscles, Rotation, Workout};
+use crate::model::{Exercise, Rotation, Workout};
 use crate::store::{now_secs, Item, PutMode, Store, StoreError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 pub const EX_PREFIX: &str = "EX#";
 pub const WO_PREFIX: &str = "WO#";
+/// A user's edits to a built-in exercise: `{ fields: {<editable field>: value}, updatedAt }`.
+pub const EDIT_PREFIX: &str = "EXO#";
 const ROTATION_SK: &str = "ROT";
 const SEED_SK: &str = "SEED";
 
@@ -46,22 +51,62 @@ impl<'a> Library<'a> {
         self.store.get(&self.pk, sk).await?.map(from_item).transpose()
     }
 
+    /// Every exercise: the catalog with this user's edits, then their own, by name.
     pub async fn exercises(&self) -> Result<Vec<Exercise>, StoreError> {
-        let mut v: Vec<Exercise> = self.list(EX_PREFIX).await?;
+        let edits: HashMap<String, Item> = self
+            .store
+            .query(&self.pk, EDIT_PREFIX)
+            .await?
+            .into_iter()
+            .filter_map(|it| Some((it.get("sk")?.as_str()?.strip_prefix(EDIT_PREFIX)?.to_owned(), it)))
+            .collect();
+        let mut v: Vec<Exercise> = catalog().iter().map(|base| with_edits(base, edits.get(&base.id))).collect();
+        // own exercises (a stray copy of a built-in, from before the catalog, is ignored)
+        v.extend(self.list::<Exercise>(EX_PREFIX).await?.into_iter().filter(|e| built_in(&e.id).is_none()));
         v.sort_by_cached_key(|e| e.name.to_lowercase());
         Ok(v)
     }
 
     pub async fn exercise(&self, id: &str) -> Result<Option<Exercise>, StoreError> {
+        if let Some(base) = built_in(id) {
+            let edits = self.store.get(&self.pk, &format!("{EDIT_PREFIX}{id}")).await?;
+            return Ok(Some(with_edits(base, edits.as_ref())));
+        }
         self.get(&format!("{EX_PREFIX}{id}")).await
     }
 
+    /// Save one of the user's own exercises (a built-in is saved with `save_edits`).
     pub async fn put_exercise(&self, e: &Exercise, mode: PutMode) -> Result<(), StoreError> {
+        debug_assert!(built_in(&e.id).is_none(), "built-ins are saved as edits");
         self.store.put(to_item(&self.pk, &format!("{EX_PREFIX}{}", e.id), e)?, mode).await
     }
 
     pub async fn delete_exercise(&self, id: &str) -> Result<(), StoreError> {
         self.store.delete(&self.pk, &format!("{EX_PREFIX}{id}")).await
+    }
+
+    /// Save `e` as this user's version of a built-in: only the fields that differ from the catalog are
+    /// stored (none: the edits are removed). Returns the exercise as the user now sees it.
+    pub async fn save_edits(&self, base: &Exercise, e: &Exercise) -> Result<Exercise, StoreError> {
+        let edits = edits_of(base, e);
+        let sk = format!("{EDIT_PREFIX}{}", base.id);
+        if edits.is_empty() {
+            self.store.delete(&self.pk, &sk).await?;
+            return Ok(base.clone());
+        }
+        let now = now_secs();
+        let mut item = Item::new();
+        item.insert("pk".into(), self.pk.clone().into());
+        item.insert("sk".into(), sk.into());
+        item.insert("fields".into(), Value::Object(edits.clone()));
+        item.insert("updatedAt".into(), now.into());
+        self.store.put(item, PutMode::Overwrite).await?;
+        Ok(apply_edits(base, &edits, now))
+    }
+
+    /// Back to the catalog's version of a built-in.
+    pub async fn reset_edits(&self, id: &str) -> Result<(), StoreError> {
+        self.store.delete(&self.pk, &format!("{EDIT_PREFIX}{id}")).await
     }
 
     pub async fn workouts(&self) -> Result<Vec<Workout>, StoreError> {
@@ -93,7 +138,6 @@ impl<'a> Library<'a> {
 
 #[derive(Deserialize)]
 pub struct Program {
-    pub version: u32,
     pub exercises: Vec<Exercise>,
     pub workouts: Vec<Workout>,
     pub rotation: Rotation,
@@ -103,6 +147,75 @@ pub fn seed_program() -> Program {
     serde_json::from_str(include_str!("../seed/program.json")).expect("seed/program.json is valid")
 }
 
+/// The built-in exercises: code, shipped with each deploy and the same for every user (like their
+/// animations in the web app). Users' changes to them are stored apart (`EXO#<id>`, see `Library`), so a
+/// fix to the catalog reaches everyone on the next deploy, except in the fields they changed themselves.
+pub fn catalog() -> &'static [Exercise] {
+    static CATALOG: OnceLock<Vec<Exercise>> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        seed_program()
+            .exercises
+            .into_iter()
+            .map(|mut e| {
+                e.built_in = true;
+                e
+            })
+            .collect()
+    })
+}
+
+pub fn built_in(id: &str) -> Option<&'static Exercise> {
+    catalog().iter().find(|e| e.id == id)
+}
+
+/// The fields a user may change on a built-in exercise (camelCase, as stored).
+const EDITABLE: &[&str] = &["name", "description", "cues", "muscles", "tracking", "perSide", "equipment", "animation", "status"];
+
+fn as_object(e: &Exercise) -> Map<String, Value> {
+    match serde_json::to_value(e) {
+        Ok(Value::Object(m)) => m,
+        _ => unreachable!("an exercise serializes to an object"),
+    }
+}
+
+/// The editable fields where `e` differs from the catalog's `base`.
+pub fn edits_of(base: &Exercise, e: &Exercise) -> Map<String, Value> {
+    let (base, mine) = (as_object(base), as_object(e));
+    EDITABLE
+        .iter()
+        .filter_map(|&k| {
+            let v = mine.get(k).cloned().unwrap_or(Value::Null);
+            (base.get(k).unwrap_or(&Value::Null) != &v).then(|| (k.to_owned(), v))
+        })
+        .collect()
+}
+
+/// `base` with the user's `edits` on top. An edit that no longer fits (a field changed type in a later
+/// catalog) is dropped rather than breaking the library.
+pub fn apply_edits(base: &Exercise, edits: &Map<String, Value>, updated_at: i64) -> Exercise {
+    let mut out = base.clone();
+    for (k, v) in edits.iter().filter(|(k, _)| EDITABLE.contains(&k.as_str())) {
+        let mut m = as_object(&out);
+        m.insert(k.clone(), v.clone());
+        if let Ok(e) = serde_json::from_value::<Exercise>(Value::Object(m)) {
+            out = e;
+        }
+    }
+    out.built_in = true;
+    out.edited = !edits_of(base, &out).is_empty();
+    if out.edited {
+        out.updated_at = updated_at;
+    }
+    out
+}
+
+fn with_edits(base: &Exercise, item: Option<&Item>) -> Exercise {
+    match item.and_then(|it| it.get("fields")).and_then(Value::as_object) {
+        Some(fields) => apply_edits(base, fields, item.and_then(|it| it.get("updatedAt")).and_then(Value::as_i64).unwrap_or(0)),
+        None => base.clone(),
+    }
+}
+
 fn ignore_exists(r: Result<(), StoreError>) -> Result<(), StoreError> {
     match r {
         Err(StoreError::ConditionFailed) => Ok(()),
@@ -110,137 +223,23 @@ fn ignore_exists(r: Result<(), StoreError>) -> Result<(), StoreError> {
     }
 }
 
-/// Muscle tags corrected in a later program version: (exercise, the version that fixed it, the tags
-/// before). The new tags are the seed's. Users seeded earlier get the fix only where the exercise
-/// still has the old tags, so their own edits are kept.
-const MUSCLE_FIXES: &[(&str, u32, &str)] = &[
-    ("bike", 2, r#"{"main":["cardio","quads"],"helps":["glutes","calves"]}"#),
-    ("lateral-raise", 2, r#"{"main":["sideDelts"],"helps":["traps"]}"#),
-    ("goblet-squat", 2, r#"{"main":["quads","glutes"],"helps":["abs","upperBack"]}"#),
-    ("dead-bug", 2, r#"{"main":["abs"],"helps":["hipFlexors"]}"#),
-    ("side-plank", 2, r#"{"main":["obliques"],"helps":["abs"]}"#),
-];
-
-/// Descriptions, cues and the per-side flag corrected in a later program version: (exercise, the version
-/// that fixed it, the fields before, as `{"description", "cues", "perSide"}`, any of them). Each field
-/// takes the seed's value only where the user's still equals the old one, so their own edits are kept.
-/// Version 3: standalone descriptions (none refers to another exercise or workout); hammer tilts and
-/// wrist rotations take a bell in each hand at once (no longer per side).
-const TEXT_FIXES: &[(&str, u32, &str)] = &[
-    ("bike", 3, r#"{"description": "Warm-up, intervals or steady cardio."}"#),
-    ("push-up", 3, r#"{"description": "Body in one straight line. Lower your chest to just above the floor, push up. Feet on the couch if it gets easy."}"#),
-    ("floor-press", 3, r#"{"description": "Lie on your back, knees bent. Elbows touch the floor, press straight up."}"#),
-    ("seated-overhead-press", 3, r#"{"description": "Sit tall. Press from shoulder height to straight overhead."}"#),
-    ("lateral-raise", 3, r#"{"description": "Slight elbow bend, raise to shoulder height, lower slowly."}"#),
-    ("overhead-triceps-extension", 3, r#"{"description": "One bell, both hands. Elbows point up; only the forearms move."}"#),
-    ("plank", 3, r#"{"description": "Forearms and toes, body in one line."}"#),
-    ("goblet-squat", 3, r#"{"description": "Hold one bell at your chest. Sit hips back and down, chest up."}"#),
-    ("bulgarian-split-squat", 3, r#"{"description": "Back foot on a chair. Drop the back knee straight down."}"#),
-    ("romanian-deadlift", 3, r#"{"description": "Soft knees, flat back. Push hips back until the hamstrings stretch."}"#),
-    ("single-leg-calf-raise", 3, r#"{"description": "Stand on one foot, hold a wall. Rise onto your toes."}"#),
-    ("dead-bug", 3, r#"{"description": "On your back, arms up, knees over hips. Lower the opposite arm and leg, then switch."}"#),
-    ("reverse-lunge", 3, r#"{"description": "Step back, lower until both knees are about 90 degrees, push back up."}"#),
-    ("one-arm-row", 3, r#"{"description": "Hand on a chair, back flat. Pull the elbow toward your hip."}"#),
-    ("bent-over-row", 3, r#"{"description": "Hinge forward, back flat. Row both bells, hold 1 sec at the top."}"#),
-    ("rear-delt-fly", 3, r#"{"description": "Bent forward. Open arms out wide like wings, slowly."}"#),
-    ("biceps-curl", 3, r#"{"description": "Elbows pinned to your sides. Curl up, lower slowly."}"#),
-    ("hammer-curl", 3, r#"{"description": "Like a biceps curl with palms facing each other."}"#),
-    ("side-plank", 3, r#"{"description": "On one forearm, feet stacked, body in one line."}"#),
-    ("standing-overhead-press", 3, r#"{"description": "Squeeze glutes, ribs down. Press from shoulders to straight overhead."}"#),
-    ("wrist-curl", 3, r#"{"description": "Sit, forearms on thighs, palms up, wrists past the knees. Lower the bell, then curl it up."}"#),
-    ("reverse-wrist-curl", 3, r#"{"description": "Same position, palms down. Lower the bell, then lift the back of your hand."}"#),
-    ("wrist-rotation", 3, r#"{"description": "Elbow bent 90°, hold one end like a hammer. Slowly turn it out flat, then back.", "cues": ["Hold one end like a hammer"], "perSide": true}"#),
-    ("hammer-tilt", 3, r#"{"description": "Arm hanging, hold one end. Use only the wrist to tilt the bell up and down.", "cues": ["Arm at side, tilt front end down, then up"], "perSide": true}"#),
-    ("farmer-hold", 3, r#"{"description": "Both bells at your sides, shoulders back. Hold or walk."}"#),
-    ("gripper", 3, r#"{"description": "Close the gripper fully, control the release. 3 sets per hand, 3 times a week after A or C. Not daily."}"#),
-];
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct TextBefore {
-    description: Option<String>,
-    cues: Option<Vec<String>>,
-    per_side: Option<bool>,
-}
-
-/// Apply one `TEXT_FIXES` entry to a user's exercise; whether anything changed.
-fn fix_text(e: &mut Exercise, seed: &Exercise, before: &TextBefore) -> bool {
-    let mut changed = false;
-    if before.description.as_ref().is_some_and(|d| *d == e.description && *d != seed.description) {
-        e.description = seed.description.clone();
-        changed = true;
-    }
-    if before.cues.as_ref().is_some_and(|c| *c == e.cues && *c != seed.cues) {
-        e.cues = seed.cues.clone();
-        changed = true;
-    }
-    if before.per_side.is_some_and(|p| p == e.per_side && p != seed.per_side) {
-        e.per_side = seed.per_side;
-        changed = true;
-    }
-    changed
-}
-
-/// Bring a user seeded with an older program version up to date (see `MUSCLE_FIXES`, `TEXT_FIXES`).
-async fn upgrade_program(store: &dyn Store, username: &str, mut marker: Item) -> Result<(), StoreError> {
-    let program = seed_program();
-    let from = marker.get("version").and_then(Value::as_u64).unwrap_or(1) as u32;
-    if from >= program.version {
-        return Ok(());
-    }
-    let lib = Library::new(store, username);
-    for &(id, fixed_in, before) in MUSCLE_FIXES {
-        if fixed_in <= from {
-            continue;
-        }
-        let before: Muscles = serde_json::from_str(before).expect("MUSCLE_FIXES entries are valid");
-        let (Some(mut e), Some(seed)) = (lib.exercise(id).await?, program.exercises.iter().find(|e| e.id == id)) else {
-            continue;
-        };
-        if e.muscles == before {
-            e.muscles = seed.muscles.clone();
-            e.updated_at = now_secs();
-            lib.put_exercise(&e, PutMode::Overwrite).await?;
-        }
-    }
-    for &(id, fixed_in, before) in TEXT_FIXES {
-        if fixed_in <= from {
-            continue;
-        }
-        let before: TextBefore = serde_json::from_str(before).expect("TEXT_FIXES entries are valid");
-        let (Some(mut e), Some(seed)) = (lib.exercise(id).await?, program.exercises.iter().find(|e| e.id == id)) else {
-            continue;
-        };
-        if fix_text(&mut e, seed, &before) {
-            e.updated_at = now_secs();
-            lib.put_exercise(&e, PutMode::Overwrite).await?;
-        }
-    }
-    marker.insert("version".into(), program.version.into());
-    store.put(marker, PutMode::Overwrite).await
-}
-
-/// Seed the program once per user. Never overwrites: items that already exist
-/// (e.g. from a half-finished earlier run) are kept, and the marker is written last.
-/// A user seeded with an older version gets its fixes instead (`upgrade_program`).
+/// Give a user the starting program once: its workouts and rotation (their own data from then on; the
+/// exercises are the catalog). Never overwrites: items that already exist (e.g. from a half-finished
+/// earlier run) are kept, and the marker is written last.
 pub async fn ensure_program(store: &dyn Store, username: &str) -> Result<(), StoreError> {
     let pk = user_pk(username);
-    if let Some(marker) = store.get(&pk, SEED_SK).await? {
-        return upgrade_program(store, username, marker).await;
+    if store.get(&pk, SEED_SK).await?.is_some() {
+        return Ok(());
     }
     let lib = Library::new(store, username);
     let program = seed_program();
     let now = now_secs();
-    for mut e in program.exercises {
-        (e.created_at, e.updated_at) = (now, now);
-        ignore_exists(lib.put_exercise(&e, PutMode::CreateOnly).await)?;
-    }
     for mut w in program.workouts {
         (w.created_at, w.updated_at) = (now, now);
         ignore_exists(lib.put_workout(&w, PutMode::CreateOnly).await)?;
     }
     ignore_exists(lib.put_rotation(&program.rotation, PutMode::CreateOnly).await)?;
-    let marker = serde_json::json!({ "pk": pk, "sk": SEED_SK, "version": program.version, "seededAt": now });
+    let marker = serde_json::json!({ "pk": pk, "sk": SEED_SK, "seededAt": now });
     let Value::Object(marker) = marker else { unreachable!() };
     ignore_exists(store.put(marker, PutMode::CreateOnly).await)
 }
@@ -250,7 +249,7 @@ mod tests {
     use super::*;
     use crate::model::{valid_id, Muscle, Tracking};
     use crate::store::memory::MemoryStore;
-    use std::collections::HashMap;
+    use serde_json::json;
 
     #[test]
     fn seed_program_is_valid() {
@@ -283,127 +282,112 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_program_seeds_once_without_overwriting() {
+    async fn ensure_program_seeds_workouts_once_without_overwriting() {
         let store = MemoryStore::new();
         ensure_program(&store, "admin").await.unwrap();
         let lib = Library::new(&store, "admin");
-        let n_ex = lib.exercises().await.unwrap().len();
-        assert_eq!(n_ex, seed_program().exercises.len());
         assert_eq!(lib.workouts().await.unwrap().len(), 5);
+        assert!(store.query(&user_pk("admin"), EX_PREFIX).await.unwrap().is_empty(), "exercises are not copied");
 
         // User edits survive a re-run, and deleted items are not resurrected.
-        let mut floor = lib.exercise("floor-press").await.unwrap().unwrap();
-        floor.name = "My floor press".into();
-        lib.put_exercise(&floor, PutMode::Overwrite).await.unwrap();
-        lib.delete_exercise("gripper").await.unwrap();
+        let mut a = lib.workout("a").await.unwrap().unwrap();
+        a.name = "My push".into();
+        lib.put_workout(&a, PutMode::Overwrite).await.unwrap();
+        lib.delete_workout("forearm").await.unwrap();
         ensure_program(&store, "admin").await.unwrap();
-        assert_eq!(lib.exercise("floor-press").await.unwrap().unwrap().name, "My floor press");
-        assert!(lib.exercise("gripper").await.unwrap().is_none());
+        assert_eq!(lib.workout("a").await.unwrap().unwrap().name, "My push");
+        assert!(lib.workout("forearm").await.unwrap().is_none());
     }
 
     #[tokio::test]
-    async fn ensure_program_completes_a_partial_seed() {
+    async fn every_user_sees_the_catalog() {
         let store = MemoryStore::new();
-        let lib = Library::new(&store, "admin");
-        let mut custom = seed_program().exercises.remove(0);
-        custom.name = "Custom".into();
-        lib.put_exercise(&custom, PutMode::Overwrite).await.unwrap();
-        ensure_program(&store, "admin").await.unwrap();
-        assert_eq!(lib.exercise(&custom.id).await.unwrap().unwrap().name, "Custom");
-        assert_eq!(lib.exercises().await.unwrap().len(), seed_program().exercises.len());
-    }
-
-    #[tokio::test]
-    async fn upgrade_fixes_old_muscle_tags_but_keeps_user_edits() {
-        let store = MemoryStore::new();
-        ensure_program(&store, "admin").await.unwrap();
-        let lib = Library::new(&store, "admin");
-        // Make it look like a version-1 user: old tags everywhere, one exercise edited by the user.
-        for &(id, _, before) in MUSCLE_FIXES {
-            let mut e = lib.exercise(id).await.unwrap().unwrap();
-            e.muscles = serde_json::from_str(before).unwrap();
-            lib.put_exercise(&e, PutMode::Overwrite).await.unwrap();
+        for user in ["admin", "never-seeded"] {
+            let got = Library::new(&store, user).exercises().await.unwrap();
+            assert_eq!(got.len(), catalog().len());
+            assert!(got.iter().all(|e| e.built_in && !e.edited));
         }
-        let mut mine = lib.exercise("dead-bug").await.unwrap().unwrap();
+        assert!(catalog().iter().all(|e| e.built_in));
+    }
+
+    #[tokio::test]
+    async fn edits_to_a_built_in_store_only_the_changed_fields() {
+        let store = MemoryStore::new();
+        let lib = Library::new(&store, "admin");
+        let base = built_in("dead-bug").unwrap();
+        let mut mine = base.clone();
+        mine.name = "My dead bug".into();
         mine.muscles.helps = vec![Muscle::LowerBack];
-        lib.put_exercise(&mine, PutMode::Overwrite).await.unwrap();
-        let mut marker = store.get(&user_pk("admin"), SEED_SK).await.unwrap().unwrap();
-        marker.insert("version".into(), 1.into());
-        store.put(marker, PutMode::Overwrite).await.unwrap();
+        let saved = lib.save_edits(base, &mine).await.unwrap();
+        assert!(saved.built_in && saved.edited);
+        assert_eq!((saved.name.as_str(), &saved.muscles.helps), ("My dead bug", &vec![Muscle::LowerBack]));
 
-        ensure_program(&store, "admin").await.unwrap();
-        let seed = seed_program();
-        for &(id, _, _) in MUSCLE_FIXES {
-            let got = lib.exercise(id).await.unwrap().unwrap().muscles;
-            if id == "dead-bug" {
-                assert_eq!(got.helps, vec![Muscle::LowerBack], "user edit kept");
-            } else {
-                assert_eq!(got, seed.exercises.iter().find(|e| e.id == id).unwrap().muscles, "{id} fixed");
-            }
-        }
-        let marker = store.get(&user_pk("admin"), SEED_SK).await.unwrap().unwrap();
-        assert_eq!(marker["version"], seed.version);
+        let item = store.get(&user_pk("admin"), "EXO#dead-bug").await.unwrap().unwrap();
+        let mut keys: Vec<_> = item["fields"].as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["muscles", "name"]);
+        assert_eq!(lib.exercise("dead-bug").await.unwrap().unwrap(), saved);
+        let listed = lib.exercises().await.unwrap();
+        assert_eq!(listed.iter().filter(|e| e.id == "dead-bug").collect::<Vec<_>>(), [&saved]);
+
+        // other users still see the catalog's
+        assert_eq!(Library::new(&store, "other").exercise("dead-bug").await.unwrap().unwrap(), *base);
+
+        // saving it back as the catalog's removes the edits
+        let back = lib.save_edits(base, base).await.unwrap();
+        assert!(!back.edited);
+        assert!(store.get(&user_pk("admin"), "EXO#dead-bug").await.unwrap().is_none());
     }
 
     #[test]
-    fn muscle_fixes_describe_a_real_change() {
-        let seed = seed_program();
-        for &(id, fixed_in, before) in MUSCLE_FIXES {
-            let before: Muscles = serde_json::from_str(before).unwrap();
-            let e = seed.exercises.iter().find(|e| e.id == id).expect("fix names a seeded exercise");
-            assert_ne!(e.muscles, before, "{id}");
-            assert!(fixed_in <= seed.version);
-        }
+    fn a_catalog_fix_reaches_users_in_the_fields_they_did_not_change() {
+        let mut old = built_in("lateral-raise").unwrap().clone();
+        old.description = "Old words.".into();
+        let mut mine = old.clone();
+        mine.name = "Side raise".into();
+        let edits = edits_of(&old, &mine);
+        // the next deploy changes the description and the muscles
+        let mut new = old.clone();
+        new.description = "New words.".into();
+        new.muscles.helps = vec![Muscle::Traps, Muscle::FrontDelts];
+        let got = apply_edits(&new, &edits, 7);
+        assert_eq!((got.name.as_str(), got.description.as_str()), ("Side raise", "New words."));
+        assert_eq!(got.muscles, new.muscles);
+        assert!(got.edited);
+        assert_eq!(got.updated_at, 7);
+    }
+
+    #[test]
+    fn edits_that_no_longer_fit_are_dropped() {
+        let base = built_in("plank").unwrap();
+        let mut edits = Map::new();
+        edits.insert("tracking".into(), json!("someday"));
+        edits.insert("name".into(), json!("Long plank"));
+        edits.insert("id".into(), json!("not-editable"));
+        let got = apply_edits(base, &edits, 1);
+        assert_eq!((got.id.as_str(), got.name.as_str(), got.tracking), ("plank", "Long plank", base.tracking));
+        // edits equal to the catalog (it caught up) don't count
+        let same: Map<String, Value> = [("name".to_owned(), json!(base.name))].into_iter().collect();
+        assert!(!apply_edits(base, &same, 1).edited);
     }
 
     #[tokio::test]
-    async fn upgrade_rewrites_old_descriptions_but_keeps_user_edits() {
+    async fn own_exercises_are_listed_with_the_catalog_and_a_stray_built_in_copy_is_ignored() {
         let store = MemoryStore::new();
-        ensure_program(&store, "admin").await.unwrap();
         let lib = Library::new(&store, "admin");
-        // a version-2 user: old texts everywhere, one description edited by the user
-        for &(id, _, before) in TEXT_FIXES {
-            let b: TextBefore = serde_json::from_str(before).unwrap();
-            let mut e = lib.exercise(id).await.unwrap().unwrap();
-            e.description = b.description.unwrap_or(e.description);
-            e.cues = b.cues.unwrap_or(e.cues);
-            e.per_side = b.per_side.unwrap_or(e.per_side);
-            lib.put_exercise(&e, PutMode::Overwrite).await.unwrap();
-        }
-        let mut mine = lib.exercise("hammer-curl").await.unwrap().unwrap();
-        mine.description = "My own words.".into();
-        lib.put_exercise(&mine, PutMode::Overwrite).await.unwrap();
-        let mut marker = store.get(&user_pk("admin"), SEED_SK).await.unwrap().unwrap();
-        marker.insert("version".into(), 2.into());
-        store.put(marker, PutMode::Overwrite).await.unwrap();
+        let mut own = built_in("plank").unwrap().clone();
+        (own.id, own.name, own.built_in) = ("abc123".into(), "Wall sit".into(), false);
+        lib.put_exercise(&own, PutMode::CreateOnly).await.unwrap();
+        // a full copy saved before exercises became a catalog
+        let mut stray = built_in("plank").unwrap().clone();
+        stray.name = "Old copy".into();
+        store.put(to_item(&user_pk("admin"), "EX#plank", &stray).unwrap(), PutMode::Overwrite).await.unwrap();
 
-        ensure_program(&store, "admin").await.unwrap();
-        let seed = seed_program();
-        for &(id, _, _) in TEXT_FIXES {
-            let got = lib.exercise(id).await.unwrap().unwrap();
-            let want = seed.exercises.iter().find(|e| e.id == id).unwrap();
-            if id == "hammer-curl" {
-                assert_eq!(got.description, "My own words.", "user edit kept");
-            } else {
-                assert_eq!(got.description, want.description, "{id}");
-            }
-            assert_eq!((got.cues, got.per_side), (want.cues.clone(), want.per_side), "{id}");
-        }
-        assert!(!lib.exercise("hammer-tilt").await.unwrap().unwrap().per_side);
-    }
-
-    #[test]
-    fn text_fixes_describe_a_real_change() {
-        let seed = seed_program();
-        for &(id, fixed_in, before) in TEXT_FIXES {
-            let b: TextBefore = serde_json::from_str(before).unwrap();
-            let e = seed.exercises.iter().find(|e| e.id == id).expect("fix names a seeded exercise");
-            assert!(b.description.is_some() || b.cues.is_some() || b.per_side.is_some(), "{id}");
-            assert!(b.description.is_none_or(|d| d != e.description), "{id}");
-            assert!(b.cues.is_none_or(|c| c != e.cues), "{id}");
-            assert!(b.per_side.is_none_or(|p| p != e.per_side), "{id}");
-            assert!(fixed_in <= seed.version);
-        }
+        let all = lib.exercises().await.unwrap();
+        assert_eq!(all.len(), catalog().len() + 1);
+        assert!(all.iter().any(|e| e.id == "abc123" && !e.built_in));
+        assert!(!all.iter().any(|e| e.name == "Old copy"));
+        assert_eq!(lib.exercise("plank").await.unwrap().unwrap().name, built_in("plank").unwrap().name);
     }
 
     #[test]
@@ -420,7 +404,7 @@ mod tests {
     async fn libraries_are_per_user() {
         let store = MemoryStore::new();
         ensure_program(&store, "admin").await.unwrap();
-        assert!(Library::new(&store, "other").exercises().await.unwrap().is_empty());
+        assert!(Library::new(&store, "other").workouts().await.unwrap().is_empty());
         assert_eq!(Library::new(&store, "other").rotation().await.unwrap(), Rotation::default());
     }
 }

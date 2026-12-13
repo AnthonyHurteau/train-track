@@ -20,7 +20,7 @@ export function blankExercise(): ExerciseInput {
 }
 
 export function toInput(e: Exercise): ExerciseInput {
-  const { id: _i, createdAt: _c, updatedAt: _u, ...rest } = structuredClone(e)
+  const { id: _i, createdAt: _c, updatedAt: _u, builtIn: _b, edited: _e, ...rest } = structuredClone(e)
   return rest
 }
 

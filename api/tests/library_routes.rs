@@ -144,10 +144,76 @@ async fn exercise_input_is_validated() {
 #[tokio::test]
 async fn exercise_in_use_cannot_be_deleted() {
     let h = H::new().await;
-    let (s, v) = h.call(Method::DELETE, "/api/exercises/floor-press", None).await;
+    let (_, own) = h.call(Method::POST, "/api/exercises", Some(new_exercise())).await;
+    let id = own["id"].as_str().unwrap().to_owned();
+    let mut w = simple_workout();
+    w["blocks"][0]["items"][0]["exerciseId"] = json!(id);
+    assert_eq!(h.call(Method::POST, "/api/workouts", Some(w)).await.0, StatusCode::CREATED);
+    let (s, v) = h.call(Method::DELETE, &format!("/api/exercises/{id}"), None).await;
     assert_eq!(s, StatusCode::CONFLICT);
     assert_eq!(v["error"], "in_use");
-    assert!(v["message"].as_str().unwrap().contains("Upper body · Push"));
+    assert!(v["message"].as_str().unwrap().contains("Arms"), "{v}");
+}
+
+#[tokio::test]
+async fn built_in_exercises_cannot_be_deleted() {
+    let h = H::new().await;
+    let (s, v) = h.call(Method::DELETE, "/api/exercises/gripper", None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v["message"].as_str().unwrap().contains("built-in"), "{v}");
+    assert_eq!(h.get("/api/exercises/gripper").await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn editing_a_built_in_keeps_the_changes_and_reset_undoes_them() {
+    let h = H::new().await;
+    let (_, original) = h.get("/api/exercises/hammer-curl").await;
+    assert_eq!((&original["builtIn"], original.get("edited")), (&json!(true), None));
+
+    let mut mine = original.clone();
+    mine["name"] = json!("Neutral curl");
+    let (s, saved) = h.call(Method::PUT, "/api/exercises/hammer-curl", Some(mine)).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!((&saved["name"], &saved["builtIn"], &saved["edited"]), (&json!("Neutral curl"), &json!(true), &json!(true)));
+    assert_eq!(saved["description"], original["description"]);
+    let (_, lib) = h.get("/api/library").await;
+    assert!(lib["exercises"].as_array().unwrap().iter().any(|e| e["id"] == "hammer-curl" && e["name"] == "Neutral curl"));
+
+    let (s, reset) = h.call(Method::DELETE, "/api/exercises/hammer-curl/edits", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(reset, original);
+    assert_eq!(h.get("/api/exercises/hammer-curl").await.1, original);
+
+    // only built-ins have edits to undo
+    let (_, own) = h.call(Method::POST, "/api/exercises", Some(new_exercise())).await;
+    let id = own["id"].as_str().unwrap();
+    assert_eq!(h.call(Method::DELETE, &format!("/api/exercises/{id}/edits"), None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn reset_is_refused_when_the_catalog_tracking_no_longer_fits_a_workout() {
+    let h = H::new().await;
+    // plank becomes rep-based, and a workout then gives it a rep range
+    let (_, mut plank) = h.get("/api/exercises/plank").await;
+    plank["tracking"] = json!("reps");
+    assert_eq!(h.call(Method::PUT, "/api/exercises/plank", Some(plank)).await.0, StatusCode::OK);
+    let mut w = simple_workout();
+    w["blocks"][0]["items"][0] = json!({"exerciseId": "plank", "repMin": 8, "repMax": 10});
+    assert_eq!(h.call(Method::POST, "/api/workouts", Some(w)).await.0, StatusCode::CREATED);
+    let (s, v) = h.call(Method::DELETE, "/api/exercises/plank/edits", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(v["message"].as_str().unwrap().contains("Arms"), "{v}");
+}
+
+#[tokio::test]
+async fn built_in_flags_are_server_set() {
+    let h = H::new().await;
+    let mut body = new_exercise();
+    body["builtIn"] = json!(true);
+    body["edited"] = json!(true);
+    let (s, e) = h.call(Method::POST, "/api/exercises", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!((e.get("builtIn"), e.get("edited")), (None, None));
 }
 
 #[tokio::test]

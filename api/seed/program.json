@@ -1,5 +1,4 @@
 {
-  "version": 3,
   "exercises": [
     { "id": "bike", "name": "Stationary bike", "equipment": "bike", "tracking": "time",
       "description": "Pedal at a steady pace for cardio, or alternate hard and easy stretches for intervals.",

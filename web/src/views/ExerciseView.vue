@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { motion } from 'motion-v'
-import { ArrowLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import TextField from '@/components/ui/TextField.vue'
 import TextArea from '@/components/ui/TextArea.vue'
@@ -108,6 +108,19 @@ async function confirmDelete() {
     deleteError.value = e instanceof ApiError ? e.message : 'Could not delete.'
   }
 }
+
+// built-ins can't be deleted; once edited they can go back to the catalog's version
+const resetOpen = ref(false)
+const resetError = ref('')
+async function confirmReset() {
+  resetError.value = ''
+  try {
+    await lib.resetExercise(props.id)
+    resetOpen.value = false
+  } catch (e) {
+    resetError.value = e instanceof ApiError ? e.message : 'Could not reset.'
+  }
+}
 </script>
 
 <template>
@@ -118,7 +131,8 @@ async function confirmDelete() {
       </button>
       <div class="flex items-center gap-2">
         <div v-if="saved && !editing" class="flex gap-1">
-          <Button variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
+          <Button v-if="!saved.builtIn" variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
+          <Button v-else-if="saved.edited" variant="ghost" size="icon" aria-label="Reset to default" @click="resetOpen = true"><RotateCcw class="size-5" /></Button>
           <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
         </div>
         <UserMenu />
@@ -224,6 +238,14 @@ async function confirmDelete() {
       <template #footer>
         <Button variant="secondary" class="flex-1" @click="deleteOpen = false">Cancel</Button>
         <Button class="flex-1" :disabled="usedIn.length > 0" @click="confirmDelete">Delete</Button>
+      </template>
+    </Sheet>
+
+    <Sheet v-model:open="resetOpen" :title="`Reset ${saved?.name ?? 'exercise'}?`" description="Back to the built-in version. Your changes to it are removed.">
+      <p v-if="resetError" class="pb-2 text-sm text-danger" role="alert">{{ resetError }}</p>
+      <template #footer>
+        <Button variant="secondary" class="flex-1" @click="resetOpen = false">Cancel</Button>
+        <Button class="flex-1" @click="confirmReset">Reset</Button>
       </template>
     </Sheet>
   </main>

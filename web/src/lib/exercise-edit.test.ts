@@ -36,9 +36,11 @@ describe('exercise input', () => {
   })
 
   it('toInput drops server fields and copies', () => {
-    const src = exercise('x', { cues: ['a'] })
+    const src = exercise('x', { cues: ['a'], builtIn: true, edited: true })
     const input = toInput(src)
     expect(input).not.toHaveProperty('id')
+    expect(input).not.toHaveProperty('builtIn')
+    expect(input).not.toHaveProperty('edited')
     input.cues.push('b')
     expect(src.cues).toEqual(['a'])
   })

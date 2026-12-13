@@ -2,7 +2,7 @@
 
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
-use crate::library::Library;
+use crate::library::{built_in, Library};
 use crate::model::{valid_id, Exercise, Rotation, Workout};
 use crate::store::{now_secs, PutMode};
 use crate::AppState;
@@ -21,6 +21,7 @@ pub fn router() -> Router<AppState> {
         .route("/library", get(library))
         .route("/exercises", get(list_exercises).post(create_exercise))
         .route("/exercises/{id}", get(get_exercise).put(update_exercise).delete(delete_exercise))
+        .route("/exercises/{id}/edits", axum::routing::delete(reset_exercise))
         .route("/workouts", get(list_workouts).post(create_workout))
         .route("/workouts/{id}", get(get_workout).put(update_workout).delete(delete_workout))
         .route("/rotation", get(get_rotation).put(put_rotation))
@@ -85,10 +86,12 @@ async fn create_exercise(
     e.id = new_id();
     let now = now_secs();
     (e.created_at, e.updated_at) = (now, now);
+    (e.built_in, e.edited) = (false, false);
     Library::new(s.store.as_ref(), &user.username).put_exercise(&e, PutMode::CreateOnly).await?;
     Ok((StatusCode::CREATED, Json(e)))
 }
 
+/// A user's own exercise is replaced; a built-in keeps only the fields that differ from the catalog.
 async fn update_exercise(
     State(s): State<AppState>,
     user: CurrentUser,
@@ -113,14 +116,21 @@ async fn update_exercise(
         }
     }
     e.id = id;
+    if let Some(base) = built_in(&e.id) {
+        return Ok(Json(lib.save_edits(base, &e).await?));
+    }
     e.created_at = old.created_at;
     e.updated_at = now_secs();
+    (e.built_in, e.edited) = (false, false);
     lib.put_exercise(&e, PutMode::Overwrite).await?;
     Ok(Json(e))
 }
 
 async fn delete_exercise(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<StatusCode> {
     check_id(&id)?;
+    if built_in(&id).is_some() {
+        return Err(ApiError::InUse("built-in exercises can't be deleted".into()));
+    }
     let lib = Library::new(s.store.as_ref(), &user.username);
     lib.exercise(&id).await?.ok_or(ApiError::NotFound)?;
     let users: Vec<String> =
@@ -130,6 +140,23 @@ async fn delete_exercise(State(s): State<AppState>, user: CurrentUser, Path(id):
     }
     lib.delete_exercise(&id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Undo the user's edits to a built-in: back to the catalog's version, which it returns. Refused if the
+/// catalog's tracking would no longer fit a workout that uses it.
+async fn reset_exercise(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Exercise>> {
+    check_id(&id)?;
+    let base = built_in(&id).ok_or(ApiError::NotFound)?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    for w in lib.workouts().await?.iter().filter(|w| w.exercise_ids().any(|x| x == id)) {
+        for item in w.blocks.iter().flat_map(|b| &b.items).filter(|i| i.exercise_id == id) {
+            item.validate(base.tracking).map_err(|err| {
+                ApiError::BadRequest(format!("used in “{}” with an incompatible target: {err}", w.name))
+            })?;
+        }
+    }
+    lib.reset_edits(&id).await?;
+    Ok(Json(base.clone()))
 }
 
 // ── Workouts ───────────────────────────────────────────────────────────────

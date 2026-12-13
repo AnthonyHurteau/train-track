@@ -18,7 +18,9 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 ## Rules
 - Run `pnpm test` before every push; all tests must pass. Don't push on a red run.
 - New or changed exercise (seed or built-in animation): check its main/helper muscles against standard references.
-  Seed changes for already-seeded users go through `MUSCLE_FIXES` + a seed `version` bump (`api/src/library.rs`).
+  Built-in exercises are a catalog in code (`api/seed/program.json` → `library::catalog`): a change reaches every
+  user on deploy, except fields they edited themselves (stored as `EXO#<id>`). Seed workouts/rotation are copied
+  per user on first sign-in only.
 
 ## Gotchas
 - TypeScript is pinned to ~5.9: TS 7 breaks vue-tsc.

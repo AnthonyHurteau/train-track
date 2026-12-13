@@ -89,6 +89,12 @@ pub struct Exercise {
     pub created_at: i64,
     #[serde(default)]
     pub updated_at: i64,
+    /// From the built-in catalog (`library::catalog`), the same for every user. Server-set, ignored on input.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_in: bool,
+    /// A built-in this user has changed (their edits are stored, the rest follows the catalog). Server-set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 /// Seconds per phase of a rep.

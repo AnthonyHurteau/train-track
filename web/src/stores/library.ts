@@ -55,6 +55,12 @@ export const useLibrary = defineStore('library', () => {
     await api.del(`/exercises/${id}`)
     exercises.value = exercises.value.filter((e) => e.id !== id)
   }
+  /** Undo this user's edits to a built-in exercise. */
+  async function resetExercise(id: string) {
+    const e = await api.del<Exercise>(`/exercises/${id}/edits`)
+    exercises.value = upsert(exercises.value, e, byName)
+    return e
+  }
 
   async function createWorkout(input: WorkoutInput) {
     const w = await api.post<Workout>('/workouts', input)
@@ -77,6 +83,7 @@ export const useLibrary = defineStore('library', () => {
 
   return {
     exercises, workouts, rotation, loaded, exerciseById, workoutById, nextWorkout, usedIn, load,
-    createExercise, updateExercise, deleteExercise, createWorkout, updateWorkout, deleteWorkout, saveRotation,
+    createExercise, updateExercise, deleteExercise,
+    resetExercise, createWorkout, updateWorkout, deleteWorkout, saveRotation,
   }
 })
