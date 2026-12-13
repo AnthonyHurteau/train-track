@@ -90,7 +90,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 3. Tracking: session mode, logging, rest timer, plate builder, history + charts
 4. Animations: rig renderer, keyframes for every seeded exercise, muscle map
 5. Agent: MCP endpoint, API keys, drafts review
-6. Polish: PWA, haptics, motion, empty states, a11y
+6. Polish: PWA, haptics, motion, empty states, a11y, clear client state on logout
 
 ## Prerequisites
 
@@ -122,6 +122,15 @@ Checked in a browser (dark + light); the user reviewed Progress and approved it 
 with real data, then **polish** (phase 6: PWA, haptics, motion, empty states, a11y). Open small question:
 the "Most reps" record keeps the earliest session on a tie (so it can read "6 kg × 12" next to heavier
 12-rep sets); offered to prefer the heavier set, no answer yet.
+
+**Polish task (the user will do it later): clear state on logout.** The server already keeps each user's data apart
+(every route keys on `CurrentUser` → `USER#<username>`), but the web client doesn't reset it on logout:
+`auth.logout()` only clears `me`, then `UserMenu.vue` does `router.replace('/login')` with no reload. So in
+the same tab the next user sees the previous user's History/Progress (`useTraining` keeps `logs` +
+`logsLoaded`) and library (`useLibrary`) until a reload, and `localStorage` `tt.session` (unfinished
+workout) survives too and could be saved into the next account. Fix: on logout remove `tt.session` and
+reset the stores (simplest: full page reload to `/login`). Test: login A → load logs → logout → login B →
+none of A's logs/library/active session remain.
 
 **Cost rule (the user, firm): infra under $0.05/month.** Nothing with a fixed monthly fee (no SSM
 parameters/Secrets Manager either: SSM was removed at the user's request, KMS CMKs, NAT, WAF, alarms,
