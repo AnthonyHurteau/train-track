@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
  * History → Progress: weekly volume, then every exercise done so far (most recent first) with a small
- * trend and its latest change ("+2 kg in 4 weeks"). A row opens the exercise page and its full chart.
+ * trend and its latest change ("+2 kg in 4 weeks"); the first few, then "Show all". A row opens the
+ * exercise page scrolled to its full chart.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { motion } from 'motion-v'
-import { ChevronRight, Minus, TrendingDown, TrendingUp } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Minus, TrendingDown, TrendingUp } from 'lucide-vue-next'
 import Sparkline from './Sparkline.vue'
 import WeeklyVolume from './WeeklyVolume.vue'
 import { useLibrary } from '@/stores/library'
@@ -15,8 +16,12 @@ import type { SessionLog } from '@/lib/types'
 const props = defineProps<{ logs: SessionLog[]; loaded: boolean }>()
 const lib = useLibrary()
 
+/** Rows shown before "Show all". */
+const FIRST = 6
+const all = ref(false)
 const weeks = computed(() => weeklyVolume(props.logs))
 const date = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+const shown = computed(() => (all.value ? rows.value : rows.value.slice(0, FIRST)))
 const rows = computed(() =>
   progressRows(props.logs, lib.exercises).map((r) => {
     const ex = lib.exerciseById.get(r.exerciseId)!
@@ -40,14 +45,14 @@ const rows = computed(() =>
       <h2 class="mt-6 mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Exercises</h2>
       <ul class="space-y-2">
         <motion.li
-          v-for="(r, i) in rows"
+          v-for="(r, i) in shown"
           :key="r.exerciseId"
           :initial="{ opacity: 0, y: 10 }"
           :animate="{ opacity: 1, y: 0 }"
-          :transition="{ delay: Math.min(i, 8) * 0.04 }"
+          :transition="{ delay: Math.min(i % FIRST, 8) * 0.04 }"
         >
           <RouterLink
-            :to="`/exercises/${r.exerciseId}`"
+            :to="`/exercises/${r.exerciseId}#progress`"
             class="flex items-center gap-3 rounded-2xl bg-bg-elev p-3 pl-4 ring-1 ring-border transition hover:ring-accent/50 active:scale-[0.99]"
             data-progress-row
           >
@@ -68,6 +73,17 @@ const rows = computed(() =>
           </RouterLink>
         </motion.li>
       </ul>
+      <button
+        v-if="rows.length > FIRST"
+        type="button"
+        class="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl text-sm font-medium text-fg-muted ring-1 ring-border transition hover:bg-surface hover:text-fg active:scale-[0.99]"
+        :aria-expanded="all"
+        data-show-all
+        @click="all = !all"
+      >
+        {{ all ? 'Show fewer' : `Show all ${rows.length} exercises` }}
+        <ChevronDown class="size-4 transition-transform duration-300" :class="all && 'rotate-180'" aria-hidden="true" />
+      </button>
     </template>
   </div>
 </template>

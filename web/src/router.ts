@@ -16,7 +16,10 @@ export const router = createRouter({
   // wait for the outgoing page to fade out before scrolling, or it jumps on screen (see lib/pageLeave)
   scrollBehavior: async (to, from, saved) => {
     if (from.matched.length && to.path !== from.path) await pageLeave()
-    return saved ?? { top: 0 }
+    if (saved) return saved
+    // `/exercises/:id#progress`: open on that section (the page fades in already there)
+    if (to.hash && document.querySelector(to.hash)) return { el: to.hash, top: 28 }
+    return { top: 0 }
   },
   routes: [
     { path: '/login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },

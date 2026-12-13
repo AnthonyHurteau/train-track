@@ -3,7 +3,7 @@
  * One series over time: 2px line, soft area, ≥8px markers, recessive grid,
  * crosshair + tooltip on hover/touch, and a screen-reader table.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useElementSize } from '@vueuse/core'
 
 export interface ChartPoint {
@@ -11,11 +11,21 @@ export interface ChartPoint {
   value: number
   label: string
 }
-const props = withDefaults(defineProps<{ points: ChartPoint[]; unit: string; title: string; height?: number; format?: (v: number) => string }>(), {
+const props = withDefaults(defineProps<{
+    points: ChartPoint[]
+    unit: string
+    title: string
+    height?: number
+    format?: (v: number) => string
+    /** Whole-number data (reps): no ticks between integers. */
+    integer?: boolean
+  }>(), {
   height: 200,
   format: (v: number) => String(Math.round(v * 100) / 100),
 })
 
+/** For the area gradient's id (the title has spaces: no good in `url(#…)`). */
+const uid = useId()
 const box = ref<HTMLElement>()
 const { width } = useElementSize(box)
 const PAD = { l: 34, r: 12, t: 14, b: 26 }
@@ -31,7 +41,7 @@ const yTicks = computed(() => {
   const span = hi - lo
   const raw = span / 4
   const mag = 10 ** Math.floor(Math.log10(raw))
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!
+  const step = Math.max(props.integer ? 1 : 0, [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!)
   const start = Math.floor(lo / step) * step
   const end = Math.ceil(hi / step) * step
   const ticks: number[] = []
@@ -64,7 +74,8 @@ function move(e: PointerEvent) {
 const tip = computed(() => (hover.value === null ? null : xy.value[hover.value]))
 const tipLeft = computed(() => (tip.value ? Math.min(Math.max(tip.value.x, 70), W.value - 70) : 0))
 const lastIdx = computed(() => xy.value.length - 1)
-const peak = computed(() => xy.value.reduce((b, p, i) => (p.value > xy.value[b]!.value ? i : b), 0))
+/** The best value; on a tie, the latest session to reach it. */
+const peak = computed(() => xy.value.reduce((b, p, i) => (p.value >= xy.value[b]!.value ? i : b), 0))
 </script>
 
 <template>
@@ -74,7 +85,7 @@ const peak = computed(() => xy.value.reduce((b, p, i) => (p.value > xy.value[b]!
       @pointermove="move" @pointerdown="move" @pointerleave="hover = null"
     >
       <defs>
-        <linearGradient :id="`area-${title}`" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient :id="`area-${uid}`" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.28" />
           <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
         </linearGradient>
@@ -87,7 +98,7 @@ const peak = computed(() => xy.value.reduce((b, p, i) => (p.value > xy.value[b]!
         <text :x="xy[0]?.x" :y="H - 6" :text-anchor="xy.length > 1 ? 'start' : 'middle'">{{ xy[0] && date(xy[0].t) }}</text>
         <text v-if="xy.length > 1" :x="xy[lastIdx]!.x" :y="H - 6" text-anchor="end">{{ date(xy[lastIdx]!.t) }}</text>
       </g>
-      <path v-if="area" :d="area" :fill="`url(#area-${title})`" />
+      <path v-if="area" :d="area" :fill="`url(#area-${uid})`" />
       <path :d="line" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" class="chart-line" />
       <line v-if="tip" :x1="tip.x" :x2="tip.x" :y1="PAD.t" :y2="H - PAD.b" stroke="var(--fg-muted)" stroke-width="1" stroke-dasharray="3 3" />
       <circle

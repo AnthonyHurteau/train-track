@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  byDay, dayKey, exerciseSeries, metricFor, mondayOf, monthGrid, newRecords, personalRecords, progressRows, spanText, trendOf, trendText,
+  byDay, dayKey, exerciseSeries, metricFor, metricsFor, mondayOf, monthGrid, newRecords, personalRecords, progressRows, spanText, trendOf, trendText,
   weeklyVolume, weekStreak,
 } from './history'
 import type { LoggedSet, SessionLog } from './types'
@@ -23,6 +23,14 @@ describe('series and records', () => {
     expect(metricFor({ tracking: 'reps', equipment: 'dumbbell' })).toBe('weight')
     expect(metricFor({ tracking: 'reps', equipment: 'bodyweight' })).toBe('reps')
     expect(metricFor({ tracking: 'time', equipment: 'bodyweight' })).toBe('time')
+    expect(metricsFor({ tracking: 'reps', equipment: 'dumbbell' })).toEqual(['weight', 'reps', 'volume'])
+    expect(metricsFor({ tracking: 'reps', equipment: 'bodyweight' })).toEqual(['reps'])
+    expect(metricsFor({ tracking: 'time', equipment: 'dumbbell' })).toEqual(['time'])
+  })
+
+  it('volume: the session total, labelled by its heaviest set', () => {
+    const s = exerciseSeries(logs, 'x', 'volume')
+    expect(s.map((p) => [p.value, p.set.weightKg])).toEqual([[96, 8], [186, 8], [180, 10]])
   })
 
   it('one best point per session, oldest first, skipped sets ignored', () => {
@@ -93,6 +101,7 @@ describe('progress', () => {
     expect(trendText({ delta: 3, days: 1 }, 'reps')).toBe('+3 reps in 1 day')
     expect(trendText({ delta: 15, days: 21 }, 'time')).toBe('+0:15 in 3 weeks')
     expect(trendText({ delta: 0, days: 20 }, 'weight')).toBe('Steady for 3 weeks')
+    expect(trendText({ delta: 1200, days: 28 }, 'volume')).toMatch(/^\+1.200 kg in 4 weeks$/)
     expect(trendText({ delta: 0, days: 0 }, 'weight')).toBe('Same as earlier today')
     expect(spanText(0)).toBe('today')
     expect(spanText(13)).toBe('in 13 days')

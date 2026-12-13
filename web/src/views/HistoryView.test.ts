@@ -7,6 +7,8 @@ import HistoryView from './HistoryView.vue'
 import LineChart from '@/components/history/LineChart.vue'
 import Sparkline from '@/components/history/Sparkline.vue'
 import WeeklyVolume from '@/components/history/WeeklyVolume.vue'
+import ExerciseProgress from '@/components/history/ExerciseProgress.vue'
+import { useTraining } from '@/stores/training'
 import { weeklyVolume } from '@/lib/history'
 import { useLibrary } from '@/stores/library'
 import { mockFetch } from '@/__tests__/helpers'
@@ -102,7 +104,7 @@ describe('HistoryView progress', () => {
   it('lists exercises with their latest change and links to the exercise page', async () => {
     const { wrapper } = await mountHistory([log('3', 10, 'A', 10), log('2', 3, 'A', 9), log('1', 1, 'A', 8)], '/?tab=progress')
     const row = wrapper.find('[data-progress-row]')
-    expect(row.attributes('href')).toBe('/exercises/press')
+    expect(row.attributes('href')).toBe('/exercises/press#progress')
     expect(row.text()).toContain('Floor press')
     expect(row.text()).toContain('+2 kg in 9 days')
     expect(row.text()).toContain('10 kg × 12')
@@ -116,9 +118,62 @@ describe('HistoryView progress', () => {
     expect(wrapper.find('[data-progress-row] circle').exists()).toBe(false)
   })
 
+  it('shows six exercises, then all of them on request', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    const many: SessionLog = { ...log('1', 8), entries: ids.map((id) => ({ exerciseId: id, block: 0, sets: [{ round: 1, reps: 10 }] })) }
+    const { wrapper } = await mountHistory([many], '/?tab=progress')
+    useLibrary().exercises = ids.map((id) => exercise(id))
+    await flushPromises()
+    expect(wrapper.findAll('[data-progress-row]')).toHaveLength(6)
+    const more = wrapper.find('[data-show-all]')
+    expect(more.text()).toContain('Show all 8 exercises')
+    await more.trigger('click')
+    expect(wrapper.findAll('[data-progress-row]')).toHaveLength(8)
+    expect(more.text()).toContain('Show fewer')
+    expect(more.attributes('aria-expanded')).toBe('true')
+  })
+
   it('says what to do with no sessions', async () => {
     const { wrapper } = await mountHistory([], '/?tab=progress')
     expect(wrapper.text()).toContain('Finish a session and your progress shows up here.')
+  })
+})
+
+describe('ExerciseProgress', () => {
+  const day = (d: number, kg: number, reps: number): SessionLog => ({
+    id: String(d), workoutId: 'w', workoutKey: 'A', workoutName: 'Push', startedAt: new Date(2026, 11, d, 18).getTime() / 1000, endedAt: 0,
+    entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps, weightKg: kg }, { round: 2, reps, weightKg: kg }] }],
+  })
+  function mountProgress(ex = exercise('press')) {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const t = useTraining()
+    t.logs = [day(10, 10, 10), day(1, 8, 12)]
+    t.logsLoaded = true
+    return mount(ExerciseProgress, { props: { exercise: ex }, global: { plugins: [pinia] } })
+  }
+
+  it('dumbbell work switches between weight, reps and volume, each with its latest change', async () => {
+    const w = mountProgress()
+    expect(w.findAll('[role="radio"]').map((r) => r.text())).toEqual(['Weight', 'Reps', 'Volume'])
+    expect(w.find('[data-latest]').text()).toBe('10 kg')
+    expect(w.find('[data-trend]').text()).toBe('+2 kg in 9 days')
+    await w.findAll('[role="radio"]')[1]!.trigger('click')
+    expect(w.find('[data-latest]').text()).toBe('10 reps')
+    expect(w.find('[data-trend]').text()).toBe('−2 reps in 9 days')
+    await w.findAll('[role="radio"]')[2]!.trigger('click')
+    expect(w.find('[data-latest]').text()).toBe('200 kg')
+    expect(w.find('[data-trend]').text()).toBe('+8 kg in 9 days')
+    expect(w.find('table').text()).toContain('192 kg total')
+    expect(w.find('section').attributes('id')).toBe('progress')
+    w.unmount()
+  })
+
+  it('bodyweight work has one chart and no switch', () => {
+    const w = mountProgress(exercise('press', { equipment: 'bodyweight' }))
+    expect(w.find('[role="radiogroup"]').exists()).toBe(false)
+    expect(w.find('[data-latest]').text()).toBe('10 reps')
+    w.unmount()
   })
 })
 

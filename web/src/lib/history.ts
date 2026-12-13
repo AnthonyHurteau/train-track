@@ -1,7 +1,8 @@
 /** History: per-exercise series, personal records, and calendar helpers. Logs come newest first. */
 import type { Exercise, LoggedSet, SessionLog } from './types'
 
-export type Metric = 'weight' | 'reps' | 'time'
+/** `volume`: the session's reps × kg, summed. */
+export type Metric = 'weight' | 'reps' | 'time' | 'volume'
 
 export interface Point {
   /** Epoch seconds (session start). */
@@ -18,6 +19,12 @@ export function metricFor(ex: Pick<Exercise, 'tracking' | 'equipment'>): Metric 
   return ex.equipment === 'dumbbell' ? 'weight' : 'reps'
 }
 
+/** What the exercise page can switch between; the first is `metricFor`. */
+export function metricsFor(ex: Pick<Exercise, 'tracking' | 'equipment'>): Metric[] {
+  if (ex.tracking === 'time') return ['time']
+  return ex.equipment === 'dumbbell' ? ['weight', 'reps', 'volume'] : ['reps']
+}
+
 function setsOf(log: SessionLog, exerciseId: string): LoggedSet[] {
   return log.entries.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets).filter((s) => !s.skipped)
 }
@@ -25,7 +32,7 @@ function setsOf(log: SessionLog, exerciseId: string): LoggedSet[] {
 /** Heaviest, then most reps; for reps: most reps; for time: longest. */
 function best(sets: LoggedSet[], metric: Metric): LoggedSet | undefined {
   const key = (s: LoggedSet) =>
-    metric === 'weight' ? [s.weightKg ?? 0, s.reps ?? 0] : metric === 'reps' ? [s.reps ?? 0, s.weightKg ?? 0] : [s.durationSec ?? 0, 0]
+    metric === 'weight' || metric === 'volume' ? [s.weightKg ?? 0, s.reps ?? 0] : metric === 'reps' ? [s.reps ?? 0, s.weightKg ?? 0] : [s.durationSec ?? 0, 0]
   return [...sets].sort((a, b) => {
     const [a0, a1] = key(a)
     const [b0, b1] = key(b)
@@ -34,13 +41,15 @@ function best(sets: LoggedSet[], metric: Metric): LoggedSet | undefined {
 }
 
 const valueOf = (s: LoggedSet, m: Metric) => (m === 'weight' ? (s.weightKg ?? 0) : m === 'reps' ? (s.reps ?? 0) : (s.durationSec ?? 0))
+const volumeOf = (sets: LoggedSet[]) => Math.round(sets.reduce((v, s) => v + (s.reps ?? 0) * (s.weightKg ?? 0), 0))
 
-/** One point per session that did the exercise, oldest first. */
+/** One point per session that did the exercise, oldest first. For `volume`, `set` is the session's heaviest. */
 export function exerciseSeries(logs: SessionLog[], exerciseId: string, metric: Metric): Point[] {
   const pts: Point[] = []
   for (const l of logs) {
-    const b = best(setsOf(l, exerciseId), metric)
-    if (b) pts.push({ t: l.startedAt, value: valueOf(b, metric), set: b, logId: l.id })
+    const sets = setsOf(l, exerciseId)
+    const b = best(sets, metric)
+    if (b) pts.push({ t: l.startedAt, value: metric === 'volume' ? volumeOf(sets) : valueOf(b, metric), set: b, logId: l.id })
   }
   return pts.sort((a, b) => a.t - b.t)
 }
@@ -68,8 +77,7 @@ export function personalRecords(logs: SessionLog[], exerciseId: string): Record[
       take({ kind: 'reps', label: 'Most reps', value: s.reps ?? 0, set: s, t: l.startedAt })
       take({ kind: 'time', label: 'Longest', value: s.durationSec ?? 0, set: s, t: l.startedAt })
     }
-    const volume = sets.reduce((v, s) => v + (s.reps ?? 0) * (s.weightKg ?? 0), 0)
-    take({ kind: 'volume', label: 'Best session', value: Math.round(volume), t: l.startedAt })
+    take({ kind: 'volume', label: 'Best session', value: volumeOf(sets), t: l.startedAt })
   }
   return (['weight', 'reps', 'time', 'volume'] as const).map((k) => out.get(k)).filter((r): r is Record => !!r)
 }
@@ -177,7 +185,7 @@ export function trendText(tr: Trend, metric: Metric): string {
   const sign = tr.delta > 0 ? '+' : '−'
   const a = Math.abs(tr.delta)
   const amount =
-    metric === 'weight' ? `${a} kg` : metric === 'reps' ? plural(a, 'rep') : `${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`
+    metric === 'weight' || metric === 'volume' ? `${a.toLocaleString()} kg` : metric === 'reps' ? plural(a, 'rep') : `${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`
   return `${sign}${amount} ${spanText(tr.days)}`
 }
 

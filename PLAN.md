@@ -111,6 +111,11 @@ week in accent, earlier weeks grey; +/-% vs last week; tooltip per bar) and a ro
 (`ProgressPanel.vue`, most recent first): name, latest change (`trendOf` / `trendText` in `lib/history.ts`:
 newest vs the last session ≥ 4 weeks earlier, else the first: "+2 kg in 4 weeks", "Steady for 3 weeks",
 "First time 8 Dec"), `Sparkline.vue`, the latest best set; tap → the exercise page's full chart.
+The list shows 6 rows, then "Show all N exercises". Rows link to `/exercises/:id#progress` (router
+`scrollBehavior` opens on the section). The exercise page's Progress (`ExerciseProgress.vue`): for dumbbell
+work a Weight | Reps | Volume switch (`metricsFor`; `volume` = session reps × kg), the latest value + its
+change, then the chart (reps get whole-number ticks; the peak label sits on the latest best). Fixed: the
+chart's area gradient id came from the title (spaces → the area drew solid black).
 Checked in a browser (dark + light). **Next:** the user's review of Progress, then polish.
 
 **Cost rule (the user, firm): infra under $0.05/month.** Nothing with a fixed monthly fee (no SSM
