@@ -3,11 +3,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { ACTIVE_KEY, useTraining } from './training'
 import { useLibrary } from './library'
+import { useAuth } from './auth'
 import { mockFetch } from '@/__tests__/helpers'
 import { block, exercise, workout } from '@/__tests__/fixtures'
 
-function setup() {
+function setup(user = 'anthony') {
   setActivePinia(createPinia())
+  useAuth().me = { username: user, mustChangePassword: false }
   const lib = useLibrary()
   lib.exercises = [exercise('a'), exercise('b')]
   lib.workouts = [workout([block(['a', 'b'], { rounds: 2, restSec: 60 })], { id: 'w1' })]
@@ -20,6 +22,19 @@ describe('training store', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.useRealTimers()
+  })
+
+  it("a session in progress belongs to who started it: another account on the device doesn't get it", async () => {
+    setup('anthony').t.start('w1')
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(ACTIVE_KEY)!).user).toBe('anthony')
+    expect(setup('anthony').t.active?.workoutId).toBe('w1')
+    expect(setup('sam').t.active).toBeNull()
+  })
+
+  it('a session saved before sessions had an owner still resumes', () => {
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify({ workoutId: 'w1', startedAt: 1, index: 0, done: {}, restUntil: null, restTotal: 0 }))
+    expect(setup('anthony').t.active?.workoutId).toBe('w1')
   })
 
   it('walks the steps, rests between rounds and persists progress', async () => {

@@ -1,6 +1,9 @@
 /** Pure session-mode logic: the step plan, prefill and turning logged steps into a SessionLog body. */
 import type { BlockItem, LoggedSet, LogEntry, SessionLog, Workout } from './types'
 
+/** localStorage: the session in progress (see stores/training), cleared on sign-out. */
+export const ACTIVE_KEY = 'tt.session'
+
 export interface Step {
   block: number
   /** 1-based. */

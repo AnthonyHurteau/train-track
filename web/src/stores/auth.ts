@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, ApiError } from '@/lib/api'
+import { ACTIVE_KEY } from '@/lib/session'
 
 export interface Me {
   username: string
@@ -28,9 +29,16 @@ export const useAuth = defineStore('auth', () => {
     me.value = await api.post<Me>('/auth/login', { username, password })
   }
 
+  /**
+   * Signs out and starts the app over at /login: a full page load, so nothing of this account stays in
+   * memory (library, logs, inventory) for whoever signs in next on the device. The unfinished workout
+   * in localStorage goes too, or it could be saved into the next account.
+   */
   async function logout() {
     await api.post('/auth/logout').catch(() => {})
     me.value = null
+    localStorage.removeItem(ACTIVE_KEY)
+    window.location.replace('/login')
   }
 
   async function changePassword(currentPassword: string, newPassword: string) {

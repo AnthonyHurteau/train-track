@@ -135,14 +135,10 @@ with real data, then **polish** (phase 6: PWA, haptics, motion, empty states, a1
 the "Most reps" record keeps the earliest session on a tie (so it can read "6 kg × 12" next to heavier
 12-rep sets); offered to prefer the heavier set, no answer yet.
 
-**Polish task (the user will do it later): clear state on logout.** The server already keeps each user's data apart
-(every route keys on `CurrentUser` → `USER#<username>`), but the web client doesn't reset it on logout:
-`auth.logout()` only clears `me`, then `UserMenu.vue` does `router.replace('/login')` with no reload. So in
-the same tab the next user sees the previous user's History/Progress (`useTraining` keeps `logs` +
-`logsLoaded`) and library (`useLibrary`) until a reload, and `localStorage` `tt.session` (unfinished
-workout) survives too and could be saved into the next account. Fix: on logout remove `tt.session` and
-reset the stores (simplest: full page reload to `/login`). Test: login A → load logs → logout → login B →
-none of A's logs/library/active session remain.
+**Done (session 11): clear state on logout.** `auth.logout()` removes `tt.session` and does a full page load
+to `/login` (no store survives). The active session records its `user`; another account never resumes it
+(sessions saved before keep resuming). `main.ts` also reloads if a different account signs in in the same
+tab without a sign-out (expired cookie). The look (`tt-theme`, `tt-accent`) is the device's and stays.
 
 **Cost rule (the user, firm): infra under $0.05/month.** Nothing with a fixed monthly fee (no SSM
 parameters/Secrets Manager either: SSM was removed at the user's request, KMS CMKs, NAT, WAF, alarms,

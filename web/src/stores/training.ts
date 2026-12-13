@@ -2,8 +2,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '@/lib/api'
-import { buildEntries, buildSteps } from '@/lib/session'
+import { ACTIVE_KEY, buildEntries, buildSteps } from '@/lib/session'
 import type { LoggedSet, PlateInventory, Rotation, SessionLog } from '@/lib/types'
+import { useAuth } from './auth'
 import { useLibrary } from './library'
 
 export interface ActiveSession {
@@ -15,14 +16,18 @@ export interface ActiveSession {
   /** Epoch ms when the current rest ends, or null. */
   restUntil: number | null
   restTotal: number
+  /** Who started it (absent on sessions saved before this was added). */
+  user?: string
 }
 
-export const ACTIVE_KEY = 'tt.session'
+export { ACTIVE_KEY }
 
-function readActive(): ActiveSession | null {
+/** The saved session in progress, unless another account started it (a shared device, no sign-out). */
+function readActive(user: string | undefined): ActiveSession | null {
   try {
     const v = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? 'null')
-    return v && typeof v.workoutId === 'string' && typeof v.index === 'number' ? v : null
+    if (!(v && typeof v.workoutId === 'string' && typeof v.index === 'number')) return null
+    return v.user && user && v.user !== user ? null : v
   } catch {
     return null
   }
@@ -30,10 +35,11 @@ function readActive(): ActiveSession | null {
 
 export const useTraining = defineStore('training', () => {
   const lib = useLibrary()
+  const auth = useAuth()
   const logs = ref<SessionLog[]>([])
   const logsLoaded = ref(false)
   const inventory = ref<PlateInventory | null>(null)
-  const active = ref<ActiveSession | null>(readActive())
+  const active = ref<ActiveSession | null>(readActive(auth.me?.username))
 
   watch(
     active,
@@ -59,7 +65,7 @@ export const useTraining = defineStore('training', () => {
   }
 
   function start(workoutId: string) {
-    active.value = { workoutId, startedAt: Math.floor(Date.now() / 1000), index: 0, done: {}, restUntil: null, restTotal: 0 }
+    active.value = { workoutId, startedAt: Math.floor(Date.now() / 1000), index: 0, done: {}, restUntil: null, restTotal: 0, user: auth.me?.username }
   }
 
   function advance(rest: number) {

@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuth } from './auth'
 import { mockFetch } from '@/__tests__/helpers'
+import { ACTIVE_KEY } from '@/lib/session'
 
 const ME = { username: 'admin', mustChangePassword: true }
 
@@ -51,10 +52,25 @@ describe('auth store', () => {
 
   it('logout clears the user even if the request fails', async () => {
     mockFetch({ status: 500 })
+    vi.stubGlobal('location', { ...window.location, replace: vi.fn() })
     const auth = useAuth()
     auth.me = ME
     await auth.logout()
     expect(auth.me).toBeNull()
+  })
+
+  it('logout drops the unfinished workout and starts the app over at /login', async () => {
+    mockFetch({ status: 204 })
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify({ workoutId: 'w1', index: 2, user: 'admin' }))
+    localStorage.setItem('tt-theme', 'dark')
+    const auth = useAuth()
+    auth.me = ME
+    await auth.logout()
+    expect(localStorage.getItem(ACTIVE_KEY)).toBeNull()
+    expect(localStorage.getItem('tt-theme')).toBe('dark') // the device's look stays
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/login')
   })
 
   it('changePassword clears mustChangePassword', async () => {

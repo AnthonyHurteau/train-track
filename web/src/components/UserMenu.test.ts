@@ -107,10 +107,13 @@ describe('UserMenu', () => {
     document.body.innerHTML = ''
     ;({ router, dialog } = await mountMenu())
     const calls = mockFetch({ status: 204 })
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
     await click(buttonWith(dialog()!, 'Sign out'))
     expect(calls[0]!.url).toContain('/auth/logout')
     expect(useAuth().me).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/login')
+    expect(replace).toHaveBeenCalledWith('/login') // a full load: nothing of this account stays in memory
+    void router
   })
 
   it('shows Users to admins only, and opens it', async () => {

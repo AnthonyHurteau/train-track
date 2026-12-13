@@ -17,5 +17,17 @@ watch(
   (user) => (user ? void linkAccount() : unlinkAccount()),
 )
 
+// Another account signing in in this tab without a sign-out first (an expired session, say): start the
+// app over, so nothing loaded for the previous one carries across (sign-out itself reloads, see auth).
+let lastUser: string | undefined
+watch(
+  () => auth.me?.username,
+  (user) => {
+    if (!user) return
+    if (lastUser && user !== lastUser) window.location.reload()
+    lastUser = user
+  },
+)
+
 // Installable app + offline shell (production builds only: in dev Vite serves fresh modules).
 if (import.meta.env.PROD) window.addEventListener('load', () => void registerServiceWorker().catch(() => {}))

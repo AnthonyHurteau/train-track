@@ -54,8 +54,7 @@ const manageUsers = () => then(() => router.push('/admin'))
 
 async function logout() {
   open.value = false
-  await auth.logout()
-  router.replace('/login')
+  await auth.logout() // reloads the app at /login
 }
 </script>
 
