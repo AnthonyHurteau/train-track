@@ -108,8 +108,8 @@ const peak = computed(() => xy.value.reduce((b, p, i) => (p.value > xy.value[b]!
     </div>
     <table class="sr-only">
       <caption>{{ title }}</caption>
-      <tr><th>Date</th><th>{{ unit }}</th></tr>
-      <tr v-for="p in points" :key="p.t"><td>{{ date(p.t, true) }}</td><td>{{ p.label }}</td></tr>
+      <thead><tr><th>Date</th><th>{{ unit }}</th></tr></thead>
+      <tbody><tr v-for="p in points" :key="p.t"><td>{{ date(p.t, true) }}</td><td>{{ p.label }}</td></tr></tbody>
     </table>
   </figure>
 </template>

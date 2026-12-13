@@ -5,6 +5,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent } from 'vue'
 import HistoryView from './HistoryView.vue'
 import LineChart from '@/components/history/LineChart.vue'
+import Sparkline from '@/components/history/Sparkline.vue'
+import WeeklyVolume from '@/components/history/WeeklyVolume.vue'
+import { weeklyVolume } from '@/lib/history'
 import { useLibrary } from '@/stores/library'
 import { mockFetch } from '@/__tests__/helpers'
 import { exercise } from '@/__tests__/fixtures'
@@ -19,12 +22,12 @@ afterEach(() => {
 })
 
 const at = (d: number) => new Date(2026, 11, d, 18).getTime() / 1000
-const log = (id: string, d: number, key = 'A'): SessionLog => ({
+const log = (id: string, d: number, key = 'A', kg = 8): SessionLog => ({
   id, workoutId: 'w', workoutKey: key, workoutName: key === 'A' ? 'Push' : 'Legs', startedAt: at(d), endedAt: at(d) + 2400,
-  entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps: 12, weightKg: 8, difficulty: 3 }] }],
+  entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps: 12, weightKg: kg, difficulty: 3 }] }],
 })
 
-async function mountHistory(logs: SessionLog[]) {
+async function mountHistory(logs: SessionLog[], path = '/') {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 11, 11, 12))
   const pinia = createPinia()
@@ -34,9 +37,10 @@ async function mountHistory(logs: SessionLog[]) {
   lib.loaded = true
   const calls = mockFetch({ status: 200, body: logs })
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: Stub }, { path: '/exercises/:id', component: Stub }] })
+  await router.push(path)
   wrapper = mount(HistoryView, { global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
-  return { wrapper, calls }
+  return { wrapper, calls, router }
 }
 
 describe('HistoryView', () => {
@@ -81,6 +85,76 @@ describe('HistoryView', () => {
     expect(wrapper.find('[aria-label="Next month"]').attributes('disabled')).toBeDefined()
     await wrapper.find('[aria-label="Previous month"]').trigger('click')
     expect(wrapper.text()).toContain('November 2026')
+  })
+})
+
+describe('HistoryView progress', () => {
+  it('opens on the calendar; the Progress tab goes in the URL', async () => {
+    const { wrapper, router } = await mountHistory([log('1', 8)])
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map((t) => [t.text(), t.attributes('aria-selected')])).toEqual([['Calendar', 'true'], ['Progress', 'false']])
+    await tabs[1]!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('progress')
+    expect(wrapper.findAll('[role="tab"]')[1]!.attributes('aria-selected')).toBe('true')
+  })
+
+  it('lists exercises with their latest change and links to the exercise page', async () => {
+    const { wrapper } = await mountHistory([log('3', 10, 'A', 10), log('2', 3, 'A', 9), log('1', 1, 'A', 8)], '/?tab=progress')
+    const row = wrapper.find('[data-progress-row]')
+    expect(row.attributes('href')).toBe('/exercises/press')
+    expect(row.text()).toContain('Floor press')
+    expect(row.text()).toContain('+2 kg in 9 days')
+    expect(row.text()).toContain('10 kg × 12')
+    expect(row.find('circle').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Weekly volume')
+  })
+
+  it('a first session has no trend yet', async () => {
+    const { wrapper } = await mountHistory([log('1', 8)], '/?tab=progress')
+    expect(wrapper.find('[data-progress-row]').text()).toMatch(/First time (8 Dec|Dec 8)/)
+    expect(wrapper.find('[data-progress-row] circle').exists()).toBe(false)
+  })
+
+  it('says what to do with no sessions', async () => {
+    const { wrapper } = await mountHistory([], '/?tab=progress')
+    expect(wrapper.text()).toContain('Finish a session and your progress shows up here.')
+  })
+})
+
+describe('WeeklyVolume', () => {
+  const at = (d: number, sets: { reps?: number; weightKg?: number }[]): SessionLog => ({
+    id: String(d), workoutId: 'w', workoutKey: 'A', workoutName: 'Push', startedAt: new Date(2026, 11, d, 18).getTime() / 1000,
+    endedAt: 0, entries: [{ exerciseId: 'x', block: 0, sets: sets.map((s, i) => ({ round: i + 1, ...s })) }],
+  })
+  const now = new Date(2026, 11, 11)
+
+  it('bars for weeks with work, this week up top against last week, a data table', () => {
+    const weeks = weeklyVolume([at(10, [{ reps: 10, weightKg: 15 }]), at(2, [{ reps: 10, weightKg: 10 }])], 8, now)
+    const w = mount(WeeklyVolume, { props: { weeks } })
+    expect(w.findAll('[data-bar]')).toHaveLength(2)
+    expect(w.text()).toContain('150 kg')
+    expect(w.find('[data-change]').text()).toContain('+50%')
+    expect(w.findAll('table tr')).toHaveLength(9)
+    w.unmount()
+  })
+
+  it('counts sets when nothing carried weight', () => {
+    const weeks = weeklyVolume([at(10, [{ reps: 10 }, { reps: 12 }])], 8, now)
+    const w = mount(WeeklyVolume, { props: { weeks } })
+    expect(w.text()).toContain('2 sets')
+    expect(w.find('[data-change]').exists()).toBe(false)
+    w.unmount()
+  })
+})
+
+describe('Sparkline', () => {
+  it('draws from two values up, hidden from screen readers', () => {
+    expect(mount(Sparkline, { props: { values: [5] } }).find('svg').exists()).toBe(false)
+    const w = mount(Sparkline, { props: { values: [5, 6, 6] } })
+    expect(w.find('svg').attributes('aria-hidden')).toBe('true')
+    expect(w.findAll('circle')).toHaveLength(1)
+    w.unmount()
   })
 })
 

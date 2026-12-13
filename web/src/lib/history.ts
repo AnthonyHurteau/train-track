@@ -119,11 +119,7 @@ export function monthGrid(year: number, month: number): (Date | null)[][] {
 
 /** Consecutive ISO weeks (Mon–Sun) with at least one session, counting back from this week (or last week if none yet). */
 export function weekStreak(logs: SessionLog[], now = new Date()): number {
-  const monday = (d: Date) => {
-    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-    x.setDate(x.getDate() - ((x.getDay() + 6) % 7))
-    return x.getTime()
-  }
+  const monday = (d: Date) => mondayOf(d).getTime()
   const weeks = new Set(logs.map((l) => monday(new Date(l.startedAt * 1000))))
   const cursor = new Date(monday(now))
   if (!weeks.has(cursor.getTime())) cursor.setDate(cursor.getDate() - 7)
@@ -142,4 +138,107 @@ export function formatSet(s: LoggedSet): string {
   const time = s.durationSec !== undefined ? `${Math.floor(s.durationSec / 60)}:${String(s.durationSec % 60).padStart(2, '0')}` : ''
   if (kg && s.reps !== undefined) return `${kg} × ${s.reps}`
   return [kg, s.reps !== undefined ? `${s.reps} reps` : '', time].filter(Boolean).join(' · ')
+}
+
+const DAY = 86400
+
+/** How far back "the latest change" looks: the last session at least this long before the newest one. */
+export const TREND_WINDOW_DAYS = 28
+
+export interface Trend {
+  delta: number
+  /** Days between the baseline session and the latest one. */
+  days: number
+}
+
+/**
+ * The latest change of a series (oldest first): the newest value against the last session at least
+ * four weeks before it, or the first session when the history is shorter. Null under two sessions.
+ */
+export function trendOf(series: Pick<Point, 't' | 'value'>[]): Trend | null {
+  if (series.length < 2) return null
+  const last = series.at(-1)!
+  const cutoff = last.t - TREND_WINDOW_DAYS * DAY
+  const base = [...series].reverse().find((p) => p.t <= cutoff) ?? series[0]!
+  return { delta: Math.round((last.value - base.value) * 100) / 100, days: Math.round((last.t - base.t) / DAY) }
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** "in 9 days", "in 4 weeks", "today". */
+export function spanText(days: number): string {
+  if (days < 1) return 'today'
+  return days < 14 ? `in ${plural(days, 'day')}` : `in ${plural(Math.round(days / 7), 'week')}`
+}
+
+/** "+2 kg in 4 weeks", "−1 rep in 9 days", "+0:15 in 3 weeks", "Steady for 3 weeks". */
+export function trendText(tr: Trend, metric: Metric): string {
+  if (tr.delta === 0) return tr.days < 1 ? 'Same as earlier today' : `Steady ${spanText(tr.days).replace(/^in/, 'for')}`
+  const sign = tr.delta > 0 ? '+' : '−'
+  const a = Math.abs(tr.delta)
+  const amount =
+    metric === 'weight' ? `${a} kg` : metric === 'reps' ? plural(a, 'rep') : `${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`
+  return `${sign}${amount} ${spanText(tr.days)}`
+}
+
+export interface ExerciseProgressRow {
+  exerciseId: string
+  metric: Metric
+  series: Point[]
+  trend: Trend | null
+  /** Epoch seconds of the latest session with the exercise. */
+  lastT: number
+}
+
+/** Every exercise with a logged set, most recently done first. */
+export function progressRows(logs: SessionLog[], exercises: Pick<Exercise, 'id' | 'tracking' | 'equipment'>[]): ExerciseProgressRow[] {
+  const rows: ExerciseProgressRow[] = []
+  for (const ex of exercises) {
+    const metric = metricFor(ex)
+    const series = exerciseSeries(logs, ex.id, metric)
+    if (!series.length) continue
+    rows.push({ exerciseId: ex.id, metric, series, trend: trendOf(series), lastT: series.at(-1)!.t })
+  }
+  return rows.sort((a, b) => b.lastT - a.lastT)
+}
+
+/** Local midnight of the Monday starting `d`'s week. */
+export function mondayOf(d: Date): Date {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7))
+  return x
+}
+
+export interface WeekVolume {
+  /** The week's Monday, local midnight. */
+  start: Date
+  /** Sum of reps × kg over the week's sets. */
+  volumeKg: number
+  sets: number
+  sessions: number
+}
+
+/** The last `weeks` weeks (Monday first), oldest first, this week last, empty weeks included. */
+export function weeklyVolume(logs: SessionLog[], weeks = 8, now = new Date()): WeekVolume[] {
+  const out: WeekVolume[] = []
+  const first = mondayOf(now)
+  first.setDate(first.getDate() - 7 * (weeks - 1))
+  for (let i = 0; i < weeks; i++) {
+    const start = new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7 * i)
+    out.push({ start, volumeKg: 0, sets: 0, sessions: 0 })
+  }
+  const index = new Map(out.map((w, i) => [w.start.getTime(), i]))
+  for (const l of logs) {
+    const i = index.get(mondayOf(new Date(l.startedAt * 1000)).getTime())
+    if (i === undefined) continue
+    const w = out[i]!
+    w.sessions++
+    for (const s of l.entries.flatMap((e) => e.sets)) {
+      if (s.skipped) continue
+      w.sets++
+      w.volumeKg += (s.reps ?? 0) * (s.weightKg ?? 0)
+    }
+  }
+  for (const w of out) w.volumeKg = Math.round(w.volumeKg)
+  return out
 }

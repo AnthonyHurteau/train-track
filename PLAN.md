@@ -97,17 +97,21 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-12, end of session 9)
+## Status (updated 2026-12-13, session 10)
 
 **Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
 `train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Admin `anthony`, seeded on
-the first boot from the GitHub secret `ADMIN_PASSWORD_HASH`; the user signs in and sets their own password.
+the first boot from the GitHub secret `ADMIN_PASSWORD_HASH`; the user signed in fine (session 10).
 
-**Next session:** ask how the first sign-in on the live site went (anything broken on a phone?), then build
-**Progress in History** (the user's choice): a Progress section in the History tab, per logged exercise a
-small trend chart + the latest change ("+2 kg in 4 weeks"), tap → the full chart (the exercise page), plus
-weekly volume. Existing pieces: `components/history/LineChart.vue`, `ExerciseProgress.vue`, `lib/history.ts`.
-After that: polish (option 1 earlier in session 9).
+Session 10: the user approved **all animations** (session 8's included) and keeps the session lifetimes
+(30 days idle, 180 absolute). Shipped **Progress in History**: History has **Calendar | Progress** swipe
+tabs (`SwipeTabs`, tab kept in `?tab=progress` so coming back from an exercise lands on it). Progress =
+`WeeklyVolume.vue` (last 8 Monday weeks, reps × kg, falls back to sets when nothing carried weight; this
+week in accent, earlier weeks grey; +/-% vs last week; tooltip per bar) and a row per exercise done
+(`ProgressPanel.vue`, most recent first): name, latest change (`trendOf` / `trendText` in `lib/history.ts`:
+newest vs the last session ≥ 4 weeks earlier, else the first: "+2 kg in 4 weeks", "Steady for 3 weeks",
+"First time 8 Dec"), `Sparkline.vue`, the latest best set; tap → the exercise page's full chart.
+Checked in a browser (dark + light). **Next:** the user's review of Progress, then polish.
 
 **Cost rule (the user, firm): infra under $0.05/month.** Nothing with a fixed monthly fee (no SSM
 parameters/Secrets Manager either: SSM was removed at the user's request, KMS CMKs, NAT, WAF, alarms,
@@ -144,7 +148,7 @@ password file is `username: …` / `password: …` lines; first login must chang
 their own dev servers on 8787/5173: leave them alone.
 State: all committed and pushed (681fe6e deployed green), `pnpm test` green.
 
-Session 8 animations (awaiting review; muscles checked against standard references, seed unchanged):
+Session 8 animations (approved in session 10; muscles checked against standard references, seed unchanged):
 - Rig: the hand has its own frame (`Side3.handU / thumb / palm`) from `Limbs.twist` (forearm rotation,
   + supinates), `wrist` (flexion, + towards the palm) and `wristDev` (+ towards the thumb); forearm muscle
   patches turn with the twist; `fingers` (0 fist .. 1 open) opens the curled fingers. `BONES.hand` 4 → 5.5

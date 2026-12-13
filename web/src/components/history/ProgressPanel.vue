@@ -1,0 +1,73 @@
+<script setup lang="ts">
+/**
+ * History → Progress: weekly volume, then every exercise done so far (most recent first) with a small
+ * trend and its latest change ("+2 kg in 4 weeks"). A row opens the exercise page and its full chart.
+ */
+import { computed } from 'vue'
+import { motion } from 'motion-v'
+import { ChevronRight, Minus, TrendingDown, TrendingUp } from 'lucide-vue-next'
+import Sparkline from './Sparkline.vue'
+import WeeklyVolume from './WeeklyVolume.vue'
+import { useLibrary } from '@/stores/library'
+import { formatSet, progressRows, trendText, weeklyVolume } from '@/lib/history'
+import type { SessionLog } from '@/lib/types'
+
+const props = defineProps<{ logs: SessionLog[]; loaded: boolean }>()
+const lib = useLibrary()
+
+const weeks = computed(() => weeklyVolume(props.logs))
+const date = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+const rows = computed(() =>
+  progressRows(props.logs, lib.exercises).map((r) => {
+    const ex = lib.exerciseById.get(r.exerciseId)!
+    const last = r.series.at(-1)!
+    return {
+      ...r,
+      name: ex.name,
+      latest: formatSet(last.set),
+      change: r.trend ? trendText(r.trend, r.metric) : `First time ${date(last.t)}`,
+      dir: !r.trend ? null : r.trend.delta > 0 ? 'up' : r.trend.delta < 0 ? 'down' : 'flat',
+    }
+  }),
+)
+</script>
+
+<template>
+  <div>
+    <p v-if="loaded && !logs.length" class="py-10 text-center text-sm text-fg-muted">Finish a session and your progress shows up here.</p>
+    <template v-else-if="logs.length">
+      <WeeklyVolume :weeks="weeks" />
+      <h2 class="mt-6 mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Exercises</h2>
+      <ul class="space-y-2">
+        <motion.li
+          v-for="(r, i) in rows"
+          :key="r.exerciseId"
+          :initial="{ opacity: 0, y: 10 }"
+          :animate="{ opacity: 1, y: 0 }"
+          :transition="{ delay: Math.min(i, 8) * 0.04 }"
+        >
+          <RouterLink
+            :to="`/exercises/${r.exerciseId}`"
+            class="flex items-center gap-3 rounded-2xl bg-bg-elev p-3 pl-4 ring-1 ring-border transition hover:ring-accent/50 active:scale-[0.99]"
+            data-progress-row
+          >
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-semibold">{{ r.name }}</span>
+              <span class="mt-0.5 flex items-center gap-1 text-xs text-fg-muted">
+                <TrendingUp v-if="r.dir === 'up'" class="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                <TrendingDown v-else-if="r.dir === 'down'" class="size-3.5 shrink-0" aria-hidden="true" />
+                <Minus v-else-if="r.dir === 'flat'" class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="truncate" :class="r.dir === 'up' && 'font-medium text-fg'">{{ r.change }}</span>
+              </span>
+            </span>
+            <span class="flex shrink-0 flex-col items-end">
+              <Sparkline :values="r.series.map((p) => p.value)" />
+              <span class="tabular mt-0.5 text-[11px] text-fg-muted">{{ r.latest }}</span>
+            </span>
+            <ChevronRight class="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
+          </RouterLink>
+        </motion.li>
+      </ul>
+    </template>
+  </div>
+</template>

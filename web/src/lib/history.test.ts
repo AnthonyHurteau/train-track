@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { byDay, dayKey, exerciseSeries, metricFor, monthGrid, newRecords, personalRecords, weekStreak } from './history'
+import {
+  byDay, dayKey, exerciseSeries, metricFor, mondayOf, monthGrid, newRecords, personalRecords, progressRows, spanText, trendOf, trendText,
+  weeklyVolume, weekStreak,
+} from './history'
 import type { LoggedSet, SessionLog } from './types'
 
 const at = (y: number, m: number, d: number, h = 18) => new Date(y, m, d, h).getTime() / 1000
@@ -71,4 +74,46 @@ it('formats sets', async () => {
   expect(formatSet({ round: 1, reps: 20 })).toBe('20 reps')
   expect(formatSet({ round: 1, durationSec: 45 })).toBe('0:45')
   expect(formatSet({ round: 1, skipped: true })).toBe('Skipped')
+})
+
+describe('progress', () => {
+  const day = 86400
+  const pts = (...vs: [number, number][]) => vs.map(([d, value]) => ({ t: d * day, value }))
+
+  it('trend: newest against the last session at least four weeks before, else the first', () => {
+    expect(trendOf(pts([0, 8]))).toBeNull()
+    expect(trendOf(pts([0, 6], [10, 8], [20, 10]))).toEqual({ delta: 4, days: 20 })
+    expect(trendOf(pts([0, 6], [5, 7], [12, 8], [40, 10]))).toEqual({ delta: 2, days: 28 })
+    expect(trendOf(pts([0, 10], [3, 9.5]))).toEqual({ delta: -0.5, days: 3 })
+  })
+
+  it('trend text', () => {
+    expect(trendText({ delta: 2, days: 28 }, 'weight')).toBe('+2 kg in 4 weeks')
+    expect(trendText({ delta: -1, days: 9 }, 'reps')).toBe('−1 rep in 9 days')
+    expect(trendText({ delta: 3, days: 1 }, 'reps')).toBe('+3 reps in 1 day')
+    expect(trendText({ delta: 15, days: 21 }, 'time')).toBe('+0:15 in 3 weeks')
+    expect(trendText({ delta: 0, days: 20 }, 'weight')).toBe('Steady for 3 weeks')
+    expect(trendText({ delta: 0, days: 0 }, 'weight')).toBe('Same as earlier today')
+    expect(spanText(0)).toBe('today')
+    expect(spanText(13)).toBe('in 13 days')
+  })
+
+  it('rows: exercises with logged sets, most recent first, with their metric', () => {
+    const two = [...logs, log('4', at(2026, 11, 9), [{ reps: 20 }], 'plank')]
+    const rows = progressRows(two, [
+      { id: 'plank', tracking: 'reps', equipment: 'bodyweight' },
+      { id: 'x', tracking: 'reps', equipment: 'dumbbell' },
+      { id: 'never', tracking: 'reps', equipment: 'dumbbell' },
+    ])
+    expect(rows.map((r) => [r.exerciseId, r.metric, r.series.length])).toEqual([['x', 'weight', 3], ['plank', 'reps', 1]])
+    expect(rows[0]!.trend).toEqual({ delta: 2, days: 7 })
+    expect(rows[1]!.trend).toBeNull()
+  })
+
+  it('weekly volume: Monday weeks, oldest first, empty weeks kept, skipped sets left out', () => {
+    expect(mondayOf(new Date(2026, 11, 13, 20))).toEqual(new Date(2026, 11, 7))
+    const w = weeklyVolume(logs, 3, new Date(2026, 11, 11))
+    expect(w.map((x) => x.start)).toEqual([new Date(2026, 10, 23), new Date(2026, 10, 30), new Date(2026, 11, 7)])
+    expect(w.map((x) => [x.sessions, x.sets, x.volumeKg])).toEqual([[0, 0, 0], [1, 1, 96], [2, 4, 180 + 186]])
+  })
 })

@@ -1,10 +1,13 @@
 <script setup lang="ts">
-/** Session calendar (month at a time), streak, and the month's sessions. */
+/** Streak and month totals, then two swipe tabs: the session calendar (a month at a time) and Progress. */
 import { computed, onMounted, ref } from 'vue'
 import { motion } from 'motion-v'
-import { ChevronLeft, ChevronRight, Flame } from 'lucide-vue-next'
+import { useRoute, useRouter } from 'vue-router'
+import { CalendarDays, ChevronLeft, ChevronRight, Flame, TrendingUp } from 'lucide-vue-next'
 import KeyBadge from '@/components/KeyBadge.vue'
 import SessionSheet from '@/components/history/SessionSheet.vue'
+import ProgressPanel from '@/components/history/ProgressPanel.vue'
+import SwipeTabs from '@/components/ui/SwipeTabs.vue'
 import { useTraining } from '@/stores/training'
 import { byDay, dayKey, monthGrid, weekStreak } from '@/lib/history'
 import { formatClock, summarize } from '@/lib/session'
@@ -12,6 +15,18 @@ import type { SessionLog } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
 
 const t = useTraining()
+const route = useRoute()
+const router = useRouter()
+type Tab = 'calendar' | 'progress'
+const TABS = [
+  { value: 'calendar' as const, label: 'Calendar', icon: CalendarDays },
+  { value: 'progress' as const, label: 'Progress', icon: TrendingUp },
+]
+/** In the URL, so coming back from an exercise page lands on the same tab. */
+const tab = computed<Tab>({
+  get: () => (route.query.tab === 'progress' ? 'progress' : 'calendar'),
+  set: (v) => void router.replace({ query: { ...route.query, tab: v === 'calendar' ? undefined : v } }),
+})
 const error = ref('')
 onMounted(() => t.loadLogs(true).catch(() => (error.value = 'Could not load your history.')))
 
@@ -64,78 +79,86 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
       </div>
     </div>
 
-    <section class="mt-5 rounded-[28px] bg-bg-elev p-4 ring-1 ring-border">
-      <header class="mb-3 flex items-center justify-between">
-        <button class="grid size-10 place-items-center rounded-xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Previous month" @click="shift(-1)">
-          <ChevronLeft class="size-5" />
-        </button>
-        <h2 class="font-display font-semibold">{{ monthLabel }}</h2>
-        <button
-          class="grid size-10 place-items-center rounded-xl text-fg-muted transition hover:bg-surface hover:text-fg disabled:opacity-30"
-          :disabled="isCurrentMonth"
-          aria-label="Next month"
-          @click="shift(1)"
-        >
-          <ChevronRight class="size-5" />
-        </button>
-      </header>
-      <div class="grid grid-cols-7 gap-1 text-center text-[11px] text-fg-muted">
-        <span v-for="(w, i) in weekdays" :key="i">{{ w }}</span>
-      </div>
-      <motion.div
-        :key="`${cursor.y}-${cursor.m}`"
-        class="mt-1 grid grid-cols-7 gap-1"
-        :initial="{ opacity: 0, x: 24 * dir }"
-        :animate="{ opacity: 1, x: 0 }"
-        :transition="{ type: 'spring', stiffness: 320, damping: 30 }"
-      >
-        <template v-for="(week, wi) in weeks" :key="wi">
-          <template v-for="(d, di) in week" :key="`${wi}-${di}`">
-            <span v-if="!d" />
-            <button
-              v-else-if="days.get(keyOf(d))"
-              class="relative grid aspect-square place-items-center rounded-xl bg-gradient-accent font-display text-sm font-bold text-white shadow-glow transition active:scale-95"
-              :aria-label="`${d.toDateString()}: ${days.get(keyOf(d))!.map((l) => l.workoutName).join(', ')}`"
-              @click="open = days.get(keyOf(d))![0]!"
-            >
-              {{ days.get(keyOf(d))!.map((l) => l.workoutKey).join('') }}
-              <span class="absolute top-1 left-1.5 text-[9px] font-medium opacity-75">{{ d.getDate() }}</span>
+    <SwipeTabs v-model="tab" :tabs="TABS" label="Calendar or progress" class="mt-4">
+      <template #calendar>
+        <section class="rounded-[28px] bg-bg-elev p-4 ring-1 ring-border">
+          <header class="mb-3 flex items-center justify-between">
+            <button class="grid size-10 place-items-center rounded-xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Previous month" @click="shift(-1)">
+              <ChevronLeft class="size-5" />
             </button>
-            <span
-              v-else
-              class="tabular grid aspect-square place-items-center rounded-xl text-sm"
-              :class="keyOf(d) === todayKey ? 'font-semibold text-accent ring-1 ring-accent/60' : 'text-fg-muted'"
+            <h2 class="font-display font-semibold">{{ monthLabel }}</h2>
+            <button
+              class="grid size-10 place-items-center rounded-xl text-fg-muted transition hover:bg-surface hover:text-fg disabled:opacity-30"
+              :disabled="isCurrentMonth"
+              aria-label="Next month"
+              @click="shift(1)"
             >
-              {{ d.getDate() }}
-            </span>
-          </template>
-        </template>
-      </motion.div>
-    </section>
+              <ChevronRight class="size-5" />
+            </button>
+          </header>
+          <div class="grid grid-cols-7 gap-1 text-center text-[11px] text-fg-muted">
+            <span v-for="(w, i) in weekdays" :key="i">{{ w }}</span>
+          </div>
+          <motion.div
+            :key="`${cursor.y}-${cursor.m}`"
+            class="mt-1 grid grid-cols-7 gap-1"
+            :initial="{ opacity: 0, x: 24 * dir }"
+            :animate="{ opacity: 1, x: 0 }"
+            :transition="{ type: 'spring', stiffness: 320, damping: 30 }"
+          >
+            <template v-for="(week, wi) in weeks" :key="wi">
+              <template v-for="(d, di) in week" :key="`${wi}-${di}`">
+                <span v-if="!d" />
+                <button
+                  v-else-if="days.get(keyOf(d))"
+                  class="relative grid aspect-square place-items-center rounded-xl bg-gradient-accent font-display text-sm font-bold text-white shadow-glow transition active:scale-95"
+                  :aria-label="`${d.toDateString()}: ${days.get(keyOf(d))!.map((l) => l.workoutName).join(', ')}`"
+                  @click="open = days.get(keyOf(d))![0]!"
+                >
+                  {{ days.get(keyOf(d))!.map((l) => l.workoutKey).join('') }}
+                  <span class="absolute top-1 left-1.5 text-[9px] font-medium opacity-75">{{ d.getDate() }}</span>
+                </button>
+                <span
+                  v-else
+                  class="tabular grid aspect-square place-items-center rounded-xl text-sm"
+                  :class="keyOf(d) === todayKey ? 'font-semibold text-accent ring-1 ring-accent/60' : 'text-fg-muted'"
+                >
+                  {{ d.getDate() }}
+                </span>
+              </template>
+            </template>
+          </motion.div>
+        </section>
 
-    <p v-if="error" class="mt-6 text-center text-fg-muted">{{ error }}</p>
-    <section v-else class="mt-6 space-y-2">
-      <p v-if="t.logsLoaded && !inMonth.length" class="py-8 text-center text-sm text-fg-muted">No sessions this month.</p>
-      <motion.button
-        v-for="(l, i) in inMonth"
-        :key="l.id"
-        class="flex w-full items-center gap-3 rounded-2xl bg-bg-elev p-3 text-left ring-1 ring-border transition hover:ring-accent/50"
-        :initial="{ opacity: 0, y: 10 }"
-        :animate="{ opacity: 1, y: 0 }"
-        :transition="{ delay: Math.min(i, 8) * 0.04 }"
-        @click="open = l"
-      >
-        <KeyBadge :letter="l.workoutKey || '?'" size="sm" />
-        <span class="min-w-0 flex-1">
-          <span class="block truncate font-semibold">{{ l.workoutName }}</span>
-          <span class="block text-xs text-fg-muted">
-            {{ new Date(l.startedAt * 1000).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) }}
-            · {{ formatClock(l.endedAt - l.startedAt) }} · {{ summarize(l.entries).sets }} sets
-          </span>
-        </span>
-        <ChevronRight class="size-4 text-fg-muted" />
-      </motion.button>
-    </section>
+        <p v-if="error" class="mt-6 text-center text-fg-muted">{{ error }}</p>
+        <section v-else class="mt-6 space-y-2">
+          <p v-if="t.logsLoaded && !inMonth.length" class="py-8 text-center text-sm text-fg-muted">No sessions this month.</p>
+          <motion.button
+            v-for="(l, i) in inMonth"
+            :key="l.id"
+            class="flex w-full items-center gap-3 rounded-2xl bg-bg-elev p-3 text-left ring-1 ring-border transition hover:ring-accent/50"
+            :initial="{ opacity: 0, y: 10 }"
+            :animate="{ opacity: 1, y: 0 }"
+            :transition="{ delay: Math.min(i, 8) * 0.04 }"
+            @click="open = l"
+          >
+            <KeyBadge :letter="l.workoutKey || '?'" size="sm" />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-semibold">{{ l.workoutName }}</span>
+              <span class="block text-xs text-fg-muted">
+                {{ new Date(l.startedAt * 1000).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) }}
+                · {{ formatClock(l.endedAt - l.startedAt) }} · {{ summarize(l.entries).sets }} sets
+              </span>
+            </span>
+            <ChevronRight class="size-4 text-fg-muted" />
+          </motion.button>
+        </section>
+      </template>
+      <template #progress>
+        <p v-if="error" class="mt-6 text-center text-fg-muted">{{ error }}</p>
+        <ProgressPanel v-else :logs="t.logs" :loaded="t.logsLoaded" />
+      </template>
+    </SwipeTabs>
     <SessionSheet :log="open" @close="open = null" />
   </main>
 </template>
