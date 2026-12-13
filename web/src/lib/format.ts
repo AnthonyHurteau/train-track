@@ -11,14 +11,28 @@ export function formatTempo(t: Tempo): string {
   return `${t.down}-${t.pauseBottom}-${t.up}-${t.pauseTop}`
 }
 
-/** "12–15", "15+", "To failure", "40 sec" — plus "per side" where it applies. */
-export function formatTarget(item: BlockItem, ex?: Pick<Exercise, 'perSide'>): string {
+/** What one tempo means, for a workout in progress: "3s down · 1s hold · 1s up" (phases of 0 left out). */
+export function describeTempo(t: Tempo): string {
+  return [
+    t.down && `${t.down}s down`,
+    t.pauseBottom && `${t.pauseBottom}s hold`,
+    t.up && `${t.up}s up`,
+    t.pauseTop && `${t.pauseTop}s pause at top`,
+  ].filter(Boolean).join(' · ')
+}
+
+/**
+ * "12–15", "15+", "To failure", "40 sec" — plus "per side" where it applies. `reps`: say what the numbers
+ * count ("12–15 reps"), where they stand alone (the workout in progress).
+ */
+export function formatTarget(item: BlockItem, ex?: Pick<Exercise, 'perSide'>, opts?: { reps?: boolean }): string {
   let t: string
+  const unit = opts?.reps ? ' reps' : ''
   if (item.durationSec !== undefined) t = formatDuration(item.durationSec)
   else if (item.toFailure) t = 'To failure'
   else if (item.repMin !== undefined && item.repMax !== undefined && item.repMax !== item.repMin)
-    t = `${item.repMin}–${item.repMax}`
-  else if (item.repMin !== undefined) t = `${item.repMin}`
+    t = `${item.repMin}–${item.repMax}${unit}`
+  else if (item.repMin !== undefined) t = `${item.repMin}${item.repMin === 1 && unit ? ' rep' : unit}`
   else t = '—'
   return ex?.perSide && t !== '—' ? `${t} / side` : t
 }

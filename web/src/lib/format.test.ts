@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { blockLabel, estimateBlockSec, estimateWorkoutMin, formatDuration, formatTarget, formatTempo, summarizeBlocks } from './format'
+import { blockLabel, describeTempo, estimateBlockSec, estimateWorkoutMin, formatDuration, formatTarget, formatTempo, summarizeBlocks } from './format'
 import { block, exercise, workout } from '@/__tests__/fixtures'
 
 describe('format', () => {
+  it('describes a tempo in words, leaving out phases of 0', () => {
+    expect(describeTempo({ down: 3, pauseBottom: 1, up: 1, pauseTop: 0 })).toBe('3s down · 1s hold · 1s up')
+    expect(describeTempo({ down: 2, pauseBottom: 0, up: 1, pauseTop: 1 })).toBe('2s down · 1s up · 1s pause at top')
+  })
+
   it('durations', () => {
     expect(formatDuration(40)).toBe('40 sec')
     expect(formatDuration(300)).toBe('5 min')
@@ -18,6 +23,12 @@ describe('format', () => {
     expect(formatTarget({ exerciseId: 'x', repMin: 10, repMax: 12 }, { perSide: true })).toBe('10–12 / side')
     expect(formatTarget({ exerciseId: 'x', durationSec: 30 }, { perSide: true })).toBe('30 sec / side')
     expect(formatTarget({ exerciseId: 'x' })).toBe('—')
+    // with the unit, where the numbers stand alone
+    expect(formatTarget({ exerciseId: 'x', repMin: 15, repMax: 20 }, undefined, { reps: true })).toBe('15–20 reps')
+    expect(formatTarget({ exerciseId: 'x', repMin: 12 }, { perSide: true }, { reps: true })).toBe('12 reps / side')
+    expect(formatTarget({ exerciseId: 'x', repMin: 1 }, undefined, { reps: true })).toBe('1 rep')
+    expect(formatTarget({ exerciseId: 'x', durationSec: 40 }, undefined, { reps: true })).toBe('40 sec')
+    expect(formatTarget({ exerciseId: 'x', toFailure: true }, undefined, { reps: true })).toBe('To failure')
     expect(formatTempo({ down: 3, pauseBottom: 1, up: 1, pauseTop: 0 })).toBe('3-1-1-0')
   })
 
