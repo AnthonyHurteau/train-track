@@ -4,6 +4,7 @@
 //! - local dev (`ensure_admin`): a random password, handed to a `SecretSink` (a 0600 file);
 //! - AWS (`ensure_admin_with_hash`): the argon2id hash of a password the owner chose, from the deploy
 //!   (a GitHub Actions secret). The plaintext never reaches the cloud.
+//!
 //! Either way only the hash is stored, and the plaintext never touches the table or the logs.
 
 use crate::auth::{hash_password, random_token, user_pk};

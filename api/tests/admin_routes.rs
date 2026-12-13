@@ -9,7 +9,6 @@ use tower::ServiceExt;
 use train_track_api::auth::user_pk;
 use train_track_api::seed::{ensure_admin, SecretSink};
 use train_track_api::store::memory::MemoryStore;
-use train_track_api::store::Store;
 use train_track_api::{app, AppState, Config};
 
 struct Sink(std::sync::Mutex<String>);
