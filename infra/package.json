@@ -6,7 +6,8 @@
     "synth": "cdk synth",
     "deploy": "cdk deploy",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy:github": "cdk deploy --app \"npx tsx bin/github.ts\" TrainTrackGitHub"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.278.0",

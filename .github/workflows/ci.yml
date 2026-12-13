@@ -1,0 +1,34 @@
+name: CI
+
+# Every branch and pull request runs the full suite; main runs it as the first job of the deploy.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pnpm test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: api
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Typecheck and build the web app
+        run: pnpm --filter web build
+      - name: Typecheck infra
+        run: pnpm --filter infra typecheck

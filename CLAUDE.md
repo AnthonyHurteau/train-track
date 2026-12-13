@@ -26,7 +26,10 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - Mutating requests need header `x-requested-with: train-track` (CSRF guard).
 - Through CloudFront OAC, POST/PUT bodies need `x-amz-content-sha256` (web `lib/api.ts` adds it).
 - Local admin password: `.data/admin-password.txt`. Reset all local data by deleting `.data/`.
-- No AWS account yet: work locally; don't deploy.
-- cargo-lambda is NOT installed. `brew install zig` compiles LLVM from source on this Mac (hours), so don't use it.
-  Before deploying, install with `pip3 install cargo-lambda` (bundles zig) or `cargo install cargo-lambda` + `pip3 install ziglang`.
+- Deploys: GitHub Actions (`.github/workflows/deploy.yml`) on push to main, via OIDC into the role from the
+  `TrainTrackGitHub` stack (`infra/bin/github.ts`, `pnpm --filter infra deploy:github`, deployed once by hand).
+  Repo variables: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`. AWS credentials are hidden from Claude's sandbox:
+  the user runs AWS-authenticated commands themselves.
+- `pnpm build:api` = cargo-lambda arm64 build (installed via `pip3 install cargo-lambda`, bundles zig; never
+  `brew install zig`, it compiles LLVM for hours).
 - Claude Code sandbox: cargo/pnpm installs and binding local ports need to run outside the sandbox.

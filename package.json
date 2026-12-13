@@ -1,12 +1,13 @@
 {
   "name": "train-track",
   "private": true,
+  "packageManager": "pnpm@11.17.0",
   "scripts": {
     "dev": "concurrently -k -n api,web -c yellow,cyan \"pnpm dev:api\" \"pnpm --filter web dev --open\"",
     "dev:web": "pnpm --filter web dev",
     "dev:api": "cd api && cargo run --bin local",
     "build:web": "pnpm --filter web build",
-    "build:api": "cd api && cargo lambda build --release --arm64 --bin bootstrap",
+    "build:api": "cd api && cargo lambda build --release --arm64 --features aws --bin bootstrap",
     "synth": "pnpm --filter infra synth",
     "test": "pnpm test:api && pnpm test:web && pnpm test:infra",
     "test:api": "cd api && cargo test",
