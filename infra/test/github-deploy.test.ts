@@ -29,13 +29,21 @@ describe('GitHub deploy role', () => {
     })
   })
 
-  it('can do nothing but assume the CDK bootstrap roles', () => {
+  it('can assume the CDK bootstrap roles, and otherwise only garbage collect the bootstrap asset bucket', () => {
     const policies = Object.values(template().findResources('AWS::IAM::Policy'))
     expect(policies).toHaveLength(1)
-    const statements = (policies[0]!.Properties.PolicyDocument.Statement as { Action: string; Resource: string }[])
-    expect(statements).toEqual([
-      expect.objectContaining({ Action: 'sts:AssumeRole', Effect: 'Allow', Resource: 'arn:aws:iam::123456789012:role/cdk-hnb659fds-*-123456789012-us-east-1' }),
-    ])
+    type Statement = { Action: string | string[]; Resource: unknown; Effect: string }
+    const statements = policies[0]!.Properties.PolicyDocument.Statement as Statement[]
+    const actions = statements.flatMap((s) => (Array.isArray(s.Action) ? s.Action : [s.Action]))
+    expect(statements.every((s) => s.Effect === 'Allow')).toBe(true)
+    expect(statements).toContainEqual(expect.objectContaining({ Action: 'sts:AssumeRole', Resource: 'arn:aws:iam::123456789012:role/cdk-hnb659fds-*-123456789012-us-east-1' }))
+    // nothing that writes outside the bucket, nothing on CloudFormation but reads
+    for (const a of actions) expect(a, a).toMatch(/^(sts:AssumeRole|cloudformation:(List|Describe|Get)\w+|s3:\w+)$/)
+    const bucket = 'arn:aws:s3:::cdk-hnb659fds-assets-123456789012-us-east-1'
+    for (const s of statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3:')))) {
+      expect([s.Resource].flat().every((r) => r === bucket || r === `${bucket}/*`), JSON.stringify(s.Resource)).toBe(true)
+    }
+    expect(actions).toEqual(expect.arrayContaining(['s3:DeleteObject', 's3:PutObjectTagging', 'cloudformation:GetTemplate']))
   })
 
   it('reuses an OIDC provider that already exists', () => {

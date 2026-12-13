@@ -15,9 +15,11 @@ export interface GitHubDeployStackProps extends StackProps {
 
 /**
  * Lets GitHub Actions deploy without stored AWS keys: GitHub's OIDC provider, and a role that only
- * workflows on `branch` of `repo` can assume. The role can do one thing: assume the CDK bootstrap roles
- * (deploy, publish assets, look up), which hold the actual permissions. Deployed once by hand
- * (`npx cdk deploy TrainTrackGitHub`); the workflow then deploys `TrainTrack`.
+ * workflows on `branch` of `repo` can assume. The role assumes the CDK bootstrap roles (deploy, publish
+ * assets, look up), which hold the deploy permissions. Besides that it may only run `cdk gc` on S3, which
+ * uses the caller's own credentials: read the stacks' templates, and tag and delete objects in the
+ * bootstrap asset bucket. Deployed once by hand (`pnpm --filter infra deploy:github`); the workflow then
+ * deploys `TrainTrack`.
  */
 export class GitHubDeployStack extends Stack {
   readonly role: iam.Role
@@ -49,6 +51,23 @@ export class GitHubDeployStack extends Stack {
       new iam.PolicyStatement({
         actions: ['sts:AssumeRole'],
         resources: [`arn:aws:iam::${this.account}:role/cdk-${qualifier}-*-${this.account}-${this.region}`],
+      }),
+    )
+
+    // `cdk gc --type s3`: which assets the stacks still use (every stack's template, and the bootstrap
+    // stack for the bucket's name), then tag the unused ones and delete those unused for long enough
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['cloudformation:ListStacks', 'cloudformation:DescribeStacks', 'cloudformation:GetTemplate', 'cloudformation:GetTemplateSummary'],
+        resources: ['*'],
+      }),
+    )
+    const bucket = `arn:aws:s3:::cdk-${qualifier}-assets-${this.account}-${this.region}`
+    this.role.addToPolicy(new iam.PolicyStatement({ actions: ['s3:ListBucket'], resources: [bucket] }))
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:GetObjectTagging', 's3:PutObjectTagging', 's3:DeleteObjectTagging', 's3:DeleteObject'],
+        resources: [`${bucket}/*`],
       }),
     )
 

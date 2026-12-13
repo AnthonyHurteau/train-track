@@ -63,3 +63,12 @@ jobs:
       - name: Deploy
         working-directory: infra
         run: npx cdk deploy TrainTrack --require-approval never --ci
+      # CDK never deletes old assets from the bootstrap bucket. gc tags the ones no stack uses and deletes
+      # them once unused for 30 days (so a rollback within a month still finds them). No container images,
+      # so S3 only. A failed clean-up doesn't fail the deploy, which is already done.
+      - name: Clean up unused assets (cdk gc)
+        continue-on-error: true
+        working-directory: infra
+        run: >-
+          npx cdk gc aws://${{ vars.AWS_ACCOUNT_ID }}/us-east-1 --unstable=gc --type s3
+          --rollback-buffer-days 30 --created-buffer-days 1 --confirm=false
