@@ -28,7 +28,7 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - Local admin password: `.data/admin-password.txt`. Reset all local data by deleting `.data/`.
 - Deploys: GitHub Actions (`.github/workflows/deploy.yml`) on push to main, via OIDC into the role from the
   `TrainTrackGitHub` stack (`infra/bin/github.ts`, `pnpm --filter infra deploy:github`, deployed once by hand).
-  Repo variables: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`. AWS credentials are hidden from Claude's sandbox:
+  Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`. AWS credentials are hidden from Claude's sandbox:
   the user runs AWS-authenticated commands themselves.
 - `pnpm build:api` = cargo-lambda arm64 build (installed via `pip3 install cargo-lambda`, bundles zig; never
   `brew install zig`, it compiles LLVM for hours).

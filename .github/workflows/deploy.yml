@@ -2,7 +2,7 @@ name: Deploy
 
 # Push to main: the full suite, then build and `cdk deploy` the TrainTrack stack. AWS access is GitHub
 # OIDC into the role from the TrainTrackGitHub stack (no stored keys); set its ARN as the repository
-# variable AWS_DEPLOY_ROLE_ARN, and the account id as AWS_ACCOUNT_ID. No GitHub environment on the job:
+# secret AWS_DEPLOY_ROLE_ARN, and the account id as the secret AWS_ACCOUNT_ID. No GitHub environment on the job:
 # it would change the OIDC subject from the branch, which is what the role trusts.
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
       contents: read
       id-token: write # the OIDC token for AWS
     env:
-      CDK_DEFAULT_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+      CDK_DEFAULT_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
       CDK_DEFAULT_REGION: us-east-1
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +57,7 @@ jobs:
         run: pnpm --filter web build
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
           role-session-name: train-track-deploy-${{ github.run_id }}
       - name: Deploy
@@ -70,5 +70,5 @@ jobs:
         continue-on-error: true
         working-directory: infra
         run: >-
-          npx cdk gc aws://${{ vars.AWS_ACCOUNT_ID }}/us-east-1 --unstable=gc --type s3
+          npx cdk gc aws://${{ secrets.AWS_ACCOUNT_ID }}/us-east-1 --unstable=gc --type s3
           --rollback-buffer-days 30 --created-buffer-days 1 --confirm=false

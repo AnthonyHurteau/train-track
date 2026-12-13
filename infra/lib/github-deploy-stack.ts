@@ -73,7 +73,7 @@ export class GitHubDeployStack extends Stack {
 
     new CfnOutput(this, 'DeployRoleArn', {
       value: this.role.roleArn,
-      description: 'Set as the repository variable AWS_DEPLOY_ROLE_ARN',
+      description: 'Set as the repository secret AWS_DEPLOY_ROLE_ARN',
     })
   }
 }
