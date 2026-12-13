@@ -49,16 +49,41 @@ afterEach(() => {
 })
 
 describe('SessionView', () => {
-  it('opens the how-to sheet with the animation, cues and muscle map without leaving the set', async () => {
+  it('has Set and How to tabs: the how-to (animation, cues, muscle map) sits beside the set', async () => {
     const { wrapper } = await mountSession()
     useLibrary().exercises[0]!.cues = ['Elbows at 45°']
+    await flushPromises()
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map((t) => t.text())).toEqual(['Set', 'How to'])
+    expect(tabs[0]!.attributes('aria-selected')).toBe('true')
+    const panels = wrapper.findAll('[role="tabpanel"]')
+    expect(panels[1]!.attributes('inert')).toBeDefined()
     await button(wrapper, 'How to').trigger('click')
     await flushPromises()
-    const sheet = document.querySelector('[role="dialog"]')!
-    expect(sheet.textContent).toContain('Floor press')
-    expect(sheet.textContent).toContain('Elbows at 45°')
-    expect(sheet.querySelectorAll('[data-weight]').length).toBeGreaterThan(0) // muscle map
+    expect(tabs[1]!.attributes('aria-selected')).toBe('true')
+    expect(panels[1]!.attributes('inert')).toBeUndefined()
+    expect(panels[0]!.attributes('inert')).toBeDefined()
+    expect(panels[1]!.text()).toContain('Elbows at 45°')
+    expect(panels[1]!.findAll('[data-weight]').length).toBeGreaterThan(0) // muscle map
     expect(wrapper.find('h1').text()).toBe('Floor press') // still on the set
+  })
+
+  it('opens How to from the exercise name, and each new step opens on Set', async () => {
+    const { wrapper } = await mountSession()
+    await wrapper.find('h1 button').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[role="tab"]')[1]!.attributes('aria-selected')).toBe('true')
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('Push-ups')
+    expect(wrapper.findAll('[role="tab"]')[0]!.attributes('aria-selected')).toBe('true')
+  })
+
+  it('switches tabs with the arrow keys', async () => {
+    const { wrapper } = await mountSession()
+    await wrapper.find('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(wrapper.findAll('[role="tab"]')[1]!.attributes('aria-selected')).toBe('true')
   })
 
   it('has the settings menu button during a session', async () => {

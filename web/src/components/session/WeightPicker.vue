@@ -85,7 +85,7 @@ const perSideLabel = computed(() => {
       ref="strip"
       role="radiogroup"
       aria-label="Weight"
-      class="flex snap-x snap-mandatory gap-2 overflow-x-auto scroll-smooth px-[calc(50%-2.25rem)] py-2 [scrollbar-width:none]"
+      class="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth px-[calc(50%-2.25rem)] py-2 [scrollbar-width:none]"
     >
       <button
         v-for="o in options"

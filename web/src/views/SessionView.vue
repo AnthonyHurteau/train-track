@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { useWakeLock } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
-import { Check, ChevronLeft, History, PlayCircle, SkipForward, TrendingUp, X } from 'lucide-vue-next'
+import { Check, ChevronLeft, Dumbbell, History, PlayCircle, SkipForward, TrendingUp, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
@@ -16,7 +16,8 @@ import WeightPicker from '@/components/session/WeightPicker.vue'
 import TimedSet from '@/components/session/TimedSet.vue'
 import RestOverlay from '@/components/session/RestOverlay.vue'
 import SessionDone from '@/components/session/SessionDone.vue'
-import ExerciseInfoSheet from '@/components/exercise/ExerciseInfoSheet.vue'
+import ExerciseHowTo from '@/components/exercise/ExerciseHowTo.vue'
+import SwipeTabs from '@/components/ui/SwipeTabs.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, formatTarget, formatTempo } from '@/lib/format'
@@ -70,14 +71,19 @@ watch(
     if (prev && prev[0] !== undefined) direction.value = i >= prev[0] ? 1 : -1
     const done = t.active!.done[i]
     draft.value = done && !done.skipped ? structuredClone(done) : draftFor(step.value, last.value, timed.value)
+    if (prev && prev[0] !== i) tab.value = 'set'
   },
   { immediate: true },
 )
 
 const reps = computed({ get: () => draft.value.reps ?? 0, set: (v) => (draft.value.reps = v) })
 const seconds = computed({ get: () => draft.value.durationSec ?? 0, set: (v) => (draft.value.durationSec = v) })
-/** The how-to sheet (animation, cues, muscles) for the current exercise. */
-const infoOpen = ref(false)
+/** The set (logging) or how to do it (animation, cues, muscles): tabs you swipe between; each step opens on the set. */
+const tab = ref<'set' | 'howto'>('set')
+const TABS = [
+  { value: 'set' as const, label: 'Set', icon: Dumbbell },
+  { value: 'howto' as const, label: 'How to', icon: PlayCircle },
+]
 const difficulty = computed({ get: () => draft.value.difficulty ?? 3, set: (v) => (draft.value.difficulty = v) })
 const weight = computed({ get: () => draft.value.weightKg, set: (v) => (draft.value.weightKg = v) })
 const plates = computed({ get: () => draft.value.platesPerSide, set: (v) => (draft.value.platesPerSide = v) })
@@ -222,43 +228,45 @@ function close() {
             </div>
 
             <h1 class="mt-4 font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
-              <button class="text-left transition active:opacity-70" @click="infoOpen = true">{{ exercise.name }}</button>
+              <button class="text-left transition active:opacity-70" @click="tab = 'howto'">{{ exercise.name }}</button>
             </h1>
             <div class="mt-3 flex flex-wrap gap-2 text-sm">
-              <button
-                class="flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 font-medium ring-1 ring-border transition hover:ring-accent/60 active:scale-95"
-                @click="infoOpen = true"
-              >
-                <PlayCircle class="size-4 text-accent" /> How to
-              </button>
               <span class="rounded-full bg-gradient-accent px-3 py-1 font-semibold text-white">{{ formatTarget(step.target, exercise) }}</span>
               <span v-if="step.target.tempo" class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">Tempo {{ formatTempo(step.target.tempo) }}</span>
               <span v-if="step.target.note" class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">{{ step.target.note }}</span>
             </div>
-            <p v-if="lastText" class="mt-3 flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
-            <div v-if="hint" class="mt-3 flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
-              <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent" />
-              <p class="flex-1 text-sm">{{ hint.text }}</p>
-              <button
-                v-if="hint.load && draft.weightKg !== hint.load.kg"
-                class="shrink-0 rounded-xl bg-gradient-accent px-3 py-1 text-sm font-semibold text-white transition active:scale-95"
-                @click="applyHint"
-              >
-                Use {{ formatKg(hint.load.kg) }} kg
-              </button>
-            </div>
-            <ul v-if="exercise.cues.length" class="mt-3 space-y-1 text-sm text-fg-muted">
-              <li v-for="c in exercise.cues.slice(0, 3)" :key="c" class="flex gap-2"><span class="mt-2 size-1 shrink-0 rounded-full bg-accent" />{{ c }}</li>
-            </ul>
 
-            <div class="mt-6 space-y-3">
-              <TimedSet v-if="timed" ref="timer" :duration-sec="seconds || 30" :per-side="exercise.perSide" @done="timedDone" />
-              <template v-else>
-                <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" v-model:fixed="fixed" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
-                <Stepper v-model="reps" :label="exercise.perSide ? 'Reps per side' : 'Reps'" :min="0" :max="200" />
+            <SwipeTabs v-model="tab" :tabs="TABS" label="Set or how to" class="mt-3">
+              <template #set>
+                <p v-if="lastText" class="flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
+                <div v-if="hint" class="mt-3 flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
+                  <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent" />
+                  <p class="flex-1 text-sm">{{ hint.text }}</p>
+                  <button
+                    v-if="hint.load && draft.weightKg !== hint.load.kg"
+                    class="shrink-0 rounded-xl bg-gradient-accent px-3 py-1 text-sm font-semibold text-white transition active:scale-95"
+                    @click="applyHint"
+                  >
+                    Use {{ formatKg(hint.load.kg) }} kg
+                  </button>
+                </div>
+                <ul v-if="exercise.cues.length" class="mt-3 space-y-1 text-sm text-fg-muted">
+                  <li v-for="c in exercise.cues.slice(0, 3)" :key="c" class="flex gap-2"><span class="mt-2 size-1 shrink-0 rounded-full bg-accent" />{{ c }}</li>
+                </ul>
+
+                <div class="mt-5 space-y-3">
+                  <TimedSet v-if="timed" ref="timer" :duration-sec="seconds || 30" :per-side="exercise.perSide" @done="timedDone" />
+                  <template v-else>
+                    <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" v-model:fixed="fixed" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
+                    <Stepper v-model="reps" :label="exercise.perSide ? 'Reps per side' : 'Reps'" :min="0" :max="200" />
+                  </template>
+                  <DifficultySlider v-model="difficulty" />
+                </div>
               </template>
-              <DifficultySlider v-model="difficulty" />
-            </div>
+              <template #howto>
+                <ExerciseHowTo :exercise="exercise" :tempo="step.target.tempo" :plates="weighted ? plates : undefined" :fixed-kg="weighted && fixed ? weight : undefined" />
+              </template>
+            </SwipeTabs>
           </motion.section>
         </AnimatePresence>
       </div>
@@ -305,7 +313,6 @@ function close() {
         </div>
       </Sheet>
       <EquipmentSheet v-model:open="platesOpen" />
-      <ExerciseInfoSheet v-if="exercise" v-model:open="infoOpen" :exercise="exercise" :tempo="step?.target.tempo" :plates="weighted ? plates : undefined" :fixed-kg="weighted && fixed ? weight : undefined" />
     </template>
   </div>
 </template>
