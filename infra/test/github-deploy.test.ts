@@ -8,6 +8,19 @@ const template = (extra: Partial<ConstructorParameters<typeof GitHubDeployStack>
   Template.fromStack(new GitHubDeployStack(new App(), 'Test', { env, repo: 'me/train-track', ...extra }))
 
 describe('GitHub deploy role', () => {
+  it('trusts the immutable subject form (owner@id/name@id)', () => {
+    const t = Template.fromStack(new GitHubDeployStack(new App(), 'Imm', { env, repo: 'me@1/train-track@2' }))
+    t.hasResourceProperties('AWS::IAM::Role', {
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Condition: { StringEquals: Match.objectLike({ 'token.actions.githubusercontent.com:sub': 'repo:me@1/train-track@2:ref:refs/heads/main' }) },
+          }),
+        ],
+      },
+    })
+  })
+
   it('only workflows on main of the one repository can assume it, through GitHub OIDC', () => {
     const t = template()
     t.resourceCountIs('Custom::AWSCDKOpenIdConnectProvider', 1)

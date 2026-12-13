@@ -3,7 +3,11 @@ import type { Construct } from 'constructs'
 import * as iam from 'aws-cdk-lib/aws-iam'
 
 export interface GitHubDeployStackProps extends StackProps {
-  /** `owner/name` of the repository allowed to deploy. */
+  /**
+   * The repository allowed to deploy, as GitHub writes it in the OIDC subject after `repo:`. Repositories
+   * with immutable subjects (GitHub's default now) use `owner@<owner id>/name@<repo id>`; see
+   * `gh api repos/<owner>/<name>/actions/oidc/customization/sub` (`sub_claim_prefix`).
+   */
   repo: string
   /** The only branch whose workflows may assume the role. */
   branch?: string
