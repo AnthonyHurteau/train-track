@@ -70,6 +70,11 @@ describe('stationary bike', () => {
       expect(at('bike-down')).toBeLessThan(at('trunk') === -1 ? at('leg-l') : Math.min(at('trunk'), at('leg-l')))
       expect(at('bike-saddle')).toBeLessThan(at('leg-r'))
       expect(at('bike-wheel')).toBeLessThan(at('leg-l'))
+      // the feet cross under the base: far halves behind it, near halves in front
+      for (const i of [0, 1]) {
+        expect(at(`bike-foot${i}-far`)).toBeLessThan(at('bike-base'))
+        expect(at(`bike-foot${i}-near`)).toBeGreaterThan(at('bike-base'))
+      }
     }
     const html = mount(ExerciseAnimation, { props: { spec: bike, at: 0.3 } }).html()
     expect(html).not.toMatch(/NaN/)

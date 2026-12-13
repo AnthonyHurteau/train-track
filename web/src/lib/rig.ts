@@ -867,8 +867,12 @@ export function bikePieces(b: Body3): Bell[] {
   const bar = at(0, BIKE.bar.h, BIKE.bar.z)
   const w = BIKE.wheel
   const out: Bell[] = [
+    // the frame pieces share one depth (between the legs), so this order is their draw order. The feet
+    // cross under the base: their far halves (+x, the figure's right, away from every camera) behind it,
+    // their near halves in front; then everything rising from the base
+    ...BIKE.base.map((z, i) => tube(`foot${i}-far`, at(0, 2, z), at(BIKE.foot, 2, z), 2)),
     tube('base', at(0, 3, BIKE.base[0]), at(0, 3, BIKE.base[1]), 2.4),
-    ...BIKE.base.map((z, i) => tube(`foot${i}`, at(-BIKE.foot, 2, z), at(BIKE.foot, 2, z), 2)),
+    ...BIKE.base.map((z, i) => tube(`foot${i}-near`, at(-BIKE.foot, 2, z), at(0, 2, z), 2)),
     tube('upright', bb, at(0, 3, BIKE.bb.z), 2.6),
     tube('stay', bb, at(0, w.h, w.z), 2),
     tube('fork', at(0, w.h, w.z), at(0, 3, w.z + 6), 2.2),
