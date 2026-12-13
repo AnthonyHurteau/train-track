@@ -7,6 +7,7 @@
     "dev:web": "pnpm --filter web dev",
     "dev:api": "cd api && cargo run --bin local",
     "build:web": "pnpm --filter web build",
+    "set-admin-password": "bash scripts/set-admin-password.sh",
     "build:api": "cd api && cargo lambda build --release --arm64 --features aws --bin bootstrap",
     "synth": "pnpm --filter infra synth",
     "test": "pnpm test:api && pnpm test:web && pnpm test:infra",

@@ -13,8 +13,20 @@ import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
+/** The same rule as the API's usernames: 3 to 32 of a-z, 0-9, `.`, `_`, `-`, starting with a letter or digit. */
+export const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/
+
 export interface TrainTrackStackProps extends StackProps {
   reservedConcurrency?: number
+  /** The built-in admin, created by the Lambda on its first boot. Default `anthony`. */
+  adminUsername?: string
+  /**
+   * The argon2id hash of the admin's first password (the GitHub secret ADMIN_PASSWORD_HASH, made by
+   * `pnpm set-admin-password`). The Lambda creates the admin with it on its first boot, and the password
+   * must be changed at the first sign-in; after that it is ignored. Only a hash: it sits in the function's
+   * configuration and the (private) template.
+   */
+  adminPasswordHash?: string
   /** Overridable for tests; default to the real build outputs. */
   apiCodePath?: string
   siteAssetPath?: string
@@ -23,6 +35,10 @@ export interface TrainTrackStackProps extends StackProps {
 export class TrainTrackStack extends Stack {
   constructor(scope: Construct, id: string, props: TrainTrackStackProps) {
     super(scope, id, props)
+    const adminUsername = props.adminUsername ?? 'anthony'
+    if (!USERNAME.test(adminUsername)) throw new Error(`adminUsername "${adminUsername}": 3 to 32 of a-z, 0-9, '.', '_' or '-'`)
+    if (props.adminPasswordHash !== undefined && !props.adminPasswordHash.startsWith('$argon2id$'))
+      throw new Error('adminPasswordHash must be an argon2id hash (pnpm set-admin-password); never a password')
 
     // ── Data ────────────────────────────────────────────────────────────────
     const table = new dynamodb.TableV2(this, 'Table', {
@@ -34,10 +50,6 @@ export class TrainTrackStack extends Stack {
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     })
-
-    // Written once by the Lambda on first boot (never overwritten). Not owned by CloudFormation,
-    // so the plaintext never appears in a template.
-    const adminParamName = '/train-track/admin-initial-password'
 
     // ── API ─────────────────────────────────────────────────────────────────
     const fn = new lambda.Function(this, 'Api', {
@@ -51,8 +63,8 @@ export class TrainTrackStack extends Stack {
       reservedConcurrentExecutions: props.reservedConcurrency,
       environment: {
         TABLE_NAME: table.tableName,
-        ADMIN_USERNAME: 'admin',
-        ADMIN_PASSWORD_PARAM: adminParamName,
+        ADMIN_USERNAME: adminUsername,
+        ...(props.adminPasswordHash ? { ADMIN_PASSWORD_HASH: props.adminPasswordHash } : {}),
         RUST_LOG: 'info',
       },
       logGroup: new logs.LogGroup(this, 'ApiLogs', {
@@ -61,12 +73,6 @@ export class TrainTrackStack extends Stack {
       }),
     })
     table.grantReadWriteData(fn)
-    fn.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['ssm:PutParameter'],
-        resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter${adminParamName}`],
-      }),
-    )
 
     // IAM auth: only CloudFront (signing via OAC) can invoke the URL.
     const fnUrl = fn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.AWS_IAM })
@@ -167,9 +173,5 @@ export class TrainTrackStack extends Stack {
     })
 
     new CfnOutput(this, 'Url', { value: `https://${distribution.distributionDomainName}` })
-    new CfnOutput(this, 'AdminPasswordParam', {
-      value: adminParamName,
-      description: 'aws ssm get-parameter --with-decryption --name <this> --query Parameter.Value --output text',
-    })
   }
 }

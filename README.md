@@ -15,11 +15,12 @@ On first start the API creates the `admin` user and writes its generated passwor
 
 Reset everything: stop the API and delete `.data/`.
 
-## Deploy (later)
+## Deploy
+
+GitHub Actions deploys every push to `main` (`.github/workflows/deploy.yml`). Once, before the first deploy:
 
 ```sh
-pnpm build:web && pnpm build:api          # needs cargo-lambda + zig
-cd infra && npx cdk bootstrap && npx cdk deploy
-aws ssm get-parameter --with-decryption --name /train-track/admin-initial-password \
-  --query Parameter.Value --output text
+pnpm set-admin-password   # choose the admin's first password; only its hash goes to the GitHub secret ADMIN_PASSWORD_HASH
 ```
+
+The first boot creates the admin `anthony` with it; you choose a new password at the first sign-in.

@@ -1,34 +1,9 @@
 //! AWS Lambda entrypoint (Function URL behind CloudFront OAC).
 
-use async_trait::async_trait;
-use aws_sdk_ssm::types::ParameterType;
 use std::sync::Arc;
-use train_track_api::seed::{ensure_admin, SecretSink};
+use train_track_api::seed::ensure_admin_with_hash;
 use train_track_api::store::dynamo::DynamoStore;
 use train_track_api::{app, AppState, Config};
-
-/// Writes the generated admin password to an SSM SecureString (never overwrites).
-struct SsmSink {
-    client: aws_sdk_ssm::Client,
-    name: String,
-}
-
-#[async_trait]
-impl SecretSink for SsmSink {
-    async fn store_admin_password(&self, username: &str, password: &str) -> anyhow::Result<()> {
-        self.client
-            .put_parameter()
-            .name(&self.name)
-            .description(format!("Initial password for train-track user '{username}'. Change it after first login."))
-            .value(password)
-            .r#type(ParameterType::SecureString)
-            .overwrite(false)
-            .send()
-            .await?;
-        tracing::info!(parameter = %self.name, "admin user created; password stored in SSM");
-        Ok(())
-    }
-}
 
 fn env(name: &str) -> anyhow::Result<String> {
     std::env::var(name).map_err(|_| anyhow::anyhow!("missing env var {name}"))
@@ -40,10 +15,14 @@ async fn main() -> Result<(), lambda_http::Error> {
 
     let aws = aws_config::load_from_env().await;
     let store = Arc::new(DynamoStore::new(aws_sdk_dynamodb::Client::new(&aws), env("TABLE_NAME")?));
-    let config = Config { secure_cookies: true, admin_username: env("ADMIN_USERNAME").unwrap_or_else(|_| "admin".into()) };
+    let admin_username = env("ADMIN_USERNAME")?;
+    if !train_track_api::users::valid_username(&admin_username) {
+        return Err(anyhow::anyhow!("ADMIN_USERNAME {admin_username:?} is not a valid username").into());
+    }
+    let config = Config { secure_cookies: true, admin_username };
 
-    let sink = SsmSink { client: aws_sdk_ssm::Client::new(&aws), name: env("ADMIN_PASSWORD_PARAM")? };
-    ensure_admin(store.as_ref(), &sink, &config.admin_username).await?;
+    // the built-in admin, on the first boot: from the hash of a password the owner chose (a GitHub secret)
+    ensure_admin_with_hash(store.as_ref(), &config.admin_username, std::env::var("ADMIN_PASSWORD_HASH").ok().as_deref()).await?;
     train_track_api::library::ensure_program(store.as_ref(), &config.admin_username).await.map_err(anyhow::Error::from)?;
 
     let state = AppState { store, config: Arc::new(config) };

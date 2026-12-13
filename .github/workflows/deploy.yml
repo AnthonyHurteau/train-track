@@ -62,6 +62,10 @@ jobs:
           role-session-name: train-track-deploy-${{ github.run_id }}
       - name: Deploy
         working-directory: infra
+        env:
+          # the built-in admin's first password, as an argon2id hash (pnpm set-admin-password); used only
+          # until the admin exists
+          ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
         run: npx cdk deploy TrainTrack --require-approval never --ci
       # CDK never deletes old assets from the bootstrap bucket. gc tags the ones no stack uses and deletes
       # them once unused for 30 days (so a rollback within a month still finds them). No container images,

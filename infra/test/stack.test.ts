@@ -43,7 +43,7 @@ describe('API', () => {
     for (const p of list) expect(p.Properties.Principal).toBe('cloudfront.amazonaws.com')
   })
 
-  it('lambda IAM is scoped to the table and the one SSM parameter', () => {
+  it('lambda IAM is scoped to the table', () => {
     const [, fn] = apiFunction()
     const roleId = fn.Properties.Role['Fn::GetAtt'][0]
     const policies = Object.values(t.findResources('AWS::IAM::Policy')).filter((p) =>
@@ -55,21 +55,39 @@ describe('API', () => {
       const resources = [s.Resource].flat()
       expect(resources).not.toContain('*')
       const actions = [s.Action].flat() as string[]
-      expect(actions.every((a) => a.startsWith('dynamodb:') || a === 'ssm:PutParameter'), actions.join()).toBe(true)
+      expect(actions.every((a) => a.startsWith('dynamodb:')), actions.join()).toBe(true)
       expect(actions.some((a) => a.endsWith(':*'))).toBe(false)
-      if (actions.includes('ssm:PutParameter')) {
-        expect(JSON.stringify(s.Resource)).toContain(':parameter/train-track/admin-initial-password')
-      } else {
-        expect(JSON.stringify(resources)).toMatch(/Table/)
-      }
+      expect(JSON.stringify(resources)).toMatch(/Table/)
     }
   })
 
   it('never puts secrets in the environment', () => {
     const [, fn] = apiFunction()
     const env = fn.Properties.Environment.Variables
-    expect(Object.keys(env).sort()).toEqual(['ADMIN_PASSWORD_PARAM', 'ADMIN_USERNAME', 'RUST_LOG', 'TABLE_NAME'])
+    expect(Object.keys(env).sort()).toEqual(['ADMIN_USERNAME', 'RUST_LOG', 'TABLE_NAME'])
     t.resourceCountIs('AWS::SSM::Parameter', 0)
+  })
+
+  it('takes the admin seed as a hash only, never a password', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
+    fs.writeFileSync(path.join(dir, 'bootstrap'), '')
+    const make = (adminPasswordHash: string) =>
+      new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, adminPasswordHash })
+    const hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo'
+    const env = Object.values(Template.fromStack(make(hash)).findResources('AWS::Lambda::Function', { Properties: { Handler: 'bootstrap' } }))[0]!.Properties.Environment.Variables
+    expect(env.ADMIN_PASSWORD_HASH).toBe(hash)
+    expect(() => make('hunter2-my-password')).toThrow(/argon2id/)
+  })
+
+  it('names the built-in admin anthony unless told otherwise, and rejects a malformed name', () => {
+    expect(apiFunction()[1].Properties.Environment.Variables.ADMIN_USERNAME).toBe('anthony')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
+    fs.writeFileSync(path.join(dir, 'bootstrap'), '')
+    const make = (adminUsername: string) =>
+      new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, adminUsername })
+    const custom = Template.fromStack(make('sam.b'))
+    expect(Object.values(custom.findResources('AWS::Lambda::Function', { Properties: { Handler: 'bootstrap' } }))[0]!.Properties.Environment.Variables.ADMIN_USERNAME).toBe('sam.b')
+    for (const bad of ['Anthony', 'ab', 'a b']) expect(() => make(bad), bad).toThrow(/adminUsername/)
   })
 })
 

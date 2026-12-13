@@ -8,13 +8,17 @@ name = "local"
 path = "src/bin/local.rs"
 
 [[bin]]
+name = "hash-password"
+path = "src/bin/hash_password.rs"
+
+[[bin]]
 name = "bootstrap"
 path = "src/bin/bootstrap.rs"
 required-features = ["aws"]
 
 [features]
 default = []
-aws = ["dep:lambda_http", "dep:aws-config", "dep:aws-sdk-dynamodb", "dep:aws-sdk-ssm", "dep:serde_dynamo"]
+aws = ["dep:lambda_http", "dep:aws-config", "dep:aws-sdk-dynamodb", "dep:serde_dynamo"]
 
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
@@ -38,7 +42,6 @@ tower-http = { version = "0.6", features = ["trace", "limit"] }
 lambda_http = { version = "0.14", optional = true }
 aws-config = { version = "1", optional = true, features = ["behavior-version-latest"] }
 aws-sdk-dynamodb = { version = "1", optional = true }
-aws-sdk-ssm = { version = "1", optional = true }
 serde_dynamo = { version = "4", optional = true, features = ["aws-sdk-dynamodb+1"] }
 
 [profile.release]

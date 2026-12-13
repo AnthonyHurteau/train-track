@@ -4,7 +4,7 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 
 ## Layout
 - `api/` Rust (axum). `src/bin/local.rs` = dev server (JSON file store in `../.data/`),
-  `src/bin/bootstrap.rs` = Lambda (feature `aws`, DynamoDB + SSM). Shared router in `src/routes/`.
+  `src/bin/bootstrap.rs` = Lambda (feature `aws`, DynamoDB). Shared router in `src/routes/`.
 - `web/` Vue 3 + Vite + Tailwind v4 (tokens in `src/styles/main.css`), motion-v, reka-ui.
 - `infra/` CDK (ESM, run via tsx). `lib/train-track-stack.ts`.
 
@@ -25,7 +25,10 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - Vue SFC props can't use `VariantProps<typeof cva>`; declare variant unions explicitly.
 - Mutating requests need header `x-requested-with: train-track` (CSRF guard).
 - Through CloudFront OAC, POST/PUT bodies need `x-amz-content-sha256` (web `lib/api.ts` adds it).
-- Local admin password: `.data/admin-password.txt`. Reset all local data by deleting `.data/`.
+- Local admin password: `.data/admin-password.txt`. Deployed admin `anthony`: created on the Lambda's first
+  boot from the GitHub secret `ADMIN_PASSWORD_HASH` (argon2id hash; `pnpm set-admin-password`), no SSM.
+- Infra cost target: under $0.05/month. Nothing with a fixed monthly fee (SSM advanced params, Secrets
+  Manager, KMS CMKs, NAT, alarms beyond the free 10, provisioned capacity, WAF). Reset all local data by deleting `.data/`.
 - Deploys: GitHub Actions (`.github/workflows/deploy.yml`) on push to main, via OIDC into the role from the
   `TrainTrackGitHub` stack (`infra/bin/github.ts`, `pnpm --filter infra deploy:github`, deployed once by hand).
   Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`. AWS credentials are hidden from Claude's sandbox:

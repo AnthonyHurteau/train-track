@@ -7,4 +7,8 @@ new TrainTrackStack(app, 'TrainTrack', {
   // New AWS accounts have a concurrency quota of 10 and cannot reserve any.
   // Once your quota is raised, set e.g. `-c reservedConcurrency=5` to cap cost under abuse.
   reservedConcurrency: Number(app.node.tryGetContext('reservedConcurrency')) || undefined,
+  // the built-in admin, created on first boot; another name: `-c adminUsername=…`
+  adminUsername: app.node.tryGetContext('adminUsername') ?? 'anthony',
+  // its first password, as an argon2id hash (GitHub secret ADMIN_PASSWORD_HASH); needed until it exists
+  adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || undefined,
 })

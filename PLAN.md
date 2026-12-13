@@ -12,7 +12,7 @@ Home dumbbell workout tracker. Single user (seeded admin), slick UI, near-zero A
 | DB | DynamoDB, on-demand, single table, PITR on |
 | Infra | AWS CDK (TypeScript), `us-east-1`, CloudFront default domain |
 | Edge | CloudFront → S3 (OAC) for `/*`, CloudFront → Lambda Function URL (OAC, `AWS_IAM` auth) for `/api/*`. No API Gateway, no CORS |
-| Auth | Username + password, argon2id. Opaque 32-byte token in `__Host-session` cookie (HttpOnly, Secure, SameSite=Strict); SHA-256 of token stored in DynamoDB with TTL. No sign-up. Admin password generated at deploy → SSM SecureString |
+| Auth | Username + password, argon2id. Opaque 32-byte token in `__Host-session` cookie (HttpOnly, Secure, SameSite=Strict); SHA-256 of token stored in DynamoDB with TTL. No sign-up. Admin `anthony` seeded on first boot from an argon2id hash (GitHub secret `ADMIN_PASSWORD_HASH`), changed at first sign-in |
 | Units | kg |
 | Difficulty | 0–5 slider, green → red gradient |
 | Animations | Data-driven SVG rigged figure (joint keyframes + tempo), stylised and polished; front/back muscle map |
