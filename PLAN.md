@@ -97,23 +97,26 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-12, end of session 8)
+## Status (updated 2026-12-12, end of session 9)
 
-**Next session:** first ask the user for their review of what session 8 shipped (awaiting it). List these
-9 new built-in animations to them **by name**, so they can review each one (all 26 seed exercises now have
-one):
-1. Wrist curl (seated, forearms on thighs, palms up; views side + front, close-up)
-2. Reverse wrist curl (same, palms down)
-3. Overhead triceps extension (seated, one bell in both hands)
-4. Gripper (seated, new hand-gripper prop)
-5. Hammer tilts (standing, bell held at one end, wrist tilts it)
-6. Wrist rotations (standing, elbow at 90°, bell turned out flat; views front + 3/4)
-7. Bulgarian split squat (rear foot on the chair seat)
-8. One-arm row (free hand flat on the chair seat)
-9. Stationary bike (new bike prop, pedalling loop)
-Also ask about theme mode + accent now stored on the account (follows them across devices). Fix what they
-report. State: all committed on main (`pnpm test` green); the user pushes it themselves.
-The user approved session 7 (seated press, user menu, fixed dumbbells) at the start of session 8.
+**Next session:** first ask the user for their review of what session 9 shipped (awaiting it):
+1. Bulgarian split squat: the rear knee no longer folds shut (front shin leans forwards, longer stance;
+   rear knee 72° → 105°, off the floor, hip drops nearly straight down). `chair.test.ts` guards it.
+2. Stationary bike: from the side the far leg is behind the frame (`Bell.layer: 'legs'`, `bellDepth`
+   in `lib/rig.ts`: between the far and near leg's depths; saddle and bar stay behind the body).
+3. Hammer tilts and wrist rotations: a bell in each hand at once (grip `pair`, no longer per side).
+4. Exercise descriptions: all 26 rewritten standalone and short (seed v3; `TEXT_FIXES` in
+   `api/src/library.rs` upgrades seeded users field by field, keeping their own edits).
+5. Workout screen: **Set | How to** swipeable tabs (`components/ui/SwipeTabs.vue`, native scroll snap,
+   thumb follows the swipe, height eases between panels, sticky bar with a backdrop only when stuck).
+   The how-to sheet is gone (`ExerciseHowTo.vue` = the panel). Tapping the exercise name opens How to;
+   each new step opens on Set. Checked in headless Chrome at 390×844 (swipe, sticky, scrolled).
+The user reported no issues with session 8's other animations (wrist curls, triceps extension, gripper,
+one-arm row) or theme-on-account. State: all committed on main (`pnpm test` green);
+the user pushes it themselves.
+Browser check recipe: a throwaway API (`TT_DATA_DIR=… TT_ADDR=127.0.0.1:8799 api/target/debug/local`)
+and Vite with a temp config proxying to it, driven over CDP (`--remote-debugging-port`); the admin
+password file is `username: …` / `password: …` lines; first login must change the password.
 
 Session 8 animations (awaiting review; muscles checked against standard references, seed unchanged):
 - Rig: the hand has its own frame (`Side3.handU / thumb / palm`) from `Limbs.twist` (forearm rotation,
