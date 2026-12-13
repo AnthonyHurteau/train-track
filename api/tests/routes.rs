@@ -29,7 +29,7 @@ impl Harness {
             "failedLogins": 0, "lockedUntil": 0, "mustChangePassword": true,
         });
         store.put(obj(profile), PutMode::Overwrite).await.unwrap();
-        let config = Config { secure_cookies: false, admin_username: "admin".into() };
+        let config = Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None };
         let state = AppState { store: store.clone(), config: Arc::new(config) };
         Self { store, state }
     }
@@ -393,10 +393,56 @@ async fn ensure_admin_seeds_once_and_password_works() {
     assert!(!profile.values().any(|v| v.as_str() == Some(password)), "plaintext not stored");
     assert_eq!(profile["mustChangePassword"], true);
 
-    let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into() }) };
+    let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }) };
     let res = app(state)
         .oneshot(req(Method::POST, "/api/auth/login", None, Some(json!({"username": "admin", "password": password}))))
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+}
+
+/// Deployed: the built-in admin doesn't exist until its first sign-in, which creates it from the hash.
+fn deployed(hash: Option<String>) -> (Arc<MemoryStore>, AppState) {
+    let store = Arc::new(MemoryStore::new());
+    let config = Config { secure_cookies: false, admin_username: "anthony".into(), admin_password_hash: hash };
+    (store.clone(), AppState { store, config: Arc::new(config) })
+}
+
+async fn login_as(state: &AppState, username: &str, password: &str) -> StatusCode {
+    app(state.clone())
+        .oneshot(req(Method::POST, "/api/auth/login", None, Some(json!({"username": username, "password": password}))))
+        .await
+        .unwrap()
+        .status()
+}
+
+#[tokio::test]
+async fn the_admin_is_created_at_its_first_sign_in() {
+    let (store, state) = deployed(Some(hash_password(PASSWORD).unwrap()));
+    assert!(store.get(&user_pk("anthony"), "PROFILE").await.unwrap().is_none(), "nothing before");
+    assert_eq!(login_as(&state, "anthony", PASSWORD).await, StatusCode::OK);
+    let p = store.get(&user_pk("anthony"), "PROFILE").await.unwrap().unwrap();
+    assert_eq!(p["mustChangePassword"], true);
+    assert!(store.get(&user_pk("anthony"), "SEED").await.unwrap().is_some(), "starting workouts given");
+    // and it is the same account from then on
+    assert_eq!(login_as(&state, "anthony", PASSWORD).await, StatusCode::OK);
+    assert_eq!(store.get(&user_pk("anthony"), "PROFILE").await.unwrap().unwrap()["createdAt"], p["createdAt"]);
+}
+
+#[tokio::test]
+async fn a_wrong_password_still_fails_and_counts_against_the_new_admin() {
+    let (store, state) = deployed(Some(hash_password(PASSWORD).unwrap()));
+    assert_eq!(login_as(&state, "anthony", "not-the-password").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(store.get(&user_pk("anthony"), "PROFILE").await.unwrap().unwrap()["failedLogins"], 1);
+}
+
+#[tokio::test]
+async fn only_the_admin_name_creates_an_account_and_only_with_a_hash() {
+    let (store, state) = deployed(Some(hash_password(PASSWORD).unwrap()));
+    assert_eq!(login_as(&state, "someone", PASSWORD).await, StatusCode::UNAUTHORIZED);
+    assert!(store.get(&user_pk("someone"), "PROFILE").await.unwrap().is_none());
+
+    let (store, state) = deployed(None);
+    assert_eq!(login_as(&state, "anthony", PASSWORD).await, StatusCode::UNAUTHORIZED);
+    assert!(store.get(&user_pk("anthony"), "PROFILE").await.unwrap().is_none());
 }

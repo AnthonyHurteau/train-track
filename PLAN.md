@@ -12,7 +12,7 @@ Home dumbbell workout tracker. Single user (seeded admin), slick UI, near-zero A
 | DB | DynamoDB, on-demand, single table, PITR on |
 | Infra | AWS CDK (TypeScript), `us-east-1`, CloudFront default domain |
 | Edge | CloudFront → S3 (OAC) for `/*`, CloudFront → Lambda Function URL (OAC, `AWS_IAM` auth) for `/api/*`. No API Gateway, no CORS |
-| Auth | Username + password, argon2id. Opaque 32-byte token in `__Host-session` cookie (HttpOnly, Secure, SameSite=Strict); SHA-256 of token stored in DynamoDB with TTL. No sign-up. Admin `anthony` seeded on first boot from an argon2id hash (GitHub secret `ADMIN_PASSWORD_HASH`), changed at first sign-in |
+| Auth | Username + password, argon2id. Opaque 32-byte token in `__Host-session` cookie (HttpOnly, Secure, SameSite=Strict); SHA-256 of token stored in DynamoDB with TTL. No sign-up. Admin `anthony` created at its first sign-in from an argon2id hash (GitHub secret `ADMIN_PASSWORD_HASH`), changed at first sign-in |
 | Units | kg |
 | Difficulty | 0–5 slider, green → red gradient |
 | Animations | Data-driven SVG rigged figure (joint keyframes + tempo), stylised and polished; front/back muscle map |
@@ -143,6 +143,12 @@ Exercises carry server-set `builtIn` / `edited`. Built-ins can't be deleted (409
 /api/exercises/:id/edits` resets one (refused if the catalog's tracking no longer fits a workout). Web:
 no Delete on built-ins, "Reset to default" (rotate icon) on edited ones. Old `EX#<built-in id>` copies are
 ignored; the user is fine wiping the table (not used yet).
+
+**Session 11: nothing at Lambda start.** The deployed admin used to be ensured on every cold start (a
+profile read, an unconditional account-list write that reset its `createdAt`, and a redundant
+`ensure_program`). Now the login route creates it at the first sign-in as `anthony` when no such profile
+exists (`seed::admin_from_hash`, `Config.admin_password_hash`, CreateOnly), and the cold start only checks
+the hash's form. Local dev still creates `admin` at server start (password file).
 
 **Next session:** ask whether the push of session 10 deployed green and how Progress looks on the phone
 with real data, then **polish** (phase 6: PWA, haptics, motion, empty states, a11y). Open small question:

@@ -18,12 +18,12 @@ export const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/
 
 export interface TrainTrackStackProps extends StackProps {
   reservedConcurrency?: number
-  /** The built-in admin, created by the Lambda on its first boot. Default `anthony`. */
+  /** The built-in admin, created at its first sign-in. Default `anthony`. */
   adminUsername?: string
   /**
    * The argon2id hash of the admin's first password (the GitHub secret ADMIN_PASSWORD_HASH, made by
-   * `pnpm set-admin-password`). The Lambda creates the admin with it on its first boot, and the password
-   * must be changed at the first sign-in; after that it is ignored. Only a hash: it sits in the function's
+   * `pnpm set-admin-password`). The admin is created with it at its first sign-in (when no such account
+   * exists), and must then change the password; after that it is ignored. Only a hash: it sits in the function's
    * configuration and the (private) template.
    */
   adminPasswordHash?: string

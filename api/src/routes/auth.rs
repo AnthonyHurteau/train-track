@@ -35,7 +35,14 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
         return Err(ApiError::Unauthorized);
     }
     let username = body.username.trim().to_lowercase();
-    let Some(mut profile) = state.store.get(&user_pk(&username), "PROFILE").await? else {
+    let mut profile = state.store.get(&user_pk(&username), "PROFILE").await?;
+    if profile.is_none() && username == state.config.admin_username {
+        // the built-in admin's first sign-in (deployed): created now, from the owner's hash
+        if let Some(hash) = &state.config.admin_password_hash {
+            profile = crate::seed::admin_from_hash(state.store.as_ref(), &username, hash).await?;
+        }
+    }
+    let Some(mut profile) = profile else {
         verify_dummy(&body.password);
         return Err(ApiError::Unauthorized);
     };
@@ -67,7 +74,7 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
     profile.insert("failedLogins".into(), 0.into());
     profile.insert("lastLoginAt".into(), now.into());
     state.store.put(profile.clone(), PutMode::Overwrite).await?;
-    // seeded once per user; brings an account seeded with an older program up to date
+    // the starting workouts, once per user
     crate::library::ensure_program(state.store.as_ref(), &username).await?;
 
     let token = create_session(&state, &username).await?;

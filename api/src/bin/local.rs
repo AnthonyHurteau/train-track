@@ -17,10 +17,9 @@ async fn main() -> anyhow::Result<()> {
     // the built-in admin (deployed: `anthony`, from the stack); local data keeps `admin` unless told otherwise
     let admin_username = std::env::var("TT_ADMIN_USERNAME").unwrap_or_else(|_| "admin".into());
     anyhow::ensure!(train_track_api::users::valid_username(&admin_username), "TT_ADMIN_USERNAME {admin_username:?} is not a valid username");
-    let config = Config { secure_cookies: false, admin_username };
+    let config = Config { secure_cookies: false, admin_username, admin_password_hash: None };
 
     ensure_admin(store.as_ref(), &FileSink(data_dir.join("admin-password.txt")), &config.admin_username).await?;
-    train_track_api::library::ensure_program(store.as_ref(), &config.admin_username).await.map_err(anyhow::Error::from)?;
 
     let state = AppState { store, config: Arc::new(config) };
     let addr = std::env::var("TT_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".into());

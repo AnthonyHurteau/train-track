@@ -202,7 +202,7 @@ mod tests {
     fn state(secure: bool) -> AppState {
         AppState {
             store: Arc::new(MemoryStore::new()),
-            config: Arc::new(Config { secure_cookies: secure, admin_username: "admin".into() }),
+            config: Arc::new(Config { secure_cookies: secure, admin_username: "admin".into(), admin_password_hash: None }),
         }
     }
 

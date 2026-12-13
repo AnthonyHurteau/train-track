@@ -17,6 +17,9 @@ pub struct Config {
     /// Production: `__Host-session` + `Secure`. Local http dev: plain `session` cookie.
     pub secure_cookies: bool,
     pub admin_username: String,
+    /// AWS: the argon2id hash the built-in admin is created with, at its first sign-in (the GitHub
+    /// secret `ADMIN_PASSWORD_HASH`). Unused once the admin exists. Local dev: none (see `seed::ensure_admin`).
+    pub admin_password_hash: Option<String>,
 }
 
 impl Config {
