@@ -99,24 +99,50 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-12, end of session 9)
 
-**Next session:** first ask the user for their review of what session 9 shipped (awaiting it):
-1. Bulgarian split squat: the rear knee no longer folds shut (front shin leans forwards, longer stance;
-   rear knee 72° → 105°, off the floor, hip drops nearly straight down). `chair.test.ts` guards it.
-2. Stationary bike: from the side the far leg is behind the frame (`Bell.layer: 'legs'`, `bellDepth`
-   in `lib/rig.ts`: between the far and near leg's depths; saddle and bar stay behind the body).
-3. Hammer tilts and wrist rotations: a bell in each hand at once (grip `pair`, no longer per side).
-4. Exercise descriptions: all 26 rewritten standalone and short (seed v3; `TEXT_FIXES` in
-   `api/src/library.rs` upgrades seeded users field by field, keeping their own edits).
-5. Workout screen: **Set | How to** swipeable tabs (`components/ui/SwipeTabs.vue`, native scroll snap,
-   thumb follows the swipe, height eases between panels, sticky bar with a backdrop only when stuck).
-   The how-to sheet is gone (`ExerciseHowTo.vue` = the panel). Tapping the exercise name opens How to;
-   each new step opens on Set. Checked in headless Chrome at 390×844 (swipe, sticky, scrolled).
-The user reported no issues with session 8's other animations (wrist curls, triceps extension, gripper,
-one-arm row) or theme-on-account. State: all committed on main (`pnpm test` green);
-the user pushes it themselves.
+**Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
+`train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Admin `anthony`, seeded on
+the first boot from the GitHub secret `ADMIN_PASSWORD_HASH`; the user signs in and sets their own password.
+
+**Next session:** ask how the first sign-in on the live site went (anything broken on a phone?), then build
+**Progress in History** (the user's choice): a Progress section in the History tab, per logged exercise a
+small trend chart + the latest change ("+2 kg in 4 weeks"), tap → the full chart (the exercise page), plus
+weekly volume. Existing pieces: `components/history/LineChart.vue`, `ExerciseProgress.vue`, `lib/history.ts`.
+After that: polish (option 1 earlier in session 9).
+
+**Cost rule (the user, firm): infra under $0.05/month.** Nothing with a fixed monthly fee (no SSM
+parameters/Secrets Manager either: SSM was removed at the user's request, KMS CMKs, NAT, WAF, alarms,
+provisioned capacity, Route 53 zones). Every resource today is pay-per-use (Lambda, DynamoDB on-demand +
+PITR on a KB-sized table, CloudFront PriceClass_100 + function, S3, logs 1 month).
+
+Session 9 shipped (the user reviewed the visual items as they went; all on main, deployed):
+- Animations: Bulgarian split squat rear knee (`chair.test.ts`), bike far leg behind the frame and the 3/4
+  foot crossbars (`Bell.layer: 'legs'`, `bellDepth` in `lib/rig.ts`, `bike.test.ts` checks draw order),
+  hammer tilts / wrist rotations with a bell in each hand (grip `pair`).
+- Descriptions: all 26 standalone and short (seed v3, `TEXT_FIXES` in `api/src/library.rs`; login now runs
+  `ensure_program`, so every user gets seed upgrades, not just the admin).
+- Workout screen: **Set | How to** swipe tabs (`components/ui/SwipeTabs.vue`), cue list removed from Set,
+  chips explained ("15–20 reps", tempo chip "3s down · 1s hold · 1s up": `describeTempo` in `lib/format.ts`).
+- **Users screen** (Settings → Users, admins only; `api/src/users.rs`, `routes/admin.rs`, `views/AdminView.vue`):
+  create (one-time generated password, must change at first sign-in, program seeded), reset password,
+  admin toggle, disable sign-in (signs out; login says `account_disabled`), delete (all the user's items).
+  Registry items `USERS` / `USER#name` list accounts (the store has no scan). The built-in admin can't be
+  demoted/disabled/deleted; nobody can do those to themselves.
+- **Deploys**: `.github/workflows/ci.yml` (tests on every branch / PR) and `deploy.yml` (push to main: tests,
+  cargo-lambda arm64 build, web build, `cdk deploy TrainTrack`, then `cdk gc` of the bootstrap bucket with a
+  30-day rollback buffer). OIDC role from the `TrainTrackGitHub` stack trusts GitHub's **immutable subject**
+  `repo:AnthonyHurteau@32672844/train-track@1492004315:ref:refs/heads/main` (no GitHub environment: it
+  would change the subject). Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `ADMIN_PASSWORD_HASH`.
+- Admin seed: stack prop `adminUsername` (default `anthony`, validated), `adminPasswordHash` from the env
+  (argon2id only, else synth fails); `pnpm set-admin-password` (hashes locally via bin `hash-password`, sets the
+  secret; interactive, run in the user's own terminal). Local dev keeps `admin` (`TT_ADMIN_USERNAME`).
+- Sessions (the user asked): 30 days idle (sliding), 180 days absolute; offered to drop/raise the cap, no answer.
+Test gotcha: mutating requests hash their body with `crypto.subtle` (worker pool), so one `flushPromises`
+isn't enough on CI: wait for the fetch calls (`untilCalls` in `AdminView.test.ts`).
 Browser check recipe: a throwaway API (`TT_DATA_DIR=… TT_ADDR=127.0.0.1:8799 api/target/debug/local`)
 and Vite with a temp config proxying to it, driven over CDP (`--remote-debugging-port`); the admin
-password file is `username: …` / `password: …` lines; first login must change the password.
+password file is `username: …` / `password: …` lines; first login must change the password. The user runs
+their own dev servers on 8787/5173: leave them alone.
+State: all committed and pushed (681fe6e deployed green), `pnpm test` green.
 
 Session 8 animations (awaiting review; muscles checked against standard references, seed unchanged):
 - Rig: the hand has its own frame (`Side3.handU / thumb / palm`) from `Limbs.twist` (forearm rotation,
