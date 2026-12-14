@@ -110,9 +110,10 @@ describe('UserMenu', () => {
     const replace = vi.fn()
     vi.stubGlobal('location', { ...window.location, replace })
     await click(buttonWith(dialog()!, 'Sign out'))
+    // the request hashes its body first (crypto.subtle), so one flush isn't always enough
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/login')) // a full load: nothing of this account stays in memory
     expect(calls[0]!.url).toContain('/auth/logout')
     expect(useAuth().me).toBeNull()
-    expect(replace).toHaveBeenCalledWith('/login') // a full load: nothing of this account stays in memory
     void router
   })
 
