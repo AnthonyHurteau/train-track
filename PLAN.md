@@ -102,27 +102,38 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-13, end of session 11)
+## Status (updated 2026-12-13, session 12)
 
 **Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
-`train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). **The user deleted every
-item in the DynamoDB table** (session 11, the table itself kept): the admin `anthony` is created at its
-first sign-in from the GitHub secret `ADMIN_PASSWORD_HASH` (then must set a new password). Everything of
-session 11 is pushed and deployed except the handoff commit (this text). Local `.data/` was wiped too.
+`train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Session 11's deploy and the
+PWA checked out fine on the user's phone. Session 12's commits are local until the user says to push
+(a push to main deploys).
 
-**Next session:**
-1. Ask how the deploy went and what the phone shows: first sign-in as `anthony` (creates the account),
-   install (Share → Add to Home Screen), the status bar / glass scrim at the top on iOS, an update after
-   a deploy (should land on the next page change), DevTools → Application → Manifest: the "Richer PWA
-   install UI" warnings gone, the 5 screenshots previewed (PNG).
-2. Continue **polish** (phase 6): haptics, motion, empty states, a11y (PWA and clear-on-logout are done).
-   **After each task: a reviewer subagent on that task's diff**, fix what it confirms, then report (the
-   user's rule, session 11).
-3. After polish, before phase 5 (agent / MCP / API keys): a **regular full-codebase review** (not
-   `/code-review ultra`, the user said).
-Open small questions: the "Most reps" record keeps the earliest session on a tie (so it can read
-"6 kg × 12" next to heavier 12-rep sets), offered to prefer the heavier set; session lifetimes, offered to
-drop/raise the 180-day cap. No answers yet.
+**Session 12 (the user's four asks; each task reviewed by a subagent, findings fixed):**
+- **Theme didn't persist**: the account save ran before the view transition's (async) callback, so it sent
+  the old look and the next load restored it. Saved inside the callback now (`lib/theme.ts`).
+- **Several rotations** (the user asked): named, one active (Home follows it, with a switcher at 2+;
+  finishing its next workout advances only it). API `GET /rotations`, `PUT/DELETE /rotations/:id`,
+  `POST /rotations/:id/activate` (each changes one, the others kept as stored: no stale pointers from an old
+  tab). Item `ROT` = `{active, rotations}`; the old `{order, pointer}` reads as "Main". `/library` and
+  `POST /logs` still return `rotation` (the active one) for app shells cached before. Max 10, names ≤ 40.
+- **Rest screen**: lists the whole coming superset (`upNext` in `lib/session.ts`), each row opens the
+  exercise's how-to in a sheet while the rest keeps counting; scrolls when long.
+- **Edit the workout on the go** (session only; saved workout and rotation untouched): "Edit" pill in the
+  session → `SessionEditSheet.vue`. `lib/session-plan.ts`: the session's own plan (`ActiveSession.plan`, items
+  with `uid` + `from`/`to` rounds), steps keyed `uid:round`, `PlanEditor` (remove, swap, add, addBlock,
+  setRounds, move, moveBlock, removeBlock). Logged sets never move; an exercise once per round of a block;
+  an edit leaving nothing to do is refused. The set card is keyed by step key (an edit keeps the draft).
+  Picker: `like` prop lists same-muscle exercises first (`similarExercises`).
+
+**Next:**
+1. Ask the user to try the four on the phone (after a push), especially editing mid-session.
+2. Continue **polish** (phase 6): haptics, motion, empty states, a11y. Reviewer subagent after each task.
+3. After polish, before phase 5: a regular full-codebase review (not `/code-review ultra`).
+Open small questions (unanswered): "Most reps" tie → prefer the heavier set? Session lifetime 180-day cap.
+Browser check recipe (session 12): throwaway API on 8799 (`TT_DATA_DIR=<scratch> TT_ADDR=127.0.0.1:8799
+api/target/debug/local`), Vite with a temp config inside `web/` (must live there to resolve) on 5199, a CDP
+script signing in as `admin`. Stop them by PID: `pkill -f target/debug/local` would kill the user's own.
 
 Session 11 shipped (all reviewed: `/code-review high` on the day's commits found nothing; the screenshots
 task by a reviewer subagent, two findings fixed):
