@@ -47,13 +47,19 @@ function apply() {
 // Also picks up the OS switching light/dark while in system mode.
 watchEffect(apply)
 
-/** Cross-fades the whole page into the new look where the browser can (View Transitions). */
+/**
+ * A user's change: cross-fades the whole page into the new look where the browser can (View
+ * Transitions), then saves it to the account. The browser runs the transition's callback later (after
+ * its "before" snapshot), so the save goes in there too: saved any earlier, it would send the old look.
+ */
 function change(update: () => void) {
+  edits++ // now, so an account fetch already in flight doesn't overwrite it
   const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   const run = () => {
     update()
     apply() // synchronously, so the transition's "after" snapshot has it
+    void save()
   }
   if (doc.startViewTransition && !still) doc.startViewTransition(run)
   else run()
@@ -109,14 +115,9 @@ export function unlinkAccount() {
   linked = false
 }
 
-function changed() {
-  edits++
-  void save()
-}
-
 export function useTheme() {
-  const setMode = (m: ThemeMode) => m !== mode.value && (change(() => (mode.value = m)), changed())
-  const setAccent = (a: AccentId) => a !== accent.value && (change(() => (accent.value = a)), changed())
+  const setMode = (m: ThemeMode) => m !== mode.value && change(() => (mode.value = m))
+  const setAccent = (a: AccentId) => a !== accent.value && change(() => (accent.value = a))
   /**
    * Flip what you see. If the result matches the OS preference, go back to
    * following the OS, so the app tracks it again (e.g. automatic dark at night).

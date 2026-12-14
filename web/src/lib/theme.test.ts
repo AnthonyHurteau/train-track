@@ -240,6 +240,20 @@ describe('theme on the account', () => {
     expect(puts(calls)).toHaveLength(3)
   })
 
+  it('saves the new look, not the old one, when the view transition runs its callback later', async () => {
+    // Browsers call the update callback after taking the "before" snapshot, not synchronously.
+    const pending: (() => void)[] = []
+    Object.assign(document, { startViewTransition: vi.fn((cb: () => void) => pending.push(cb)) })
+    const calls = mockFetch({ status: 200, body: { theme: 'system', accent: 'ember' } })
+    const mod = await loadModule()
+    const t = mod.useTheme()
+    await mod.linkAccount()
+    t.setAccent('jade')
+    pending.splice(0).forEach((cb) => cb())
+    await vi.waitFor(() => expect(puts(calls)).toHaveLength(1))
+    expect(puts(calls).map(([, b]) => b)).toEqual([{ theme: 'system', accent: 'jade' }])
+  })
+
   it("a change made while the account's look loads is not undone", async () => {
     const calls = mockFetch({ status: 200, body: { theme: 'dark', accent: 'ocean' } }, { status: 200, body: {} })
     const mod = await loadModule()
