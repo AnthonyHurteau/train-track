@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { useWakeLock } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
-import { Check, ChevronLeft, Dumbbell, History, PlayCircle, SkipForward, Timer, TrendingUp, X } from 'lucide-vue-next'
+import { Check, ChevronLeft, Dumbbell, History, ListPlus, PlayCircle, SkipForward, Timer, TrendingUp, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
@@ -22,6 +22,8 @@ import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, describeTempo, formatTarget } from '@/lib/format'
 import { draftFor, formatClock, prefill, upNext } from '@/lib/session'
+import { itemsInRound } from '@/lib/session-plan'
+import SessionEditSheet from '@/components/session/SessionEditSheet.vue'
 import { dumbbellsUsed, formatKg } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
@@ -35,6 +37,7 @@ const { now } = useClock({ everyMs: 1000 })
 
 const leaving = ref(false)
 const platesOpen = ref(false)
+const editOpen = ref(false)
 const saving = ref(false)
 const saveError = ref('')
 const saved = ref<SessionLog | null>(null)
@@ -53,7 +56,9 @@ onMounted(async () => {
 
 const step = computed(() => t.step)
 const exercise = computed(() => (step.value ? lib.exerciseById.get(step.value.exerciseId) : undefined))
-const block = computed(() => (step.value && t.workout ? t.workout.blocks[step.value.block] : undefined))
+const block = computed(() => (step.value ? t.plan[step.value.block] : undefined))
+/** The exercises of this round of the block (an exercise added or dropped on the go changes them). */
+const round = computed(() => (block.value && step.value ? itemsInRound(block.value, step.value.round) : []))
 const timed = computed(() => exercise.value?.tracking === 'time' || step.value?.target.durationSec !== undefined)
 const weighted = computed(() => exercise.value?.equipment === 'dumbbell' && !timed.value)
 const last = computed(() =>
@@ -64,14 +69,19 @@ const progress = computed(() => (t.active && t.steps.length ? Math.min(1, t.acti
 
 /** The editable set for the current step: what you logged (when going back) or a fresh draft. */
 const draft = ref<LoggedSet>({ round: 1 })
+// Follows the step itself (its key), not its position: an edit on the go that moves it keeps what you entered.
+let lastIndex: number | undefined
 watch(
-  () => [t.active?.index, step.value?.exerciseId, t.logsLoaded] as const,
-  ([i], prev) => {
-    if (!step.value || i === undefined) return
-    if (prev && prev[0] !== undefined) direction.value = i >= prev[0] ? 1 : -1
+  () => [step.value?.key, t.logsLoaded] as const,
+  ([key, loaded], prev) => {
+    const i = t.active?.index
+    // the getter's array is new on every run: an edit rebuilds the steps without changing this one
+    if (!step.value || i === undefined || (prev && prev[0] === key && prev[1] === loaded)) return
+    if (lastIndex !== undefined && prev?.[0] !== key) direction.value = i >= lastIndex ? 1 : -1
+    lastIndex = i
     const done = t.active!.done[i]
     draft.value = done && !done.skipped ? structuredClone(done) : draftFor(step.value, last.value, timed.value)
-    if (prev && prev[0] !== i) tab.value = 'set'
+    if (prev && prev[0] !== key) tab.value = 'set'
   },
   { immediate: true },
 )
@@ -112,7 +122,7 @@ const lastText = computed(() => {
 
 /** Siblings in the current round of this block (A1, A2…). */
 const roundItems = computed(() =>
-  block.value?.items.map((it, i) => ({ i, name: lib.exerciseById.get(it.exerciseId)?.name ?? it.exerciseId })) ?? [],
+  round.value.map((it, i) => ({ i, name: lib.exerciseById.get(it.exerciseId)?.name ?? it.exerciseId })),
 )
 /** What comes after the rest: the whole superset, each with its target and last time's weight. */
 const nextUp = computed(() => {
@@ -225,26 +235,36 @@ function close() {
       <div v-if="step && exercise && block" class="relative flex-1 pb-36">
         <AnimatePresence mode="wait" :custom="direction">
           <motion.section
-            :key="t.active.index"
+            :key="step.key"
             class="pt-6"
             :initial="{ opacity: 0, x: 40 * direction }"
             :animate="{ opacity: 1, x: 0 }"
             :exit="{ opacity: 0, x: -40 * direction }"
             :transition="{ type: 'spring', stiffness: 320, damping: 32 }"
           >
-            <div class="flex items-center justify-between text-xs font-medium">
-              <span class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">
-                {{ blockLabel(block) }}<template v-if="block.rounds > 1"> · Round {{ step.round }} of {{ block.rounds }}</template>
+            <div class="flex items-center gap-3 text-xs font-medium">
+              <span class="truncate rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">
+                {{ blockLabel({ ...block, items: round }) }}<template v-if="block.rounds > 1"> · Round {{ step.round }} of {{ block.rounds }}</template>
               </span>
-              <span v-if="roundItems.length > 1" class="flex gap-1">
-                <span
-                  v-for="r in roundItems"
-                  :key="r.i"
-                  class="h-1.5 rounded-full transition-all duration-300"
-                  :class="r.i === step.item ? 'w-6 bg-accent' : r.i < step.item ? 'w-1.5 bg-accent/50' : 'w-1.5 bg-border'"
-                  :title="r.name"
-                />
+              <span class="flex flex-1 justify-end gap-1">
+                <template v-if="roundItems.length > 1">
+                  <span
+                    v-for="r in roundItems"
+                    :key="r.i"
+                    class="h-1.5 rounded-full transition-all duration-300"
+                    :class="r.i === step.item ? 'w-6 bg-accent' : r.i < step.item ? 'w-1.5 bg-accent/50' : 'w-1.5 bg-border'"
+                    :title="r.name"
+                  />
+                </template>
               </span>
+              <button
+                class="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
+                aria-label="Edit this session"
+                @click="editOpen = true"
+              >
+                <ListPlus class="size-3.5" aria-hidden="true" /> Edit
+                <span v-if="t.edited" class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent" aria-hidden="true" />
+              </button>
             </div>
 
             <h1 class="mt-4 font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
@@ -343,6 +363,7 @@ function close() {
         </div>
       </Sheet>
       <EquipmentSheet v-model:open="platesOpen" />
+      <SessionEditSheet v-model:open="editOpen" />
     </template>
   </div>
 </template>

@@ -2,7 +2,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '@/lib/api'
-import { ACTIVE_KEY, buildEntries, buildSteps } from '@/lib/session'
+import { ACTIVE_KEY, buildEntries } from '@/lib/session'
+import { PlanEditor, planOf, stepsOf, type Live, type PlanBlock } from '@/lib/session-plan'
 import type { LoggedSet, PlateInventory, Rotations, SessionLog } from '@/lib/types'
 import { useAuth } from './auth'
 import { useLibrary } from './library'
@@ -18,6 +19,8 @@ export interface ActiveSession {
   restTotal: number
   /** Who started it (absent on sessions saved before this was added). */
   user?: string
+  /** This session's own plan, once changed on the go (else it follows the saved workout). */
+  plan?: PlanBlock[]
 }
 
 export { ACTIVE_KEY }
@@ -48,7 +51,19 @@ export const useTraining = defineStore('training', () => {
   )
 
   const workout = computed(() => (active.value ? lib.workoutById.get(active.value.workoutId) : undefined))
-  const steps = computed(() => (workout.value ? buildSteps(workout.value) : []))
+  /** What this session does: its own plan once edited, else the saved workout's. */
+  const plan = computed<PlanBlock[]>(() => active.value?.plan ?? (workout.value ? planOf(workout.value.blocks) : []))
+  const steps = computed(() => stepsOf(plan.value))
+  const edited = computed(() => !!active.value?.plan)
+  /** Edits for the session in progress (null without one). */
+  const editor = computed(() => (active.value ? new PlanEditor({ plan: plan.value, done: active.value.done, index: active.value.index }, steps.value.map((s) => s.key)) : null))
+  /** Applies an edit made with `editor`; false if it didn't apply. A rest under way keeps going. */
+  function applyEdit(next: Live | null): boolean {
+    const a = active.value
+    if (!a || !next) return false
+    Object.assign(a, { plan: next.plan, done: next.done, index: next.index })
+    return true
+  }
   const step = computed(() => (active.value ? steps.value[active.value.index] : undefined))
   const finished = computed(() => !!active.value && active.value.index >= steps.value.length)
 
@@ -148,7 +163,7 @@ export const useTraining = defineStore('training', () => {
   }
 
   return {
-    deleteLog, logs, logsLoaded, inventory, active, workout, steps, step, finished,
+    deleteLog, logs, logsLoaded, inventory, active, workout, plan, steps, step, finished, edited, editor, applyEdit,
     loadLogs, loadInventory, saveInventory, start, logSet, skip, back, endRest, addRest, discard, finish,
   }
 })

@@ -1,35 +1,16 @@
 /** Pure session-mode logic: the step plan, prefill and turning logged steps into a SessionLog body. */
-import type { BlockItem, LoggedSet, LogEntry, SessionLog, Workout } from './types'
+import type { LoggedSet, LogEntry, SessionLog, Workout } from './types'
+import { planOf, stepsOf, type PlanStep } from './session-plan'
 
 /** localStorage: the session in progress (see stores/training), cleared on sign-out. */
 export const ACTIVE_KEY = 'tt.session'
 
-export interface Step {
-  block: number
-  /** 1-based. */
-  round: number
-  item: number
-  exerciseId: string
-  target: BlockItem
-  /** Seconds of rest after this step; 0 = go straight on. */
-  restAfter: number
-}
+/** One set to do: an exercise in a round of a block (see `session-plan`). */
+export type Step = PlanStep
 
-/** Round-robin through each block: A1 A2 (rest) A1 A2 (rest) … then the next block. */
+/** The saved workout's steps: round-robin through each block, A1 A2 (rest) A1 A2 (rest) … then the next. */
 export function buildSteps(w: Workout): Step[] {
-  const steps: Step[] = []
-  w.blocks.forEach((b, bi) => {
-    for (let round = 1; round <= b.rounds; round++) {
-      b.items.forEach((target, item) => {
-        const lastItem = item === b.items.length - 1
-        const restAfter = !lastItem ? (target.restSec ?? 0) : round < b.rounds ? b.restSec : (target.restSec ?? 0)
-        steps.push({ block: bi, round, item, exerciseId: target.exerciseId, target, restAfter })
-      })
-    }
-  })
-  // Nothing to rest for after the very last step.
-  if (steps.length) steps[steps.length - 1]!.restAfter = 0
-  return steps
+  return stepsOf(planOf(w.blocks))
 }
 
 /**

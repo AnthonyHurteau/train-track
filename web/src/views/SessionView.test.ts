@@ -149,6 +149,62 @@ describe('SessionView', () => {
     expect(document.activeElement?.textContent).toBe('Floor press')
   })
 
+  it('edits this session from the Edit button: swap (same muscles first), reorder, rounds, remove', async () => {
+    const { wrapper, t } = await mountSession()
+    const lib = useLibrary()
+    lib.exercises.push(exercise('dip', { name: 'Bench dip', muscles: { main: ['triceps', 'chest'], helps: [] } }), exercise('row', { name: 'Row', muscles: { main: ['lats'], helps: [] } }))
+    const saved = JSON.stringify(lib.workouts)
+    await button(wrapper, 'Edit this session').trigger('click')
+    await flushPromises()
+    const sheet = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)!
+    const press = (label: string) => {
+      const b = [...sheet().querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === label || x.textContent?.trim() === label)
+      if (!b) throw new Error(`no "${label}"`)
+      b.click()
+      return flushPromises()
+    }
+    expect(sheet().textContent).toContain('Edit this session')
+
+    await press('Swap Floor press')
+    expect(sheet().querySelector('h2')?.textContent).toBe('Instead of Floor press')
+    const names = [...sheet().querySelectorAll('ul button .font-medium')].map((n) => n.textContent)
+    expect(names[0]).toBe('Bench dip') // shares chest
+    expect(names).not.toContain('Floor press')
+    ;[...sheet().querySelectorAll<HTMLButtonElement>('ul button')].find((b) => b.textContent?.includes('Bench dip'))!.click()
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('Bench dip') // the current step, swapped
+
+    await press('Move Push-ups up')
+    expect(wrapper.find('h1').text()).toBe('Push-ups')
+    await press('One round more')
+    expect(t.steps).toHaveLength(6)
+    expect(wrapper.text()).toContain('Round 1 of 3')
+    await press('Remove Bench dip')
+    expect(t.steps.map((s) => s.exerciseId)).toEqual(['push', 'push', 'push'])
+    // removing the last one left would end the session: refused, with how to stop instead
+    await press('Remove Push-ups')
+    expect(sheet().textContent).toContain('Finish and save now')
+    expect(t.steps).toHaveLength(3)
+
+    expect(JSON.stringify(lib.workouts)).toBe(saved)
+    expect(wrapper.find('button[aria-label="Edit this session"] .bg-accent').exists()).toBe(true) // edited
+  })
+
+  it('an edit that only moves the current set keeps what was entered', async () => {
+    const { wrapper, t } = await mountSession()
+    await button(wrapper, 'Log set').trigger('click') // press 1 → now push-ups 1, step 2
+    await flushPromises()
+    const before = wrapper.find('output').text()
+    await button(wrapper, 'Increase Reps').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const reps = wrapper.find('output').text()
+    expect(Number(reps)).toBe(Number(before) + 1)
+    const e = t.editor!
+    expect(t.applyEdit(e.move(0, t.step!.uid, -1))).toBe(true) // push-ups before press: now step 1
+    await flushPromises()
+    expect([t.active!.index, wrapper.find('h1').text(), wrapper.find('output').text()]).toEqual([0, 'Push-ups', reps])
+  })
+
   it('saves at the end and shows the summary', async () => {
     const { wrapper, t, calls } = await mountSession()
     t.active!.done = { 0: { round: 1, reps: 10, weightKg: 8 }, 1: { round: 1, reps: 20 }, 2: { round: 2, reps: 9, weightKg: 8 } }

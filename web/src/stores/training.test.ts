@@ -114,4 +114,42 @@ describe('training store', () => {
     await expect(t.finish()).rejects.toThrow()
     expect(t.active).not.toBeNull()
   })
+
+  it('edits on the go change this session only, survive a reload, and are logged as done', async () => {
+    const { t, lib } = setup()
+    lib.exercises.push(exercise('c'))
+    t.start('w1')
+    t.logSet({ round: 0, reps: 10 }) // a1
+    t.skip() // b1 (rest starts)
+    const restUntil = t.active!.restUntil
+    const saved = JSON.parse(JSON.stringify(lib.workouts[0]))
+    const e = t.editor!
+    const b = t.plan[0]!.items[1]!.uid
+    expect(t.applyEdit(e.swap(0, b, lib.exerciseById.get('c')!))).toBe(true)
+    expect(t.steps.map((s) => `${s.exerciseId}${s.round}`)).toEqual(['a1', 'b1', 'a2', 'c2'])
+    expect([t.edited, t.active!.index, t.active!.restUntil]).toEqual([true, 2, restUntil])
+    expect(lib.workouts[0]).toEqual(saved) // the saved workout is untouched
+    expect(t.applyEdit(null)).toBe(false)
+
+    await nextTick()
+    const { t: again } = setup() // a reload
+    expect(again.steps.map((s) => `${s.exerciseId}${s.round}`)).toEqual(['a1', 'b1', 'a2', 'c2'])
+    again.logSet({ round: 0, reps: 8 })
+    again.logSet({ round: 0, reps: 9 })
+    const log = { id: '1', workoutId: 'w1', workoutKey: 'A', workoutName: 'Push', startedAt: 1, endedAt: 2, entries: [] }
+    const calls = mockFetch({ status: 201, body: { log, rotations: rotations(['w1']) } })
+    await again.finish()
+    expect(JSON.parse(calls[0]!.init.body as string).entries).toEqual([
+      { exerciseId: 'a', block: 0, sets: [{ round: 1, reps: 10 }, { round: 2, reps: 8 }] },
+      { exerciseId: 'b', block: 0, sets: [{ round: 1, skipped: true }] },
+      { exerciseId: 'c', block: 0, sets: [{ round: 2, reps: 9 }] },
+    ])
+  })
+
+  it('a session without edits follows the saved workout', () => {
+    const { t, lib } = setup()
+    t.start('w1')
+    lib.workouts[0]!.blocks[0]!.rounds = 1
+    expect([t.edited, t.steps.length]).toEqual([false, 2])
+  })
 })
