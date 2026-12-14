@@ -7,7 +7,7 @@ import SessionView from './SessionView.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { mockFetch } from '@/__tests__/helpers'
-import { block, exercise, workout } from '@/__tests__/fixtures'
+import { block, exercise, workout, rotations } from '@/__tests__/fixtures'
 
 const Stub = defineComponent({ render: () => null })
 const INV = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 2, count: 4 }, { kg: 1, count: 8 }] }
@@ -24,7 +24,7 @@ async function mountSession() {
   const lib = useLibrary()
   lib.exercises = [exercise('press', { name: 'Floor press' }), exercise('push', { name: 'Push-ups', equipment: 'bodyweight' })]
   lib.workouts = [workout([block(['press', 'push'], { rounds: 2, restSec: 60 })], { id: 'w1', name: 'Push' })]
-  lib.rotation = { order: ['w1'], pointer: 0 }
+  lib.rotations = rotations(['w1'])
   lib.loaded = true
   const t = useTraining()
   t.start('w1')
@@ -129,7 +129,7 @@ describe('SessionView', () => {
     t.active!.restUntil = null
     await flushPromises()
     const saved = { ...LAST, id: '2', entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps: 10, weightKg: 8 }, { round: 2, reps: 9, weightKg: 8 }] }] }
-    mockFetch({ status: 201, body: { log: saved, rotation: { order: ['w1'], pointer: 0 } } })
+    mockFetch({ status: 201, body: { log: saved, rotations: rotations(['w1']) } })
     await button(wrapper, 'Skip this set').trigger('click')
     await vi.waitFor(() => expect(t.active).toBeNull())
     await flushPromises()

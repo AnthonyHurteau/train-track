@@ -1,13 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useLibrary } from './library'
 import { mockFetch } from '@/__tests__/helpers'
-import { block, exercise, workout } from '@/__tests__/fixtures'
+import { block, exercise, rotations, workout } from '@/__tests__/fixtures'
 
 const LIB = {
   exercises: [exercise('a', { name: 'Alpha' }), exercise('c', { name: 'Charlie' })],
   workouts: [workout([block(['a'])], { id: 'w1', key: 'A' }), workout([block(['c'])], { id: 'w2', key: 'B' })],
-  rotation: { order: ['w1', 'w2', 'w1'], pointer: 1 },
+  rotations: rotations(['w1', 'w2', 'w1'], 1),
 }
 
 describe('library store', () => {
@@ -68,19 +68,78 @@ describe('library store', () => {
       { status: 201, body: workout([block(['a'])], { id: 'w3', key: 'AA' }) },
       { status: 200, body: workout([block(['a'])], { id: 'w1', key: 'C', name: 'Renamed' }) },
       { status: 204 },
-      { status: 200, body: { order: ['w2'], pointer: 0 } },
+      { status: 200, body: rotations(['w2']) },
     )
     await lib.createWorkout(workout([block(['a'])]))
     expect(lib.workouts.map((w) => w.key)).toEqual(['A', 'AA', 'B'])
     await lib.updateWorkout('w1', workout([block(['a'])]))
     expect(lib.workouts.map((w) => w.key)).toEqual(['AA', 'B', 'C'])
     await lib.deleteWorkout('w3')
-    await lib.saveRotation({ order: ['w2'], pointer: 0 })
+    await lib.saveRotation({ id: 'main', name: 'Main', order: ['w2'], pointer: 0 })
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
-      'POST /api/workouts', 'PUT /api/workouts/w1', 'DELETE /api/workouts/w3', 'PUT /api/rotation',
+      'POST /api/workouts', 'PUT /api/workouts/w1', 'DELETE /api/workouts/w3', 'PUT /api/rotations/main',
     ])
-    expect(lib.rotation).toEqual({ order: ['w2'], pointer: 0 })
+    expect(JSON.parse(calls[3]!.init.body as string)).toEqual({ name: 'Main', order: ['w2'], pointer: 0 })
+    expect(lib.rotation).toEqual({ id: 'main', name: 'Main', order: ['w2'], pointer: 0 })
     expect(lib.nextWorkout?.id).toBe('w2')
+  })
+
+  it('the active rotation drives what is next; switching is immediate, undone if the save fails', async () => {
+    const { lib } = await loaded()
+    const two = {
+      active: 'main',
+      rotations: [...LIB.rotations.rotations, { id: 'light', name: 'Light', order: ['w2', 'w1'], pointer: 1 }],
+    }
+    lib.rotations = structuredClone(two)
+    expect(lib.nextWorkout?.id).toBe('w2')
+
+    const calls = mockFetch({ status: 200, body: { ...two, active: 'light' } })
+    const switching = lib.setActiveRotation('light')
+    expect([lib.rotation.id, lib.nextWorkout?.id]).toEqual(['light', 'w1']) // before the response
+    await switching
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['POST /api/rotations/light/activate'])
+
+    mockFetch({ status: 500 })
+    await expect(lib.setActiveRotation('main')).rejects.toMatchObject({ status: 500 })
+    expect(lib.rotation.id).toBe('light')
+
+    const none = mockFetch()
+    await lib.setActiveRotation('light') // already active
+    await lib.setActiveRotation('ghost')
+    expect(none).toHaveLength(0)
+  })
+
+  it('only the latest rotation answer is kept', async () => {
+    const { lib } = await loaded()
+    const two = { active: 'main', rotations: [...LIB.rotations.rotations, { id: 'light', name: 'Light', order: ['w2'], pointer: 0 }] }
+    lib.rotations = structuredClone(two)
+    let answerFirst!: (v: Response) => void
+    const first = new Promise<Response>((r) => (answerFirst = r))
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+    vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(json({ ...two, active: 'main' })))
+    const a = lib.setActiveRotation('light')
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    const b = lib.setActiveRotation('main')
+    await b
+    answerFirst(json({ ...two, active: 'light' })) // the older answer, late
+    await a
+    expect(lib.rotation.id).toBe('main')
+    vi.unstubAllGlobals()
+  })
+
+  it('deleting a rotation keeps what the server answers', async () => {
+    const { lib } = await loaded()
+    const calls = mockFetch({ status: 200, body: rotations(['w1']) })
+    await lib.deleteRotation('light')
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE /api/rotations/light'])
+    expect(lib.rotations).toEqual(rotations(['w1']))
+  })
+
+  it('no rotations: an empty active rotation and nothing next', async () => {
+    mockFetch({ status: 200, body: { ...structuredClone(LIB), rotations: { active: '', rotations: [] } } })
+    const lib = useLibrary()
+    await lib.load()
+    expect([lib.rotation.order, lib.nextWorkout]).toEqual([[], undefined])
   })
 
   it('failed mutations leave state untouched', async () => {

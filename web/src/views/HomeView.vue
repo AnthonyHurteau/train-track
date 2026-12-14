@@ -23,6 +23,15 @@ const exerciseCount = computed(() => {
 })
 const addons = computed(() => next.value?.addons.map((id) => lib.workoutById.get(id)).filter((w) => !!w) ?? [])
 const rotation = computed(() => lib.rotation.order.map((id) => lib.workoutById.get(id)))
+const switchError = ref('')
+async function switchRotation(id: string) {
+  switchError.value = ''
+  try {
+    await lib.setActiveRotation(id)
+  } catch {
+    switchError.value = 'Could not switch rotations.'
+  }
+}
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -107,10 +116,24 @@ function start(id: string) {
         <h3 class="text-sm font-medium tracking-wide text-fg-muted uppercase">Rotation</h3>
         <RouterLink to="/workouts" class="text-sm font-medium text-accent">Edit</RouterLink>
       </div>
+      <div v-if="lib.rotations.rotations.length > 1" class="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1" role="radiogroup" aria-label="Active rotation">
+        <button
+          v-for="r in lib.rotations.rotations"
+          :key="r.id"
+          role="radio"
+          :aria-checked="r.id === lib.rotations.active"
+          class="shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition active:scale-95"
+          :class="r.id === lib.rotations.active ? 'bg-gradient-accent text-white ring-transparent' : 'bg-surface text-fg-muted ring-border hover:text-fg'"
+          @click="switchRotation(r.id)"
+        >
+          {{ r.name }}
+        </button>
+      </div>
+      <p v-if="switchError" class="mb-3 text-sm text-danger" role="alert">{{ switchError }}</p>
       <div class="flex gap-3">
         <motion.div
           v-for="(w, i) in rotation"
-          :key="i"
+          :key="`${lib.rotation.id}-${i}`"
           class="flex flex-1 flex-col items-center rounded-2xl py-4 ring-1"
           :class="i === lib.rotation.pointer ? 'bg-surface ring-accent/60' : 'ring-border'"
           :initial="{ opacity: 0, y: 12 }"

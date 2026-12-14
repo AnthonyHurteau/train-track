@@ -3,7 +3,7 @@
 //! user, seeded from the same file on first sign-in.
 
 use crate::auth::user_pk;
-use crate::model::{Exercise, Rotation, Workout};
+use crate::model::{Exercise, LegacyRotation, Rotations, Workout};
 use crate::store::{now_secs, Item, PutMode, Store, StoreError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -132,11 +132,23 @@ impl<'a> Library<'a> {
         self.store.delete(&self.pk, &format!("{WO_PREFIX}{id}")).await
     }
 
-    pub async fn rotation(&self) -> Result<Rotation, StoreError> {
-        Ok(self.get(ROTATION_SK).await?.unwrap_or_default())
+    /// The user's rotations; none yet (or an empty legacy one) is an empty list with no active one.
+    /// An item stored before there could be several reads as one rotation, "Main".
+    pub async fn rotations(&self) -> Result<Rotations, StoreError> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Stored {
+            Current(Rotations),
+            Legacy(LegacyRotation),
+        }
+        Ok(match self.get::<Stored>(ROTATION_SK).await? {
+            Some(Stored::Current(r)) => r,
+            Some(Stored::Legacy(r)) if !r.order.is_empty() => r.into(),
+            _ => Rotations { active: String::new(), rotations: vec![] },
+        })
     }
 
-    pub async fn put_rotation(&self, r: &Rotation, mode: PutMode) -> Result<(), StoreError> {
+    pub async fn put_rotations(&self, r: &Rotations, mode: PutMode) -> Result<(), StoreError> {
         self.store.put(to_item(&self.pk, ROTATION_SK, r)?, mode).await
     }
 }
@@ -145,7 +157,7 @@ impl<'a> Library<'a> {
 pub struct Program {
     pub exercises: Vec<Exercise>,
     pub workouts: Vec<Workout>,
-    pub rotation: Rotation,
+    pub rotation: LegacyRotation,
 }
 
 pub fn seed_program() -> Program {
@@ -243,7 +255,7 @@ pub async fn ensure_program(store: &dyn Store, username: &str) -> Result<(), Sto
         (w.created_at, w.updated_at) = (now, now);
         ignore_exists(lib.put_workout(&w, PutMode::CreateOnly).await)?;
     }
-    ignore_exists(lib.put_rotation(&program.rotation, PutMode::CreateOnly).await)?;
+    ignore_exists(lib.put_rotations(&program.rotation.into(), PutMode::CreateOnly).await)?;
     let marker = serde_json::json!({ "pk": pk, "sk": SEED_SK, "seededAt": now });
     let Value::Object(marker) = marker else { unreachable!() };
     ignore_exists(store.put(marker, PutMode::CreateOnly).await)
@@ -271,8 +283,9 @@ mod tests {
             w.validate(|id| tracking.get(id).copied()).unwrap_or_else(|err| panic!("{}: {err}", w.id));
             assert!(w.addons.iter().all(|a| workout_ids.contains(&a.as_str())));
         }
-        p.rotation.validate(|id| workout_ids.contains(&id)).unwrap();
-        assert_eq!(p.rotation.order, ["a", "b", "c", "b"]);
+        let rotations = Rotations::from(p.rotation);
+        rotations.validate(|id| workout_ids.contains(&id)).unwrap();
+        assert_eq!(rotations.rotations[0].order, ["a", "b", "c", "b"]);
 
         // Every seeded exercise is used somewhere.
         for e in &p.exercises {
@@ -410,6 +423,24 @@ mod tests {
         let store = MemoryStore::new();
         ensure_program(&store, "admin").await.unwrap();
         assert!(Library::new(&store, "other").workouts().await.unwrap().is_empty());
-        assert_eq!(Library::new(&store, "other").rotation().await.unwrap(), Rotation::default());
+        assert!(Library::new(&store, "other").rotations().await.unwrap().rotations.is_empty());
+        let admin = Library::new(&store, "admin").rotations().await.unwrap();
+        assert_eq!((admin.active.as_str(), admin.rotations.len()), ("main", 1));
+    }
+
+    #[tokio::test]
+    async fn a_rotation_stored_before_several_reads_as_main() {
+        let store = MemoryStore::new();
+        let item = |v: Value| match v {
+            Value::Object(m) => m,
+            _ => unreachable!(),
+        };
+        let lib = Library::new(&store, "admin");
+        store.put(item(json!({"pk": user_pk("admin"), "sk": ROTATION_SK, "order": ["a", "b"], "pointer": 1})), PutMode::Overwrite).await.unwrap();
+        let r = lib.rotations().await.unwrap();
+        assert_eq!((r.active.as_str(), r.rotations[0].name.as_str(), r.rotations[0].pointer), ("main", "Main", 1));
+        // an empty legacy rotation is no rotation
+        store.put(item(json!({"pk": user_pk("admin"), "sk": ROTATION_SK, "order": [], "pointer": 0})), PutMode::Overwrite).await.unwrap();
+        assert!(lib.rotations().await.unwrap().rotations.is_empty());
     }
 }

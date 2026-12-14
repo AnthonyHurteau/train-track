@@ -95,17 +95,18 @@ async fn saving_a_session_advances_the_rotation_once() {
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["log"]["id"], format!("{t:012}"));
     assert_eq!(v["log"]["workoutKey"], "A");
-    assert_eq!(v["rotation"]["pointer"], 1);
+    assert_eq!(v["rotations"]["rotations"][0]["pointer"], 1);
+    assert_eq!(v["rotation"], json!({"order": ["a", "b", "c", "b"], "pointer": 1}), "for pages loaded before several rotations");
 
     // A retry of the same session is refused and does not advance again.
     let (s, _) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
     assert_eq!(s, StatusCode::CONFLICT);
-    assert_eq!(h.get("/api/rotation").await.1["pointer"], 1);
+    assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 1);
 
     // Off-rotation workout: saved, pointer stays.
     let (s, v) = h.send(Method::POST, "/api/logs?advance=true", session("a", t + 2000)).await;
     assert_eq!(s, StatusCode::CREATED);
-    assert_eq!(v["rotation"]["pointer"], 1);
+    assert_eq!(v["rotations"]["rotations"][0]["pointer"], 1);
 
     let (s, logs) = h.get("/api/logs?limit=1").await;
     assert_eq!(s, StatusCode::OK);
@@ -116,6 +117,19 @@ async fn saving_a_session_advances_the_rotation_once() {
     assert_eq!(h.call(Method::DELETE, &format!("/api/logs/{id}"), None).await.0, StatusCode::NO_CONTENT);
     assert_eq!(h.call(Method::DELETE, &format!("/api/logs/{id}"), None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(h.call(Method::DELETE, "/api/logs/..%2Fx", None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn only_the_active_rotation_advances() {
+    let h = H::new().await;
+    let light = json!({"name": "Light", "order": ["a", "c"], "active": true});
+    assert_eq!(h.call(Method::PUT, "/api/rotations/light", Some(light)).await.0, StatusCode::OK);
+    let (s, v) = h.send(Method::POST, "/api/logs?advance=true", session("a", now() - 4000)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let pointers: Vec<_> = v["rotations"]["rotations"].as_array().unwrap().iter().map(|r| r["pointer"].clone()).collect();
+    assert_eq!(pointers, [json!(0), json!(1)], "Main (a, b, c, b) stays on a");
+    assert_eq!(v["rotation"], json!({"order": ["a", "c"], "pointer": 1}));
+    assert_eq!(h.get("/api/rotations").await.1["rotations"][1]["pointer"], 1);
 }
 
 #[tokio::test]

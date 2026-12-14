@@ -67,15 +67,27 @@ export interface Workout {
   updatedAt: number
 }
 
+/** One named cycle of workouts. */
 export interface Rotation {
+  id: string
+  name: string
+  /** Workout ids; repeats allowed (A, B, C, B). */
   order: string[]
+  /** Index of the next workout in `order`. */
   pointer: number
+}
+
+/** A user's rotations; Home follows the active one, and finishing its next workout moves it on. */
+export interface Rotations {
+  /** Empty when there are no rotations yet. */
+  active: string
+  rotations: Rotation[]
 }
 
 export interface Library {
   exercises: Exercise[]
   workouts: Workout[]
-  rotation: Rotation
+  rotations: Rotations
 }
 
 /** Body for create/update: server-owned fields are ignored, so they may be omitted. */

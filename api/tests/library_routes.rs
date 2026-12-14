@@ -74,7 +74,9 @@ async fn library_routes_require_a_session() {
         (Method::GET, "/api/workouts/a"),
         (Method::PUT, "/api/workouts/a"),
         (Method::DELETE, "/api/exercises/plank"),
-        (Method::PUT, "/api/rotation"),
+        (Method::PUT, "/api/rotations/main"),
+        (Method::DELETE, "/api/rotations/main"),
+        (Method::POST, "/api/rotations/main/activate"),
     ] {
         let (s, _, _) = h.raw(m.clone(), uri, Some(json!({})), false).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{m} {uri}");
@@ -88,7 +90,11 @@ async fn library_returns_the_seeded_program() {
     assert_eq!(s, StatusCode::OK);
     let keys: Vec<_> = lib["workouts"].as_array().unwrap().iter().map(|w| w["key"].as_str().unwrap()).collect();
     assert_eq!(keys, ["A", "B", "C", "D", "F"]);
-    assert_eq!(lib["rotation"], json!({"order": ["a", "b", "c", "b"], "pointer": 0}));
+    assert_eq!(
+        lib["rotations"],
+        json!({"active": "main", "rotations": [{"id": "main", "name": "Main", "order": ["a", "b", "c", "b"], "pointer": 0}]})
+    );
+    assert_eq!(lib["rotation"], json!({"order": ["a", "b", "c", "b"], "pointer": 0}), "for pages loaded before several rotations");
     let names: Vec<_> = lib["exercises"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap().to_owned()).collect();
     let mut sorted = names.clone();
     sorted.sort_by_key(|n| n.to_lowercase());
@@ -302,21 +308,64 @@ async fn workout_references_block_deletion() {
 }
 
 #[tokio::test]
-async fn rotation_update() {
+async fn rotations_update() {
     let h = H::new().await;
-    let (s, r) = h.call(Method::PUT, "/api/rotation", Some(json!({"order": ["a", "d", "c"], "pointer": 2}))).await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(r["order"], json!(["a", "d", "c"]));
-    assert_eq!(h.get("/api/rotation").await.1, r);
+    // A new one, made active; Main is kept as stored.
+    let light = json!({"name": "Light week", "order": ["a", "d", "c"], "pointer": 2, "active": true});
+    let (s, set) = h.call(Method::PUT, "/api/rotations/light", Some(light)).await;
+    assert_eq!(s, StatusCode::OK, "{set}");
+    assert_eq!(set, json!({"active": "light", "rotations": [
+        {"id": "main", "name": "Main", "order": ["a", "b", "c", "b"], "pointer": 0},
+        {"id": "light", "name": "Light week", "order": ["a", "d", "c"], "pointer": 2}]}));
+    assert_eq!(h.get("/api/rotations").await.1, set);
+    assert_eq!(h.get("/api/library").await.1["rotations"], set);
+    assert_eq!(h.get("/api/library").await.1["rotation"], json!({"order": ["a", "d", "c"], "pointer": 2}));
 
-    for body in [
-        json!({"order": [], "pointer": 0}),
-        json!({"order": ["a", "ghost"], "pointer": 0}),
-        json!({"order": ["a"], "pointer": 1}),
-        json!({"order": ["a"], "pointer": 0, "extra": 1}),
+    // Editing one leaves the others (and which one is active) alone.
+    let (s, set) = h.call(Method::PUT, "/api/rotations/main", Some(json!({"name": "Main", "order": ["a", "c"], "pointer": 1}))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!((set["active"].as_str(), set["rotations"][0]["order"].clone()), (Some("light"), json!(["a", "c"])));
+    assert_eq!(set["rotations"][1]["pointer"], 2);
+
+    for bad in [
+        json!({"name": "Main", "order": [], "pointer": 0}),
+        json!({"name": "Main", "order": ["a", "ghost"], "pointer": 0}),
+        json!({"name": "Main", "order": ["a"], "pointer": 1}),
+        json!({"name": "", "order": ["a"], "pointer": 0}),
+        json!({"name": "Main", "order": ["a"], "pointer": 0, "extra": 1}),
+        json!({"id": "other", "name": "Main", "order": ["a"], "pointer": 0}),
     ] {
-        assert_eq!(h.call(Method::PUT, "/api/rotation", Some(body.clone())).await.0, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(h.call(Method::PUT, "/api/rotations/main", Some(bad.clone())).await.0, StatusCode::BAD_REQUEST, "{bad}");
     }
-    // Now that b left the rotation it can be deleted.
+    assert_eq!(h.call(Method::PUT, "/api/rotations/Bad%20Id", Some(json!({"name": "X", "order": ["a"]}))).await.0, StatusCode::NOT_FOUND);
+
+    // Switching.
+    let (s, set) = h.call(Method::POST, "/api/rotations/main/activate", None).await;
+    assert_eq!((s, set["active"].as_str()), (StatusCode::OK, Some("main")));
+    assert_eq!(h.call(Method::POST, "/api/rotations/ghost/activate", None).await.0, StatusCode::NOT_FOUND);
+
+    // d is only in the inactive rotation: still in use, and the message names it.
+    let (s, v) = h.call(Method::DELETE, "/api/workouts/d", None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v["message"].as_str().unwrap().contains("Light week"), "{v}");
+    // b is in none of them now.
     assert_eq!(h.call(Method::DELETE, "/api/workouts/b", None).await.0, StatusCode::NO_CONTENT);
+
+    // Deleting the active one hands over to the first left; the last one stays.
+    h.call(Method::POST, "/api/rotations/light/activate", None).await;
+    let (s, set) = h.call(Method::DELETE, "/api/rotations/light", None).await;
+    assert_eq!((s, set["active"].as_str(), set["rotations"].as_array().unwrap().len()), (StatusCode::OK, Some("main"), 1));
+    assert_eq!(h.call(Method::DELETE, "/api/rotations/main", None).await.0, StatusCode::CONFLICT);
+    assert_eq!(h.call(Method::DELETE, "/api/rotations/ghost", None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn at_most_ten_rotations() {
+    let h = H::new().await;
+    for i in 1..10 {
+        let (s, _) = h.call(Method::PUT, &format!("/api/rotations/r{i}"), Some(json!({"name": "R", "order": ["a"]}))).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    assert_eq!(h.call(Method::PUT, "/api/rotations/r10", Some(json!({"name": "R", "order": ["a"]}))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.call(Method::PUT, "/api/rotations/r9", Some(json!({"name": "R9", "order": ["a"]}))).await.0, StatusCode::OK, "editing still works");
 }

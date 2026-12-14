@@ -1,4 +1,4 @@
-import type { Block, Exercise, Workout } from '@/lib/types'
+import type { Block, Exercise, Workout, Rotations } from '@/lib/types'
 
 export function exercise(id: string, patch: Partial<Exercise> = {}): Exercise {
   return {
@@ -17,3 +17,9 @@ export function workout(blocks: Block[], patch: Partial<Workout> = {}): Workout 
 
 /** Block structure as nested exercise ids, for compact assertions. */
 export const shape = (w: Workout) => w.blocks.map((b) => b.items.map((i) => i.exerciseId))
+
+/** A set with one active rotation, "Main". */
+export const rotations = (order: string[], pointer = 0): Rotations => ({
+  active: 'main',
+  rotations: [{ id: 'main', name: 'Main', order, pointer }],
+})

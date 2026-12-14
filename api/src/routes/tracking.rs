@@ -33,7 +33,7 @@ async fn list_logs(State(s): State<AppState>, user: CurrentUser, Query(q): Query
 
 #[derive(Deserialize)]
 struct CreateQuery {
-    /// Move the rotation on if this workout was the one due.
+    /// Move the active rotation on if this workout was the one due.
     #[serde(default)]
     advance: bool,
 }
@@ -63,12 +63,13 @@ async fn create_log(
     (log.workout_key, log.workout_name) = (w.key, w.name);
     Tracking::new(s.store.as_ref(), &user.username).put_log(&log).await?;
 
-    let mut rotation = lib.rotation().await?;
-    if q.advance && rotation.order.get(rotation.pointer) == Some(&log.workout_id) {
-        rotation.pointer = (rotation.pointer + 1) % rotation.order.len();
-        lib.put_rotation(&rotation, PutMode::Overwrite).await?;
+    let mut rotations = lib.rotations().await?;
+    if q.advance && rotations.active_mut().is_some_and(|r| r.advance_past(&log.workout_id)) {
+        lib.put_rotations(&rotations, PutMode::Overwrite).await?;
     }
-    Ok((StatusCode::CREATED, Json(json!({ "log": log, "rotation": rotation }))))
+    // `rotation` (the active one) for a page loaded before there could be several, still open over a deploy.
+    let rotation = rotations.active().map(|r| json!({ "order": r.order, "pointer": r.pointer }));
+    Ok((StatusCode::CREATED, Json(json!({ "log": log, "rotations": rotations, "rotation": rotation }))))
 }
 
 async fn delete_log(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<StatusCode> {

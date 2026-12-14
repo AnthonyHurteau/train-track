@@ -174,14 +174,46 @@ pub struct Workout {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+/// One named cycle of workouts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Rotation {
+    pub id: String,
+    pub name: String,
     /// Workout ids in order; repeats allowed (A, B, C, B).
     pub order: Vec<String>,
     /// Index of the next workout in `order`.
     #[serde(default)]
     pub pointer: usize,
+}
+
+/// A user's rotations, one of them active (the one Home follows and finishing a workout advances).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Rotations {
+    pub active: String,
+    pub rotations: Vec<Rotation>,
+}
+
+/// A rotation before there could be several (the seed file, items stored before): no id or name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LegacyRotation {
+    pub order: Vec<String>,
+    #[serde(default)]
+    pub pointer: usize,
+}
+
+pub const MAX_ROTATIONS: usize = 10;
+pub const MAX_ROTATION_NAME: usize = 40;
+/// The id and name a legacy rotation gets.
+pub const FIRST_ROTATION: (&str, &str) = ("main", "Main");
+
+impl From<LegacyRotation> for Rotations {
+    fn from(r: LegacyRotation) -> Self {
+        let (id, name) = FIRST_ROTATION;
+        Self { active: id.into(), rotations: vec![Rotation { id: id.into(), name: name.into(), order: r.order, pointer: r.pointer }] }
+    }
 }
 
 // ── Validation ────────────────────────────────────────────────────────────
@@ -321,6 +353,13 @@ impl Workout {
 
 impl Rotation {
     pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), String> {
+        if !valid_id(&self.id) {
+            return Err("bad rotation id".into());
+        }
+        let name = self.name.trim();
+        if name.is_empty() || name.chars().count() > MAX_ROTATION_NAME || name.len() != self.name.len() {
+            return Err(format!("a rotation's name is 1 to {MAX_ROTATION_NAME} characters, without outer spaces"));
+        }
         if self.order.is_empty() || self.order.len() > 14 {
             return Err("rotation needs 1 to 14 entries".into());
         }
@@ -331,6 +370,69 @@ impl Rotation {
             return Err("pointer is out of range".into());
         }
         Ok(())
+    }
+
+    /// Moves on to the next workout if `workout_id` was the one due. True if it moved.
+    pub fn advance_past(&mut self, workout_id: &str) -> bool {
+        if self.order.get(self.pointer).map(String::as_str) != Some(workout_id) {
+            return false;
+        }
+        self.pointer = (self.pointer + 1) % self.order.len();
+        true
+    }
+}
+
+impl Rotations {
+    pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), String> {
+        if self.rotations.is_empty() || self.rotations.len() > MAX_ROTATIONS {
+            return Err(format!("1 to {MAX_ROTATIONS} rotations"));
+        }
+        for (i, r) in self.rotations.iter().enumerate() {
+            r.validate(&exists)?;
+            if self.rotations[..i].iter().any(|o| o.id == r.id) {
+                return Err(format!("rotation id '{}' is used twice", r.id));
+            }
+        }
+        if self.active().is_none() {
+            return Err("the active rotation is not in the list".into());
+        }
+        Ok(())
+    }
+
+    pub fn active(&self) -> Option<&Rotation> {
+        self.rotations.iter().find(|r| r.id == self.active)
+    }
+
+    pub fn active_mut(&mut self) -> Option<&mut Rotation> {
+        self.rotations.iter_mut().find(|r| r.id == self.active)
+    }
+
+    /// Adds or replaces (by id) one rotation; the first of all, or `activate`, becomes the active one.
+    pub fn upsert(&mut self, r: Rotation, activate: bool) {
+        if activate || self.active().is_none() {
+            self.active = r.id.clone();
+        }
+        match self.rotations.iter_mut().find(|x| x.id == r.id) {
+            Some(x) => *x = r,
+            None => self.rotations.push(r),
+        }
+    }
+
+    /// Removes one; the first left takes over if it was active. False if it isn't there or is the last one.
+    pub fn remove(&mut self, id: &str) -> bool {
+        if self.rotations.len() < 2 || !self.rotations.iter().any(|r| r.id == id) {
+            return false;
+        }
+        self.rotations.retain(|r| r.id != id);
+        if self.active == id {
+            self.active = self.rotations[0].id.clone();
+        }
+        true
+    }
+
+    /// Whether any rotation has this workout.
+    pub fn uses(&self, workout_id: &str) -> bool {
+        self.rotations.iter().any(|r| r.order.iter().any(|w| w == workout_id))
     }
 }
 
@@ -444,15 +546,64 @@ mod tests {
         assert!(w.validate(lookup).is_err());
     }
 
+    fn rotation(id: &str, name: &str, order: &[&str], pointer: usize) -> Rotation {
+        Rotation { id: id.into(), name: name.into(), order: order.iter().map(|s| s.to_string()).collect(), pointer }
+    }
+
     #[test]
     fn rotation_validation() {
         let exists = |id: &str| ["a", "b"].contains(&id);
-        let r = |order: &[&str], pointer| Rotation { order: order.iter().map(|s| s.to_string()).collect(), pointer };
+        let r = |order: &[&str], pointer| rotation("main", "Main", order, pointer);
         assert!(r(&["a", "b", "a"], 2).validate(exists).is_ok());
         assert!(r(&[], 0).validate(exists).is_err());
         assert!(r(&["a", "z"], 0).validate(exists).is_err());
         assert!(r(&["a"], 1).validate(exists).is_err());
         assert!(r(&["a"; 15], 0).validate(exists).is_err());
+        for (id, name) in [("Bad Id", "Main"), ("main", ""), ("main", "  "), ("main", " Main"), ("main", &"x".repeat(41))] {
+            assert!(rotation(id, name, &["a"], 0).validate(exists).is_err(), "{id:?} {name:?}");
+        }
+        assert!(rotation("main", &"é".repeat(40), &["a"], 0).validate(exists).is_ok(), "40 characters, not bytes");
+    }
+
+    #[test]
+    fn rotations_validation() {
+        let exists = |id: &str| ["a", "b"].contains(&id);
+        let set = |active: &str, rs: Vec<Rotation>| Rotations { active: active.into(), rotations: rs };
+        let ok = set("x", vec![rotation("x", "Strength", &["a", "b"], 0), rotation("y", "Light week", &["b"], 0)]);
+        assert!(ok.validate(exists).is_ok());
+        assert!(ok.uses("b") && !ok.uses("c"));
+        assert!(set("z", ok.rotations.clone()).validate(exists).is_err(), "active must exist");
+        assert!(set("x", vec![]).validate(exists).is_err());
+        assert!(set("x", vec![rotation("x", "A", &["a"], 0), rotation("x", "B", &["b"], 0)]).validate(exists).is_err(), "ids are unique");
+        let many = (0..11).map(|i| rotation(&format!("r{i}"), "R", &["a"], 0)).collect();
+        assert!(set("r0", many).validate(exists).is_err());
+        assert!(set("x", vec![rotation("x", "A", &["z"], 0)]).validate(exists).is_err(), "each rotation is checked");
+    }
+
+    #[test]
+    fn advancing_and_legacy() {
+        let mut r = rotation("main", "Main", &["a", "b", "a"], 2);
+        assert!(!r.advance_past("b"));
+        assert!(r.advance_past("a"));
+        assert_eq!(r.pointer, 0, "wraps");
+        let legacy: LegacyRotation = serde_json::from_value(json!({"order": ["a", "b"], "pointer": 1})).unwrap();
+        let set = Rotations::from(legacy);
+        assert_eq!(set, Rotations { active: "main".into(), rotations: vec![rotation("main", "Main", &["a", "b"], 1)] });
+    }
+
+    #[test]
+    fn upsert_and_remove() {
+        let mut set = Rotations { active: String::new(), rotations: vec![] };
+        set.upsert(rotation("m", "Main", &["a"], 0), false);
+        assert_eq!(set.active, "m", "the first one is active");
+        set.upsert(rotation("x", "Light", &["b"], 0), false);
+        assert_eq!((set.active.as_str(), set.rotations.len()), ("m", 2));
+        set.upsert(rotation("x", "Lighter", &["b"], 0), true);
+        assert_eq!((set.active.as_str(), set.rotations[1].name.as_str(), set.rotations.len()), ("x", "Lighter", 2));
+        assert!(!set.remove("ghost"));
+        assert!(set.remove("x"));
+        assert_eq!(set.active, "m", "the first left takes over");
+        assert!(!set.remove("m"), "never the last one");
     }
 
     #[test]

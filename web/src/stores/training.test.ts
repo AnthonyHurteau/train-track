@@ -5,7 +5,7 @@ import { ACTIVE_KEY, useTraining } from './training'
 import { useLibrary } from './library'
 import { useAuth } from './auth'
 import { mockFetch } from '@/__tests__/helpers'
-import { block, exercise, workout } from '@/__tests__/fixtures'
+import { block, exercise, workout, rotations } from '@/__tests__/fixtures'
 
 function setup(user = 'anthony') {
   setActivePinia(createPinia())
@@ -13,7 +13,7 @@ function setup(user = 'anthony') {
   const lib = useLibrary()
   lib.exercises = [exercise('a'), exercise('b')]
   lib.workouts = [workout([block(['a', 'b'], { rounds: 2, restSec: 60 })], { id: 'w1' })]
-  lib.rotation = { order: ['w1'], pointer: 0 }
+  lib.rotations = rotations(['w1'])
   lib.loaded = true
   return { lib, t: useTraining() }
 }
@@ -68,7 +68,7 @@ describe('training store', () => {
     t.logSet({ round: 0, reps: 10 })
     t.skip()
     const log = { id: '1', workoutId: 'w1', workoutKey: 'A', workoutName: 'Push', startedAt: 1, endedAt: 2, entries: [] }
-    const calls = mockFetch({ status: 201, body: { log, rotation: { order: ['w1'], pointer: 0 } } })
+    const calls = mockFetch({ status: 201, body: { log, rotations: rotations(['w1']) } })
     expect(await t.finish()).toEqual(log)
     expect(calls[0]!.url).toBe('/api/logs?advance=true')
     const body = JSON.parse(calls[0]!.init.body as string)
@@ -100,7 +100,7 @@ describe('training store', () => {
     mockFetch(
       { status: 409, body: { error: 'conflict' } },
       { status: 200, body: [log] },
-      { status: 200, body: { exercises: [], workouts: [], rotation: { order: [], pointer: 0 } } },
+      { status: 200, body: { exercises: [], workouts: [], rotations: { active: '', rotations: [] } } },
     )
     expect(await t.finish()).toEqual(log)
     expect(t.active).toBeNull()

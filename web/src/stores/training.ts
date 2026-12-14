@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '@/lib/api'
 import { ACTIVE_KEY, buildEntries, buildSteps } from '@/lib/session'
-import type { LoggedSet, PlateInventory, Rotation, SessionLog } from '@/lib/types'
+import type { LoggedSet, PlateInventory, Rotations, SessionLog } from '@/lib/types'
 import { useAuth } from './auth'
 import { useLibrary } from './library'
 
@@ -110,7 +110,7 @@ export const useTraining = defineStore('training', () => {
     active.value = null
   }
 
-  /** Saves the session (advancing the rotation if it was due) and clears it. Null if nothing was logged. */
+  /** Saves the session (advancing the active rotation if it was due) and clears it. Null if nothing was logged. */
   async function finish(): Promise<SessionLog | null> {
     const a = active.value
     if (!a || !workout.value) return null
@@ -127,9 +127,9 @@ export const useTraining = defineStore('training', () => {
     }
     let saved: SessionLog
     try {
-      const res = await api.post<{ log: SessionLog; rotation: Rotation }>('/logs?advance=true', body)
+      const res = await api.post<{ log: SessionLog; rotations: Rotations }>('/logs?advance=true', body)
       saved = res.log
-      lib.rotation = res.rotation
+      lib.rotations = res.rotations
     } catch (e) {
       // Already saved by an earlier attempt whose response was lost.
       if (!(e instanceof ApiError && e.status === 409)) throw e

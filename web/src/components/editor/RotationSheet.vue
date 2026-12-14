@@ -1,26 +1,43 @@
 <script setup lang="ts">
+/** Edits one rotation (or makes a new one): name, order, which workout is next, active or not. */
 import { computed, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, Plus, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Button from '@/components/ui/Button.vue'
+import Switch from '@/components/ui/Switch.vue'
+import TextField from '@/components/ui/TextField.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
 import { useLibrary } from '@/stores/library'
 import { ApiError } from '@/lib/api'
 import { keyOf } from '@/lib/workout-edit'
+import { cleanName, MAX_ROTATION_LENGTH, newRotationId, newRotationName } from '@/lib/rotations'
 
 const open = defineModel<boolean>('open', { default: false })
+/** The rotation to edit; null for a new one. */
+const props = defineProps<{ rotationId: string | null }>()
 const lib = useLibrary()
 
 // Entries are objects so repeated workouts (A, B, C, B) keep distinct keys while moving.
 const entries = ref<{ id: string }[]>([])
 const pointer = ref(0)
+const name = ref('')
+const makeActive = ref(false)
 const error = ref('')
 const saving = ref(false)
 
+const editing = computed(() => lib.rotations.rotations.find((r) => r.id === props.rotationId))
+const isActive = computed(() => !!editing.value && editing.value.id === lib.rotations.active)
+/** The first rotation of all is active whatever the switch says. */
+const first = computed(() => !lib.rotations.rotations.some((r) => r.id !== props.rotationId))
+
 watch(open, (o) => {
   if (!o) return
-  entries.value = lib.rotation.order.map((id) => ({ id }))
-  pointer.value = lib.rotation.pointer
+  const r = editing.value
+  entries.value = (r?.order ?? []).map((id) => ({ id }))
+  pointer.value = r?.pointer ?? 0
+  name.value = r?.name ?? newRotationName(lib.rotations)
+  makeActive.value = false
+  confirming.value = false
   error.value = ''
 })
 
@@ -44,11 +61,11 @@ function add(id: string) {
   entries.value.push({ id })
 }
 
-async function save() {
+async function run(call: () => Promise<void>) {
   saving.value = true
   error.value = ''
   try {
-    await lib.saveRotation({ order: entries.value.map((e) => e.id), pointer: pointer.value })
+    await call()
     open.value = false
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : 'Could not save.'
@@ -56,10 +73,29 @@ async function save() {
     saving.value = false
   }
 }
+
+const cleanedName = computed(() => cleanName(name.value))
+function save() {
+  const id = editing.value?.id ?? newRotationId(lib.rotations)
+  const r = { id, name: cleanedName.value, order: entries.value.map((e) => e.id), pointer: pointer.value }
+  return run(() => lib.saveRotation(r, makeActive.value))
+}
+/** Delete asks first, in place. */
+const confirming = ref(false)
+function del() {
+  if (!editing.value) return
+  const id = editing.value.id
+  return run(() => lib.deleteRotation(id))
+}
 </script>
 
 <template>
-  <Sheet v-model:open="open" title="Rotation" description="Workouts repeat in this order. Tap one to make it next.">
+  <Sheet v-model:open="open" :title="editing ? 'Rotation' : 'New rotation'" description="Workouts repeat in this order. Tap one to make it next.">
+    <div class="mb-4 space-y-3">
+      <TextField v-model="name" label="Name" :error="name && !cleanedName ? 'Up to 40 characters' : undefined" />
+      <p v-if="isActive" class="px-1 text-sm text-fg-muted">This is your active rotation: Home follows it.</p>
+      <Switch v-else-if="!first" v-model="makeActive" label="Make it active" hint="Home follows it, and finishing its next workout moves it on" />
+    </div>
     <TransitionGroup tag="ol" class="relative space-y-2" move-class="transition-transform duration-300 ease-[var(--ease-spring)]"
       enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-x-4"
       leave-active-class="transition duration-200 absolute inset-x-0" leave-to-class="opacity-0 translate-x-4">
@@ -96,7 +132,7 @@ async function save() {
         v-for="w in lib.workouts"
         :key="w.id"
         class="inline-flex items-center gap-2 rounded-full bg-surface py-1 pr-3 pl-1 text-sm ring-1 ring-border transition hover:ring-accent/50 active:scale-95 disabled:opacity-40"
-        :disabled="entries.length >= 14"
+        :disabled="entries.length >= MAX_ROTATION_LENGTH"
         @click="add(w.id)"
       >
         <span class="grid size-7 place-items-center rounded-full bg-bg-elev font-display font-bold">{{ w.key }}</span>
@@ -104,11 +140,26 @@ async function save() {
         <Plus class="size-3.5 text-fg-muted" />
       </button>
     </div>
+    <template v-if="editing && !first">
+      <div v-if="confirming" class="mt-4 rounded-2xl bg-danger/10 p-4 ring-1 ring-danger/30">
+        <p class="flex gap-3 text-sm">
+          <Trash2 class="mt-0.5 size-5 shrink-0 text-danger" />
+          <span>Delete “{{ editing.name }}”? Its order is gone for good; the workouts stay.</span>
+        </p>
+        <div class="mt-3 grid grid-cols-2 gap-3">
+          <Button variant="secondary" @click="confirming = false">Keep it</Button>
+          <Button class="bg-none! bg-danger! shadow-none!" :loading="saving" @click="del">Delete</Button>
+        </div>
+      </div>
+      <Button v-else variant="ghost" class="mt-4 w-full text-danger" :disabled="saving" @click="confirming = true">
+        <Trash2 class="size-4" /> Delete rotation
+      </Button>
+    </template>
     <p v-if="error" class="mt-2 text-sm text-danger" role="alert">{{ error }}</p>
 
     <template #footer>
       <Button variant="secondary" class="flex-1" @click="open = false">Cancel</Button>
-      <Button class="flex-1" :loading="saving" :disabled="entries.length === 0" @click="save">Save</Button>
+      <Button class="flex-1" :loading="saving" :disabled="entries.length === 0 || !cleanedName" @click="save">Save</Button>
     </template>
   </Sheet>
 </template>

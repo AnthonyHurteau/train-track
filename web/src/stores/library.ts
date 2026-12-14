@@ -1,12 +1,15 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
-import type { Exercise, ExerciseInput, Library, Rotation, Workout, WorkoutInput } from '@/lib/types'
+import type { Exercise, ExerciseInput, Library, Rotation, Rotations, Workout, WorkoutInput } from '@/lib/types'
 
 export const useLibrary = defineStore('library', () => {
   const exercises = ref<Exercise[]>([])
   const workouts = ref<Workout[]>([])
-  const rotation = ref<Rotation>({ order: [], pointer: 0 })
+  const rotations = ref<Rotations>({ active: '', rotations: [] })
+  const NO_ROTATION: Rotation = { id: '', name: '', order: [], pointer: 0 }
+  /** The active rotation (empty when there is none). */
+  const rotation = computed(() => rotations.value.rotations.find((r) => r.id === rotations.value.active) ?? NO_ROTATION)
   const loaded = ref(false)
   let inflight: Promise<void> | null = null
 
@@ -28,7 +31,7 @@ export const useLibrary = defineStore('library', () => {
       .then((lib) => {
         exercises.value = lib.exercises
         workouts.value = lib.workouts
-        rotation.value = lib.rotation
+        rotations.value = lib.rotations
         loaded.value = true
       })
       .finally(() => (inflight = null))
@@ -77,13 +80,40 @@ export const useLibrary = defineStore('library', () => {
     workouts.value = workouts.value.filter((w) => w.id !== id)
   }
 
-  async function saveRotation(r: Rotation) {
-    rotation.value = await api.put<Rotation>('/rotation', r)
+  /*
+   * Rotations: each call changes one thing on the server (the others are kept as stored there) and
+   * answers with the whole set. Only the latest call's answer is kept, so quick taps can't land out of order.
+   */
+  let rotationSeq = 0
+  async function rotationCall(req: () => Promise<Rotations>): Promise<void> {
+    const seq = ++rotationSeq
+    const set = await req()
+    if (seq === rotationSeq) rotations.value = set
+  }
+  /** Creates or replaces one rotation (`active`: make it the active one). */
+  function saveRotation(r: Rotation, active = false) {
+    const { id, ...body } = r
+    return rotationCall(() => api.put<Rotations>(`/rotations/${id}`, active ? { ...body, active } : body))
+  }
+  function deleteRotation(id: string) {
+    return rotationCall(() => api.del<Rotations>(`/rotations/${id}`))
+  }
+  /** Switches the active rotation at once; back if the save fails (rethrown). */
+  async function setActiveRotation(id: string) {
+    const before = rotations.value
+    if (before.active === id || !before.rotations.some((r) => r.id === id)) return
+    rotations.value = { ...before, active: id }
+    try {
+      await rotationCall(() => api.post<Rotations>(`/rotations/${id}/activate`))
+    } catch (e) {
+      if (rotations.value.active === id) rotations.value = { ...rotations.value, active: before.active }
+      throw e
+    }
   }
 
   return {
-    exercises, workouts, rotation, loaded, exerciseById, workoutById, nextWorkout, usedIn, load,
+    exercises, workouts, rotations, rotation, loaded, exerciseById, workoutById, nextWorkout, usedIn, load,
     createExercise, updateExercise, deleteExercise,
-    resetExercise, createWorkout, updateWorkout, deleteWorkout, saveRotation,
+    resetExercise, createWorkout, updateWorkout, deleteWorkout, saveRotation, deleteRotation, setActiveRotation,
   }
 })
