@@ -130,7 +130,8 @@ PWA checked out fine on the user's phone. Session 12's commits are local until t
 1. Ask the user to try the four on the phone (after a push), especially editing mid-session.
 2. Continue **polish** (phase 6): haptics, motion, empty states, a11y. Reviewer subagent after each task.
 3. After polish, before phase 5: a regular full-codebase review (not `/code-review ultra`).
-Open small questions (unanswered): "Most reps" tie → prefer the heavier set? Session lifetime 180-day cap.
+Answered (session 12): "Most reps" on a tie goes to the heavier set (`personalRecords`); the 180-day sign-in
+cap stays.
 Browser check recipe (session 12): throwaway API on 8799 (`TT_DATA_DIR=<scratch> TT_ADDR=127.0.0.1:8799
 api/target/debug/local`), Vite with a temp config inside `web/` (must live there to resolve) on 5199, a CDP
 script signing in as `admin`. Stop them by PID: `pkill -f target/debug/local` would kill the user's own.

@@ -43,7 +43,25 @@ describe('series and records', () => {
   it('records keep the earliest session that reached them', () => {
     const r = personalRecords(logs, 'x')
     expect(r.map((x) => [x.kind, x.value])).toEqual([['weight', 10], ['reps', 15], ['volume', 186]])
-    expect(personalRecords([...logs, log('0', at(2026, 10, 1), [{ reps: 15 }])], 'x').find((x) => x.kind === 'reps')!.t).toBe(at(2026, 10, 1))
+    const earlier = log('0', at(2026, 10, 1), [{ reps: 10, weightKg: 10 }, { reps: 15, weightKg: 6 }])
+    const withEarlier = personalRecords([...logs, earlier], 'x')
+    expect(withEarlier.find((x) => x.kind === 'weight')!.t).toBe(at(2026, 10, 1))
+    expect(withEarlier.find((x) => x.kind === 'reps')!.t).toBe(at(2026, 10, 1)) // same reps, same weight
+  })
+
+  it('most reps: on a tie, the heavier set holds it', () => {
+    const tie = [
+      log('b', at(2026, 11, 9), [{ reps: 12, weightKg: 10 }]),
+      log('a', at(2026, 11, 2), [{ reps: 12, weightKg: 6 }, { reps: 12 }]),
+    ]
+    const reps = personalRecords(tie, 'x').find((x) => x.kind === 'reps')!
+    expect([reps.value, reps.set?.weightKg, reps.t]).toEqual([12, 10, at(2026, 11, 9)])
+    // within one session too
+    const one = personalRecords([log('c', at(2026, 11, 2), [{ reps: 12, weightKg: 6 }, { reps: 12, weightKg: 8 }])], 'x')
+    expect(one.find((x) => x.kind === 'reps')!.set?.weightKg).toBe(8)
+    // more reps still beat a heavier set
+    const more = personalRecords([...tie, log('d', at(2026, 11, 1), [{ reps: 13, weightKg: 4 }])], 'x')
+    expect(more.find((x) => x.kind === 'reps')!.value).toBe(13)
   })
 
   it('new records: only beats, never a first time', () => {

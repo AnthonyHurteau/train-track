@@ -62,12 +62,19 @@ export interface Record {
   t: number
 }
 
-/** Personal records for one exercise. The earliest session to reach a value holds it. */
+/**
+ * Personal records for one exercise. On a tie, "Most reps" goes to the heavier set; otherwise (and between
+ * equal sets) the earliest session to reach the value holds it.
+ */
 export function personalRecords(logs: SessionLog[], exerciseId: string): Record[] {
   const out = new Map<Record['kind'], Record>()
+  const weight = (r: Record) => (r.kind === 'reps' ? (r.set?.weightKg ?? 0) : 0)
   const take = (r: Record) => {
     const cur = out.get(r.kind)
-    if (r.value > 0 && (!cur || r.value > cur.value || (r.value === cur.value && r.t < cur.t))) out.set(r.kind, r)
+    if (r.value <= 0) return
+    if (!cur || r.value > cur.value) return void out.set(r.kind, r)
+    if (r.value < cur.value) return
+    if (weight(r) > weight(cur) || (weight(r) === weight(cur) && r.t < cur.t)) out.set(r.kind, r)
   }
   for (const l of logs) {
     const sets = setsOf(l, exerciseId)
