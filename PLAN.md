@@ -102,12 +102,12 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-13, session 12)
+## Status (updated 2026-12-13, end of session 12)
 
 **Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
 `train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Session 11's deploy and the
-PWA checked out fine on the user's phone. Session 12's commits are local until the user says to push
-(a push to main deploys).
+PWA checked out fine on the user's phone. Everything of session 12 is pushed (by the user, up to 3b86a52;
+the deploy's result not seen yet) except this handoff commit.
 
 **Session 12 (the user's four asks; each task reviewed by a subagent, findings fixed):**
 - **Theme didn't persist**: the account save ran before the view transition's (async) callback, so it sent
@@ -125,13 +125,24 @@ PWA checked out fine on the user's phone. Session 12's commits are local until t
   setRounds, move, moveBlock, removeBlock). Logged sets never move; an exercise once per round of a block;
   an edit leaving nothing to do is refused. The set card is keyed by step key (an edit keeps the draft).
   Picker: `like` prop lists same-muscle exercises first (`similarExercises`).
+- **Most reps** (the user's answer): on a tie the heavier set holds the record (`personalRecords` in
+  `lib/history.ts`); equal sets keep the earliest session. The 180-day sign-in cap stays (the user's answer).
+- Test flake fixed: UserMenu sign-out waits for the request (mutations hash their body first).
 
-**Next:**
-1. Ask the user to try the four on the phone (after a push), especially editing mid-session.
-2. Continue **polish** (phase 6): haptics, motion, empty states, a11y. Reviewer subagent after each task.
-3. After polish, before phase 5: a regular full-codebase review (not `/code-review ultra`).
-Answered (session 12): "Most reps" on a tie goes to the heavier set (`personalRecords`); the 180-day sign-in
-cap stays.
+**Next session:**
+1. Ask how the deploy went (GitHub Actions on 3b86a52) and how the four new things feel on the phone:
+   several rotations + the Home switcher, the rest screen's superset list and how-to sheet, editing a
+   session mid-workout (swap, add, remove, rounds), the theme now sticking across reloads/devices.
+2. Continue **polish** (phase 6): haptics, motion, empty states, a11y. **After each task: a reviewer
+   subagent on that task's diff**, fix what it confirms, then report (the user's rule).
+3. After polish, before phase 5 (agent / MCP / API keys): a **regular full-codebase review** (not
+   `/code-review ultra`).
+Offered, no answer yet: (a) the PR badge after a workout only counts more reps, so tying "Most reps" at a
+heavier weight takes over the card without a badge; offered to badge it too. (b) `pnpm test:web` prints
+`ECONNREFUSED localhost:3000` (happy-dom's default origin; some test makes a real request): harmless,
+offered to find and silence it.
+Earlier in session 12 the user mentioned rotations "not persisted by users", then said never mind (the
+server already stored one per user); what they wanted was several rotations, now done.
 Browser check recipe (session 12): throwaway API on 8799 (`TT_DATA_DIR=<scratch> TT_ADDR=127.0.0.1:8799
 api/target/debug/local`), Vite with a temp config inside `web/` (must live there to resolve) on 5199, a CDP
 script signing in as `admin`. Stop them by PID: `pkill -f target/debug/local` would kill the user's own.
