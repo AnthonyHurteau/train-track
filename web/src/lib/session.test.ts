@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEntries, buildSteps, draftFor, formatClock, prefill, summarize } from './session'
+import { buildEntries, buildSteps, draftFor, formatClock, prefill, summarize, upNext } from './session'
 import { block, workout } from '@/__tests__/fixtures'
 import type { SessionLog } from './types'
 
@@ -16,6 +16,19 @@ describe('buildSteps', () => {
   })
   it('rests between rounds and inside circuits, never after the end', () => {
     expect(steps.map((s) => s.restAfter)).toEqual([0, 0, 75, 0, 0, 15, 60, 15, 0])
+  })
+})
+
+describe('upNext', () => {
+  const steps = buildSteps(w)
+  it("is this round's superset, stopping at the block's end or a rest", () => {
+    expect(upNext(steps, 1)).toEqual([1, 2]) // a1 b1
+    expect(upNext(steps, 3)).toEqual([3, 4]) // a2 b2, not on into the finisher
+    expect(upNext(steps, 0)).toEqual([0]) // the warm-up, not on into block 1
+    expect(upNext(steps, 5)).toEqual([5]) // p rests 15 s before q
+    expect(upNext(steps, 2)).toEqual([2]) // mid-superset: what's left of it
+    expect(upNext(steps, 9)).toEqual([])
+    expect(upNext(steps, 1, 1)).toEqual([1])
   })
 })
 

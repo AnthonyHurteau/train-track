@@ -114,12 +114,39 @@ describe('SessionView', () => {
     await button(wrapper, 'Log set').trigger('click')
     await flushPromises()
     const rest = document.querySelector('[aria-label="Rest"]')
-    expect(rest?.textContent).toContain('Up next')
-    expect(rest?.textContent).toContain('Floor press')
+    expect(rest?.textContent).toContain('Up next · superset of 2')
+    const rows = [...rest!.querySelectorAll('button[data-step]')].map((b) => b.textContent?.trim())
+    expect(rows).toEqual(['1How to: Floor press10–12 reps · 8 kg last time', '2How to: Push-ups10–12 reps'])
     ;(document.querySelectorAll('[aria-label="Rest"] button')[2] as HTMLButtonElement).click()
     await flushPromises()
     expect(t.active!.restUntil).toBeNull()
     expect(wrapper.text()).toContain('Round 2 of 2')
+  })
+
+  it('during the rest, each coming exercise opens its how-to while the clock keeps going', async () => {
+    const { wrapper, t } = await mountSession()
+    useLibrary().exercises[1]!.cues = ['Body in one line']
+    await button(wrapper, 'Log set').trigger('click')
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    const until = t.active!.restUntil
+    ;(document.querySelector('[aria-label="Rest"] button[data-step="3"]') as HTMLButtonElement).click()
+    await flushPromises()
+    const sheet = () => [...document.querySelectorAll('[role="dialog"]')].find((d) => d.getAttribute('aria-label') !== 'Rest')
+    expect(sheet()!.querySelector('h2')?.textContent).toBe('Push-ups')
+    expect(sheet()!.textContent).toContain('Body in one line')
+    expect(sheet()!.textContent).toMatch(/rest \d:\d\d/)
+    expect(t.active!.restUntil).toBe(until) // still resting
+    expect(document.querySelector('[aria-label="Rest"]')).not.toBeNull()
+
+    // The rest ends under it: the sheet stays, says so; closing it lands on the exercise.
+    t.endRest()
+    await flushPromises()
+    expect(sheet()!.textContent).toContain('rest is over')
+    ;(sheet()!.querySelector('button[aria-label="Close"]') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(sheet()).toBeUndefined())
+    await flushPromises()
+    expect(document.activeElement?.textContent).toBe('Floor press')
   })
 
   it('saves at the end and shows the summary', async () => {

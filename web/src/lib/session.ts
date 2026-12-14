@@ -32,6 +32,22 @@ export function buildSteps(w: Workout): Step[] {
   return steps
 }
 
+/**
+ * The superset coming up at `index`: its steps in this round of the block, up to the next rest (at most
+ * `max`). A single exercise when the block has one.
+ */
+export function upNext(steps: Step[], index: number, max = 6): number[] {
+  const first = steps[index]
+  const out: number[] = []
+  for (let i = index; i < steps.length && out.length < max; i++) {
+    const s = steps[i]!
+    if (s.block !== first!.block || s.round !== first!.round) break
+    out.push(i)
+    if (s.restAfter > 0) break
+  }
+  return out
+}
+
 const usable = (s: LoggedSet) => !s.skipped
 
 function pick(sets: LoggedSet[], round: number): LoggedSet | undefined {

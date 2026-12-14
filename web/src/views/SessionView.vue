@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Session mode: one step at a time through the workout, logging sets, resting in between. */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useWakeLock } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
@@ -21,7 +21,7 @@ import SwipeTabs from '@/components/ui/SwipeTabs.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, describeTempo, formatTarget } from '@/lib/format'
-import { draftFor, formatClock, prefill } from '@/lib/session'
+import { draftFor, formatClock, prefill, upNext } from '@/lib/session'
 import { dumbbellsUsed, formatKg } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
@@ -114,14 +114,34 @@ const lastText = computed(() => {
 const roundItems = computed(() =>
   block.value?.items.map((it, i) => ({ i, name: lib.exerciseById.get(it.exerciseId)?.name ?? it.exerciseId })) ?? [],
 )
-const nextStep = computed(() => (t.active ? t.steps[t.active.index] : undefined))
-const nextInfo = computed(() => {
-  const s = nextStep.value
-  if (!s) return { name: undefined, detail: undefined }
-  const ex = lib.exerciseById.get(s.exerciseId)
-  const l = t.active ? prefill(t.logs, t.active.workoutId, s.exerciseId, s.round) : undefined
-  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${formatKg(l.weightKg)} kg last time` : ''
-  return { name: ex?.name, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
+/** What comes after the rest: the whole superset, each with its target and last time's weight. */
+const nextUp = computed(() => {
+  const a = t.active
+  if (!a) return []
+  return upNext(t.steps, a.index).map((index) => {
+    const s = t.steps[index]!
+    const ex = lib.exerciseById.get(s.exerciseId)
+    const l = prefill(t.logs, a.workoutId, s.exerciseId, s.round)
+    const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${formatKg(l.weightKg)} kg last time` : ''
+    return { index, name: ex?.name ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
+  })
+})
+
+/** How to do one of the coming exercises, opened from the rest screen; the rest keeps counting. */
+const infoIndex = ref<number | null>(null)
+const infoOpen = computed({ get: () => infoIndex.value !== null, set: (o) => !o && (infoIndex.value = null) })
+const infoStep = computed(() => (infoIndex.value === null ? undefined : t.steps[infoIndex.value]))
+const infoExercise = computed(() => (infoStep.value ? lib.exerciseById.get(infoStep.value.exerciseId) : undefined))
+// Per frame while the sheet is open, so its countdown turns over with the ring's.
+const frame = useClock({ immediate: false })
+const restLeft = computed(() => (t.active?.restUntil ? Math.max(0, Math.ceil((t.active.restUntil - frame.now.value) / 1000)) : 0))
+const exerciseTitle = ref<HTMLElement>()
+watch(infoOpen, async (o) => {
+  if (o) return frame.resume()
+  frame.pause()
+  // The row it was opened from is gone if the rest ended meanwhile: land on the exercise instead.
+  await nextTick()
+  if (!document.activeElement || document.activeElement === document.body) exerciseTitle.value?.focus()
 })
 
 const timer = ref<InstanceType<typeof TimedSet>>()
@@ -228,7 +248,7 @@ function close() {
             </div>
 
             <h1 class="mt-4 font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
-              <button class="text-left transition active:opacity-70" @click="tab = 'howto'">{{ exercise.name }}</button>
+              <button ref="exerciseTitle" class="text-left transition active:opacity-70" @click="tab = 'howto'">{{ exercise.name }}</button>
             </h1>
             <div class="mt-3 flex flex-wrap gap-2 text-sm">
               <span class="rounded-full bg-gradient-accent px-3 py-1 font-semibold text-white">{{ formatTarget(step.target, exercise, { reps: true }) }}</span>
@@ -296,13 +316,23 @@ function close() {
           :key="t.active.restUntil - t.active.restTotal * 1000"
           :until="t.active.restUntil"
           :total="t.active.restTotal"
-          :next-name="nextInfo.name"
-          :next-detail="nextInfo.detail"
+          :next="nextUp"
           @add="t.addRest"
           @skip="t.endRest()"
           @end="t.endRest()"
+          @info="infoIndex = $event"
         />
       </AnimatePresence>
+
+      <Sheet
+        v-model:open="infoOpen"
+        :title="infoExercise?.name ?? ''"
+        :description="infoStep ? `${formatTarget(infoStep.target, infoExercise, { reps: true })} · ${restLeft ? `rest ${formatClock(restLeft)}` : 'rest is over'}` : undefined"
+      >
+        <div class="pb-4">
+          <ExerciseHowTo v-if="infoExercise && infoStep" :exercise="infoExercise" :tempo="infoStep.target.tempo" />
+        </div>
+      </Sheet>
 
       <Sheet v-model:open="leaving" title="Leave the session?" description="Your progress is kept on this device.">
         <div class="space-y-3 pb-4">

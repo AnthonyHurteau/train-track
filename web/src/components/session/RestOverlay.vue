@@ -1,15 +1,24 @@
 <script setup lang="ts">
-/** Full-screen rest countdown with what's next. Cues at 3-2-1 and at the end, then closes itself. */
+/**
+ * Full-screen rest countdown with what's next (the whole superset; tap one for how to do it, the clock
+ * keeps going). Cues at 3-2-1 and at the end, then closes itself.
+ */
 import { computed, watch } from 'vue'
 import { useClock } from '@/lib/clock'
 import { motion } from 'motion-v'
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight, Info } from 'lucide-vue-next'
 import Ring from './Ring.vue'
 import { cue } from '@/lib/haptics'
 import { formatClock } from '@/lib/session'
 
-const props = defineProps<{ until: number; total: number; nextName?: string; nextDetail?: string }>()
-const emit = defineEmits<{ add: [sec: number]; skip: []; end: [] }>()
+export interface UpNext {
+  /** Step index. */
+  index: number
+  name: string
+  detail: string
+}
+const props = defineProps<{ until: number; total: number; next: UpNext[] }>()
+const emit = defineEmits<{ add: [sec: number]; skip: []; end: []; info: [index: number] }>()
 
 const { now } = useClock()
 const leftMs = computed(() => Math.max(0, props.until - now.value))
@@ -31,15 +40,16 @@ watch(leftMs, (ms) => {
 
 <template>
   <motion.div
-    class="glass fixed inset-0 z-40 flex flex-col items-center justify-center px-6"
+    class="glass fixed inset-0 z-40 flex flex-col items-center overflow-y-auto overscroll-contain px-6"
+    style="padding-bottom: max(1.5rem, env(safe-area-inset-bottom))"
     :initial="{ opacity: 0 }"
     :animate="{ opacity: 1 }"
     :exit="{ opacity: 0 }"
     role="dialog"
     aria-label="Rest"
   >
-    <motion.div class="flex flex-col items-center" :initial="{ scale: 0.85, y: 20 }" :animate="{ scale: 1, y: 0 }" :transition="{ type: 'spring', stiffness: 260, damping: 22 }">
-      <Ring :progress="leftMs / (total * 1000)" :size="268" :stroke="9">
+    <motion.div class="flex flex-1 shrink-0 flex-col items-center justify-center py-6" :initial="{ scale: 0.85, y: 20 }" :animate="{ scale: 1, y: 0 }" :transition="{ type: 'spring', stiffness: 260, damping: 22 }">
+      <Ring :progress="leftMs / (total * 1000)" :size="next.length > 3 ? 196 : next.length > 2 ? 228 : 268" :stroke="9">
         <p class="text-xs font-semibold tracking-[0.25em] text-fg-muted uppercase">Rest</p>
         <p class="tabular font-display text-7xl font-bold" aria-live="off">{{ formatClock(Math.ceil(leftMs / 1000)) }}</p>
       </Ring>
@@ -51,17 +61,33 @@ watch(leftMs, (ms) => {
         </button>
       </div>
     </motion.div>
-    <motion.div
-      v-if="nextName"
-      class="absolute inset-x-6 mx-auto max-w-md rounded-3xl bg-bg-elev/80 p-4 ring-1 ring-border"
-      style="bottom: max(1.5rem, env(safe-area-inset-bottom))"
+    <motion.section
+      v-if="next.length"
+      class="w-full max-w-md shrink-0 rounded-3xl bg-bg-elev/80 p-2 ring-1 ring-border"
       :initial="{ opacity: 0, y: 30 }"
       :animate="{ opacity: 1, y: 0 }"
       :transition="{ delay: 0.15, type: 'spring', stiffness: 220, damping: 24 }"
+      aria-labelledby="up-next-title"
     >
-      <p class="text-xs font-medium tracking-wide text-accent uppercase">Up next</p>
-      <p class="mt-0.5 font-display text-lg font-semibold">{{ nextName }}</p>
-      <p v-if="nextDetail" class="text-sm text-fg-muted">{{ nextDetail }}</p>
-    </motion.div>
+      <p id="up-next-title" class="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-accent uppercase">
+        {{ next.length > 1 ? `Up next · superset of ${next.length}` : 'Up next' }}
+      </p>
+      <ul>
+        <li v-for="(n, i) in next" :key="n.index">
+          <button
+            class="flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left transition hover:bg-surface active:scale-[0.99]"
+            :data-step="n.index"
+            @click="emit('info', n.index)"
+          >
+            <span v-if="next.length > 1" class="grid size-6 shrink-0 place-items-center rounded-full bg-surface text-xs font-semibold text-fg-muted ring-1 ring-border">{{ i + 1 }}</span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-display text-lg font-semibold"><span class="sr-only">How to: </span>{{ n.name }}</span>
+              <span class="block truncate text-sm text-fg-muted">{{ n.detail }}</span>
+            </span>
+            <Info class="size-5 shrink-0 text-fg-muted" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+    </motion.section>
   </motion.div>
 </template>
