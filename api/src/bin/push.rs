@@ -12,7 +12,8 @@ fn env(name: &str) -> anyhow::Result<String> {
 
 #[tokio::main]
 async fn main() -> Result<(), lambda_runtime::Error> {
-    tracing_subscriber::fmt().json().with_env_filter("info").without_time().init();
+    // with a timestamp: Lambda's JSON log format then takes each line's own level (an ERROR stays an ERROR)
+    tracing_subscriber::fmt().json().with_env_filter("info").init();
     let aws = aws_config::load_from_env().await;
     let store = Arc::new(DynamoStore::new(aws_sdk_dynamodb::Client::new(&aws), env("TABLE_NAME")?));
     let sender = Arc::new(WebPush::new(Arc::new(Vapid::new(&env("VAPID_PRIVATE_KEY")?, &env("PUSH_SUBJECT")?)?)));

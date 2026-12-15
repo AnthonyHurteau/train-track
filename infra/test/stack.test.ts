@@ -125,6 +125,19 @@ describe('rest alerts', () => {
     expect(JSON.stringify(tpl.findResources('AWS::IAM::Policy'))).toMatch(/lambda:InvokeFunction.*function:T-push/)
   })
 
+  it("the worker may only read, put and delete the table's items", () => {
+    const tpl = make(PRIVATE)
+    const pushRole = (fnOf(tpl, 'push')!.Properties.Role as { 'Fn::GetAtt': string[] })['Fn::GetAtt'][0]
+    const policies = Object.values(tpl.findResources('AWS::IAM::Policy')).filter((p) => JSON.stringify(p.Properties.Roles).includes(pushRole!))
+    const actions = policies.flatMap((p) => p.Properties.PolicyDocument.Statement.flatMap((st: { Action: string | string[] }) => [st.Action].flat()))
+    expect(actions.filter((a) => a.startsWith('dynamodb:')).sort()).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'])
+  })
+
+  it("keeps Lambda's own per-request log lines out (a flood isn't billed log ingestion)", () => {
+    const tpl = make(PRIVATE)
+    for (const h of ['bootstrap', 'push']) expect(fnOf(tpl, h)!.Properties.LoggingConfig).toMatchObject({ LogFormat: 'JSON', SystemLogLevel: 'WARN' })
+  })
+
   it('rejects a malformed key', () => {
     expect(() => make('not-a-key')).toThrow(/vapidPrivateKey/)
   })

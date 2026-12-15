@@ -74,6 +74,10 @@ export class TrainTrackStack extends Stack {
       code: lambda.Code.fromAsset(props.apiCodePath ?? path.join(root, 'api/target/lambda/bootstrap')),
       memorySize: 512, // argon2 is CPU-bound; more memory = more CPU = faster logins
       timeout: Duration.seconds(10),
+      // Lambda's own START/END/REPORT lines only at WARN: a flood of requests doesn't become a flood of
+      // billed log ingestion. The API's own logs (JSON, tracing) are kept.
+      loggingFormat: lambda.LoggingFormat.JSON,
+      systemLogLevelV2: lambda.SystemLogLevel.WARN,
       reservedConcurrentExecutions: props.reservedConcurrency,
       environment: {
         TABLE_NAME: table.tableName,
@@ -109,6 +113,8 @@ export class TrainTrackStack extends Stack {
         memorySize: 128,
         // An alarm is at most 14 min ahead (the API checks).
         timeout: Duration.minutes(15),
+        loggingFormat: lambda.LoggingFormat.JSON,
+        systemLogLevelV2: lambda.SystemLogLevel.WARN,
         environment: {
           TABLE_NAME: table.tableName,
           VAPID_PRIVATE_KEY: props.vapidPrivateKey,
@@ -121,7 +127,11 @@ export class TrainTrackStack extends Stack {
       })
       // A late alert is useless: no retries, and drop it if it waited a minute in the queue.
       pushFn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.seconds(60) })
-      table.grantReadWriteData(pushFn)
+      // Least privilege: the worker reads the alarm and the devices, takes the alarm, forgets gone devices.
+      pushFn.addToRolePolicy(new iam.PolicyStatement({
+        actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+        resources: [table.tableArn],
+      }))
       fn.addToRolePolicy(new iam.PolicyStatement({
         actions: ['lambda:InvokeFunction'],
         resources: [this.formatArn({ service: 'lambda', resource: 'function', resourceName: pushName, arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
