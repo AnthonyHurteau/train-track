@@ -234,6 +234,80 @@ async fn lockout_after_repeated_failures() {
     assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::OK);
 }
 
+fn device_cookie(res: &Response<Body>) -> Option<String> {
+    res.headers().get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok()).find_map(|v| {
+        let rest = v.strip_prefix("tt_device=")?;
+        assert!(v.contains("Path=/api/auth/login") && v.contains("HttpOnly") && v.contains("SameSite=Strict"), "{v}");
+        Some(rest.split(';').next()?.to_owned())
+    })
+}
+
+impl Harness {
+    async fn login_on(&self, device: Option<&str>, password: &str) -> Response<Body> {
+        let mut r = req(Method::POST, "/api/auth/login", None, Some(json!({"username": "admin", "password": password})));
+        if let Some(d) = device {
+            r.headers_mut().insert(header::COOKIE, format!("tt_device={d}").parse().unwrap());
+        }
+        self.send(r).await
+    }
+}
+
+#[tokio::test]
+async fn a_stranger_cant_lock_the_owner_out_of_a_known_device() {
+    let h = Harness::new().await;
+    let res = h.login_on(None, PASSWORD).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let device = device_cookie(&res).expect("a device cookie");
+
+    // Someone else guesses until the account locks.
+    for _ in 0..MAX_FAILED_LOGINS {
+        h.login_on(None, "wrong").await;
+    }
+    assert_eq!(h.login_on(None, PASSWORD).await.status(), StatusCode::TOO_MANY_REQUESTS);
+    // The owner's device still signs in, keeps its cookie, and leaves the strangers' lock in place.
+    let res = h.login_on(Some(&device), PASSWORD).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(device_cookie(&res).as_deref(), Some(device.as_str()));
+    assert_eq!(h.login_on(None, PASSWORD).await.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // A known device has its own lock: a stolen cookie only buys a few guesses.
+    for _ in 0..MAX_FAILED_LOGINS {
+        assert_eq!(h.login_on(Some(&device), "wrong").await.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(h.login_on(Some(&device), PASSWORD).await.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // A made-up or another user's cookie is no device: the shared lock applies.
+    assert_eq!(h.login_on(Some(&"x".repeat(43)), PASSWORD).await.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn a_password_change_or_reset_forgets_the_devices() {
+    let h = Harness::new().await;
+    let devices = || async { h.store.query(&user_pk("admin"), "DEVICE#").await.unwrap().len() };
+    let token = h.token().await;
+    assert_eq!(devices().await, 1);
+    let res = h
+        .send(req(Method::POST, "/api/auth/password", Some(&token), Some(json!({"currentPassword": PASSWORD, "newPassword": "a brand new password"}))))
+        .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(devices().await, 0);
+
+    assert_eq!(h.login_on(None, "a brand new password").await.status(), StatusCode::OK);
+    assert_eq!(devices().await, 1);
+    train_track_api::users::reset_password(&h.state, "admin").await.unwrap();
+    assert_eq!(devices().await, 0);
+}
+
+#[tokio::test]
+async fn devices_are_remembered_up_to_a_limit() {
+    let h = Harness::new().await;
+    for _ in 0..train_track_api::auth::devices::MAX_DEVICES + 3 {
+        assert_eq!(h.login_on(None, PASSWORD).await.status(), StatusCode::OK);
+    }
+    let n = h.store.query(&user_pk("admin"), "DEVICE#").await.unwrap().len();
+    assert_eq!(n, train_track_api::auth::devices::MAX_DEVICES);
+}
+
 #[tokio::test]
 async fn successful_login_resets_failure_count() {
     let h = Harness::new().await;

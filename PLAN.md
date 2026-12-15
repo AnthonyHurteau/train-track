@@ -130,6 +130,11 @@ main locally, **not pushed** (the user pushes; `pnpm test` green; each task revi
    / Function URL settings, logs and data exposure, cost under abuse, GitHub OIDC role, the API's auth / CSRF /
    rate limits at the edge, the push worker. AWS-authenticated commands: the user runs them (read-only ones,
    given by Claude). No fixed-fee fixes. Sets the rules phase 5 is designed against.
+   **Done (session 13):** actions pinned to commits, cargo-lambda pinned; Lambda platform logs at WARN;
+   push worker least-privilege; device cookies (a known device has its own lockout, so a stranger can't lock
+   the owner out; forgotten on password change/reset/disable); AWS Budget email over $1 (secret
+   BUDGET_EMAIL). Declined/open: Lambda concurrency quota raise + per-function caps (2b), protect `main`
+   (3a), narrowed CDK execution policy (3b), secrets in SSM standard SecureString, custom domain for TLS 1.2+.
 2. **Demo mode** (first polish task): "Try the demo" on the login screen; a fake backend in the client in
    place of `lib/api.ts` (stores and screens unchanged, no request leaves the browser), the real built-in
    catalog + generated history, a "Demo" badge, leaving wipes it; alerts and account settings off. A test runs

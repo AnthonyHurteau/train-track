@@ -143,6 +143,28 @@ describe('rest alerts', () => {
   })
 })
 
+describe('cost alert', () => {
+  const make = (budgetEmail?: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
+    fs.writeFileSync(path.join(dir, 'bootstrap'), '')
+    return Template.fromStack(new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, budgetEmail }))
+  }
+
+  it('none without an address', () => {
+    t.resourceCountIs('AWS::Budgets::Budget', 0)
+  })
+
+  it('emails when the month is on its way past $1 (actual or forecast)', () => {
+    const tpl = make('me@example.com')
+    const [b] = Object.values(tpl.findResources('AWS::Budgets::Budget'))
+    expect(b!.Properties.Budget).toMatchObject({ BudgetType: 'COST', TimeUnit: 'MONTHLY', BudgetLimit: { Amount: 1, Unit: 'USD' } })
+    const n = b!.Properties.NotificationsWithSubscribers
+    expect(n.map((x: { Notification: { NotificationType: string } }) => x.Notification.NotificationType).sort()).toEqual(['ACTUAL', 'FORECASTED'])
+    expect(n[0].Subscribers).toEqual([{ SubscriptionType: 'EMAIL', Address: 'me@example.com' }])
+    expect(() => make('not an email')).toThrow(/budgetEmail/)
+  })
+})
+
 describe('data', () => {
   it('table is retained, protected and backed up', () => {
     t.hasResource('AWS::DynamoDB::GlobalTable', {

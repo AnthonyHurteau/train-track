@@ -143,6 +143,7 @@ pub async fn reset_password(state: &AppState, username: &str) -> ApiResult<(User
     p.insert("lockedUntil".into(), 0.into());
     state.store.put(p.clone(), PutMode::Overwrite).await?;
     revoke_other_sessions(state, username, None).await?;
+    crate::auth::devices::forget_all(state, username).await?;
     Ok((view(&p, &state.config.admin_username), password))
 }
 
@@ -168,6 +169,7 @@ pub async fn update(state: &AppState, by: &str, username: &str, admin: Option<bo
     state.store.put(p.clone(), PutMode::Overwrite).await?;
     if disabled == Some(true) {
         revoke_other_sessions(state, username, None).await?;
+        crate::auth::devices::forget_all(state, username).await?;
     }
     Ok(view(&p, builtin))
 }

@@ -35,7 +35,8 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - Deploys: GitHub Actions (`.github/workflows/deploy.yml`) on push to main, via OIDC into the role from the
   `TrainTrackGitHub` stack (`infra/bin/github.ts`, `pnpm --filter infra deploy:github`, deployed once by hand).
   Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `ADMIN_PASSWORD_HASH`, `VAPID_PRIVATE_KEY` (rest alerts;
-  `pnpm set-vapid-key`, once: a new key drops every device's subscription; absent = no alerts, no worker). AWS credentials are hidden from Claude's sandbox:
+  `pnpm set-vapid-key`, once: a new key drops every device's subscription; absent = no alerts, no worker), `BUDGET_EMAIL` (optional: the
+  monthly cost alert's address, an AWS Budget over $1; absent = no budget). AWS credentials are hidden from Claude's sandbox:
   the user runs AWS-authenticated commands themselves.
 - Rest alerts: EventBridge Scheduler is only minute-precise, so a worker Lambda sleeps until the rest ends
   (polls every 10 s, 6 starts/min/user: the account's Lambda concurrency is 10). Local dev sends real pushes

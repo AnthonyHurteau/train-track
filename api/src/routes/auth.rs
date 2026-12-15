@@ -1,13 +1,13 @@
 use crate::auth::{
-    create_session, delete_session, hash_password, revoke_other_sessions, session_cookie, clear_cookie, user_pk,
-    verify_dummy, verify_password, CurrentUser, LOCKOUT_SECS, MAX_FAILED_LOGINS,
+    create_session, delete_session, devices, hash_password, read_cookie, revoke_other_sessions, session_cookie, clear_cookie,
+    user_pk, verify_dummy, verify_password, CurrentUser, LOCKOUT_SECS, MAX_FAILED_LOGINS,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::store::{now_secs, PutMode};
 use crate::users;
 use crate::AppState;
 use axum::extract::State;
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -29,7 +29,7 @@ struct LoginBody {
     password: String,
 }
 
-async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> ApiResult<Response> {
+async fn login(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<LoginBody>) -> ApiResult<Response> {
     if body.username.is_empty() || body.username.len() > 64 || body.password.len() > 256 {
         verify_dummy(&body.password);
         return Err(ApiError::Unauthorized);
@@ -48,13 +48,22 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
     };
 
     let now = now_secs();
-    let locked_until = profile.get("lockedUntil").and_then(Value::as_i64).unwrap_or(0);
+    // A device this user signed in on before has its own count and lock; strangers share the account's.
+    // So guessing from elsewhere can't lock the owner out of their own devices (see `auth::devices`).
+    let device_token = read_cookie(&headers, state.config.device_cookie_name()).map(str::to_owned);
+    let device = devices::find(&state, &username, device_token.as_deref()).await?;
+    let lock_of = |item: &serde_json::Map<String, Value>| item.get("lockedUntil").and_then(Value::as_i64).unwrap_or(0);
+    let locked_until = device.as_ref().map_or_else(|| lock_of(&profile), lock_of);
     if locked_until > now {
         return Err(ApiError::TooManyAttempts { retry_after: locked_until - now });
     }
 
     let hash = profile.get("passwordHash").and_then(Value::as_str).unwrap_or_default().to_owned();
     if !verify_password(&body.password, &hash) {
+        if let Some(device) = device {
+            devices::failed(&state, device, now).await?;
+            return Err(ApiError::Unauthorized);
+        }
         let failed = profile.get("failedLogins").and_then(Value::as_i64).unwrap_or(0) + 1;
         if failed >= MAX_FAILED_LOGINS {
             profile.insert("failedLogins".into(), 0.into());
@@ -76,13 +85,22 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
         crate::library::ensure_program(state.store.as_ref(), &username).await?;
         profile.insert("programSeeded".into(), true.into());
     }
-    profile.insert("failedLogins".into(), 0.into());
+    // A stranger's failures stay counted against the shared lock when the owner signs in from a known device.
+    if device.is_none() {
+        profile.insert("failedLogins".into(), 0.into());
+    }
     profile.insert("lastLoginAt".into(), now.into());
     state.store.put(profile.clone(), PutMode::Overwrite).await?;
 
+    let known = device.zip(device_token);
+    let device_cookie = devices::cookie(&state, &devices::remember(&state, &username, known, now).await?);
     let token = create_session(&state, &username).await?;
     let body = Json(profile_view(&state, &profile));
-    Ok(([(header::SET_COOKIE, session_cookie(&state, &token))], body).into_response())
+    Ok((
+        axum::response::AppendHeaders([(header::SET_COOKIE, session_cookie(&state, &token)), (header::SET_COOKIE, device_cookie)]),
+        body,
+    )
+        .into_response())
 }
 
 async fn logout(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Response> {
@@ -124,6 +142,8 @@ async fn change_password(
     profile.insert("mustChangePassword".into(), false.into());
     state.store.put(profile, PutMode::Overwrite).await?;
     revoke_other_sessions(&state, &user.username, Some(&user.token_hash)).await?;
+    // this device too (its cookie isn't sent here): its next sign-in makes it known again
+    devices::forget_all(&state, &user.username).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

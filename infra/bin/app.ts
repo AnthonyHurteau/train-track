@@ -13,4 +13,6 @@ new TrainTrackStack(app, 'TrainTrack', {
   adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || undefined,
   // rest alerts: the VAPID private key (GitHub secret VAPID_PRIVATE_KEY, pnpm set-vapid-key); none = no alerts
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || undefined,
+  // the monthly cost alert's address (GitHub secret BUDGET_EMAIL); none = no budget
+  budgetEmail: process.env.BUDGET_EMAIL || undefined,
 })

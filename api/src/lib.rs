@@ -27,6 +27,10 @@ impl Config {
     pub fn cookie_name(&self) -> &'static str {
         if self.secure_cookies { "__Host-session" } else { "tt_session" }
     }
+    /// The device cookie (see `auth::devices`): only ever sent to the login route.
+    pub fn device_cookie_name(&self) -> &'static str {
+        if self.secure_cookies { "__Secure-device" } else { "tt_device" }
+    }
 }
 
 /// Rest alerts (`push`), when a VAPID key is configured.

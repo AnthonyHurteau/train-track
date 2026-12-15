@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
 import type { Construct } from 'constructs'
+import * as budgets from 'aws-cdk-lib/aws-budgets'
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront'
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins'
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb'
@@ -40,6 +41,13 @@ export interface TrainTrackStackProps extends StackProps {
    * Without it there is no push worker and the app offers no alerts.
    */
   vapidPrivateKey?: string
+  /**
+   * Where the monthly cost alert goes (the GitHub secret BUDGET_EMAIL; kept out of the repo). Without it,
+   * no budget. AWS Budgets: the first two are free.
+   */
+  budgetEmail?: string
+  /** The month's cost that alerts (actual or forecast), USD. Default 1. */
+  budgetUsd?: number
   /** Overridable for tests; default to the real build outputs. */
   apiCodePath?: string
   pushCodePath?: string
@@ -260,6 +268,27 @@ export class TrainTrackStack extends Stack {
 
     // VAPID `sub`: who push services can reach about these pushes; the app's own address.
     pushFn?.addEnvironment('PUSH_SUBJECT', `https://${distribution.distributionDomainName}`)
+
+    // ── Cost alert ──────────────────────────────────────────────────────────
+    // The target is under $0.05 a month: an email when the month is on its way past `budgetUsd` (a flood
+    // of requests, say; there's no rate limit at the edge, WAF has a monthly fee).
+    if (props.budgetEmail) {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(props.budgetEmail)) throw new Error('budgetEmail must be an email address')
+      const subscribers = [{ subscriptionType: 'EMAIL', address: props.budgetEmail }]
+      const alert = (notificationType: 'ACTUAL' | 'FORECASTED') => ({
+        notification: { notificationType, comparisonOperator: 'GREATER_THAN', threshold: 100, thresholdType: 'PERCENTAGE' },
+        subscribers,
+      })
+      new budgets.CfnBudget(this, 'CostBudget', {
+        budget: {
+          budgetName: `${this.stackName}-monthly`,
+          budgetType: 'COST',
+          timeUnit: 'MONTHLY',
+          budgetLimit: { amount: props.budgetUsd ?? 1, unit: 'USD' },
+        },
+        notificationsWithSubscribers: [alert('ACTUAL'), alert('FORECASTED')],
+      })
+    }
 
     new CfnOutput(this, 'Url', { value: `https://${distribution.distributionDomainName}` })
   }

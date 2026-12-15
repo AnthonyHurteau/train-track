@@ -154,6 +154,93 @@ pub fn clear_cookie(state: &AppState) -> HeaderValue {
     HeaderValue::from_str(&v).expect("cookie is ascii")
 }
 
+/// Devices a user has signed in on before ("device cookies", OWASP's answer to lockout as a denial of
+/// service): the account lockout after failed sign-ins stops strangers, not the owner's own devices. Each
+/// known device has its own failure count and lock instead, so a stolen device cookie still only buys a
+/// few guesses. Stored as `DEVICE#<hash>` under the user; the cookie (random, 32 bytes) is sent only to
+/// the login route. A known device still needs the password: it only skips the shared lock.
+pub mod devices {
+    use super::*;
+
+    pub const DEVICE_SECS: i64 = 365 * 24 * 3600;
+    /// Devices remembered per user; the least recently used goes past it.
+    pub const MAX_DEVICES: usize = 20;
+
+    fn sk(hash: &str) -> String {
+        format!("DEVICE#{hash}")
+    }
+
+    /// The known device behind `token` for `username`, if any (a cookie of another user's is no device of this one).
+    pub async fn find(state: &AppState, username: &str, token: Option<&str>) -> ApiResult<Option<Item>> {
+        let Some(token) = token.filter(|t| t.len() == 43) else { return Ok(None) };
+        Ok(state.store.get(&user_pk(username), &sk(&sha256_hex(token))).await?)
+    }
+
+    /// Records a failed sign-in on a known device; locks it after `MAX_FAILED_LOGINS`.
+    pub async fn failed(state: &AppState, mut device: Item, now: i64) -> ApiResult<()> {
+        let failed = device.get("failedLogins").and_then(Value::as_i64).unwrap_or(0) + 1;
+        if failed >= MAX_FAILED_LOGINS {
+            device.insert("failedLogins".into(), 0.into());
+            device.insert("lockedUntil".into(), (now + LOCKOUT_SECS).into());
+        } else {
+            device.insert("failedLogins".into(), failed.into());
+        }
+        state.store.put(device, PutMode::Overwrite).await?;
+        Ok(())
+    }
+
+    /// After a good sign-in: remembers this device for a year (a known one is renewed, same cookie).
+    /// Returns the cookie value to set.
+    pub async fn remember(state: &AppState, username: &str, known: Option<(Item, String)>, now: i64) -> ApiResult<String> {
+        let pk = user_pk(username);
+        let (token, hash) = match known {
+            Some((_, token)) => {
+                let hash = sha256_hex(&token);
+                (token, hash)
+            }
+            None => {
+                let token = random_token(32);
+                let hash = sha256_hex(&token);
+                let mut all = state.store.query(&pk, "DEVICE#").await?;
+                all.sort_by_key(|d| d.get("lastUsedAt").and_then(Value::as_i64).unwrap_or(0));
+                for old in all.iter().take((all.len() + 1).saturating_sub(MAX_DEVICES)) {
+                    if let Some(sk) = old.get("sk").and_then(Value::as_str) {
+                        state.store.delete(&pk, sk).await?;
+                    }
+                }
+                (token, hash)
+            }
+        };
+        let item = obj(json!({ "pk": pk, "sk": sk(&hash), "lastUsedAt": now, "failedLogins": 0, "lockedUntil": 0, "ttl": now + DEVICE_SECS }));
+        state.store.put(item, PutMode::Overwrite).await?;
+        Ok(token)
+    }
+
+    /// Forgets every device of `username`: on a password change or reset, and when disabled. Whoever had
+    /// the old password may have collected device cookies, each a lane of its own past the shared lock.
+    pub async fn forget_all(state: &AppState, username: &str) -> ApiResult<()> {
+        let pk = user_pk(username);
+        for d in state.store.query(&pk, "DEVICE#").await? {
+            if let Some(sk) = d.get("sk").and_then(Value::as_str) {
+                state.store.delete(&pk, sk).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn cookie(state: &AppState, token: &str) -> HeaderValue {
+        let secure = if state.config.secure_cookies { "; Secure" } else { "" };
+        let v = format!(
+            "{}={}; Path=/api/auth/login; HttpOnly; SameSite=Strict; Max-Age={}{}",
+            state.config.device_cookie_name(),
+            token,
+            DEVICE_SECS,
+            secure
+        );
+        HeaderValue::from_str(&v).expect("cookie is ascii")
+    }
+}
+
 /// An authenticated request. Extracting it validates (and slides) the session.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
