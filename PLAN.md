@@ -123,11 +123,23 @@ main locally, **not pushed** (the user pushes; `pnpm test` green; each task revi
   phone (installed app) Settings → Rest alerts. Known, accepted: an async invoke delivered twice can buzz
   twice; two devices racing set/clear can drop one; the private key sits in the worker's env (no SSM rule).
 
-**Next session:**
-1. Ask: did the deploy go through (two Lambdas now; `pnpm build:api` builds both), did `set-vapid-key` work,
-   do rest alerts arrive on the iPhone (locked, other app) and on time; how the plan sheet / Next line / block
-   rest feel in a real workout.
-2. Polish (phase 6) as before; reviewer subagent after each task; then the full-codebase review before phase 5.
+**Roadmap (agreed 2026-12-14, in this order):**
+0. Deploy check (the `TrainTrack-push` Lambda exists = the secret reached the run) + rest alerts on the iPhone
+   (locked, other app, on time). The user pushed session 13 and ran `pnpm set-vapid-key`.
+1. **Infra security review** (now: a new Lambda, secret and IAM came in): CloudFront headers, IAM scope, Lambda
+   / Function URL settings, logs and data exposure, cost under abuse, GitHub OIDC role, the API's auth / CSRF /
+   rate limits at the edge, the push worker. AWS-authenticated commands: the user runs them (read-only ones,
+   given by Claude). No fixed-fee fixes. Sets the rules phase 5 is designed against.
+2. **Demo mode** (first polish task): "Try the demo" on the login screen; a fake backend in the client in
+   place of `lib/api.ts` (stores and screens unchanged, no request leaves the browser), the real built-in
+   catalog + generated history, a "Demo" badge, leaving wipes it; alerts and account settings off. A test runs
+   the app in demo mode and fails on any network request. Ask at the start: survive a reload? how much history?
+3. **Rest of polish, through demo mode**: empty states (demo with no history), a11y screen by screen, motion,
+   haptics; optional "this week: 3 of 4 days" (the streak is weekly, so the user's 4 on / 3 off never breaks it).
+4. **Full-codebase review** (not `/code-review ultra`), lighter for step 1.
+5. **Phase 5**: agent, MCP, API keys, drafts review (+ demo fake routes for drafts).
+6. **Security pass on phase 5's new surface** (API keys, MCP endpoint).
+After each task: a reviewer subagent on its diff, fix what it confirms, then report (the user's rule).
 
 **Session 12 (the user's four asks; each task reviewed by a subagent, findings fixed):**
 - **Theme didn't persist**: the account save ran before the view transition's (async) callback, so it sent
