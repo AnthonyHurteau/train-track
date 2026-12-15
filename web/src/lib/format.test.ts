@@ -50,9 +50,14 @@ describe('format', () => {
     expect(estimateBlockSec(block(['s'], { rounds: 1, items: [{ exerciseId: 's', repMin: 10 }] }), ex)).toBe(80)
     // Rest only between rounds.
     expect(estimateBlockSec(block(['a'], { rounds: 3, restSec: 60, items: [{ exerciseId: 'a', durationSec: 30, restSec: 0 }] }), new Map())).toBe(3 * 30 + 2 * 60)
+    // The last item's own rest is the block's (between rounds, before the next block): only set-up time.
+    expect(estimateBlockSec(block(['a'], { rounds: 2, restSec: 60, items: [{ exerciseId: 'a', durationSec: 30, restSec: 45 }] }), new Map())).toBe(2 * (30 + 10) + 60)
     // Tempo replaces the default seconds per rep.
     const slow = { exerciseId: 'a', repMin: 10, tempo: { down: 3, pauseBottom: 1, up: 1, pauseTop: 0 } }
     expect(estimateBlockSec(block(['a'], { rounds: 1, items: [slow] }), new Map())).toBe(10 * 5 + 10)
     expect(estimateWorkoutMin(workout([block(['a'], { rounds: 1, items: [{ exerciseId: 'a', durationSec: 300, restSec: 0 }] })]), new Map())).toBe(5)
+    const five = (more: object = {}) => block(['a'], { rounds: 1, items: [{ exerciseId: 'a', durationSec: 300, restSec: 0 }], ...more })
+    expect(estimateWorkoutMin(workout([five({ restAfterSec: 120 }), five()]), new Map())).toBe(12) // 5 + 2 + 5
+    expect(estimateWorkoutMin(workout([five(), five()]), new Map())).toBe(12) // 5 + 1:30 + 5, rounded
   })
 })

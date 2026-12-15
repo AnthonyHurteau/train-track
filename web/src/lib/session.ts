@@ -1,6 +1,6 @@
 /** Pure session-mode logic: the step plan, prefill and turning logged steps into a SessionLog body. */
 import type { LoggedSet, LogEntry, SessionLog, Workout } from './types'
-import { planOf, stepsOf, type PlanStep } from './session-plan'
+import { itemsInRound, planOf, stepKey, stepsOf, type PlanBlock, type PlanItem, type PlanStep } from './session-plan'
 
 /** localStorage: the session in progress (see stores/training), cleared on sign-out. */
 export const ACTIVE_KEY = 'tt.session'
@@ -27,6 +27,59 @@ export function upNext(steps: Step[], index: number, max = 6): number[] {
     if (s.restAfter > 0) break
   }
   return out
+}
+
+/**
+ * The step after `index` when it's in the same round of the same superset (the exercise to set up next),
+ * else undefined.
+ */
+export function nextInSuperset(steps: Step[], index: number): number | undefined {
+  const s = steps[index]
+  const n = steps[index + 1]
+  return s && n && n.block === s.block && n.round === s.round ? index + 1 : undefined
+}
+
+export type RoundState = 'done' | 'skipped' | 'now' | 'todo'
+export interface OverviewItem {
+  item: PlanItem
+  /** Each round this item is in, with how it went. */
+  rounds: { round: number; state: RoundState }[]
+  now: boolean
+  /** The step right after the current one. */
+  next: boolean
+}
+export interface OverviewBlock {
+  bi: number
+  block: PlanBlock
+  state: 'done' | 'now' | 'todo'
+  /** The current round (now), the last (done) or the first (todo). */
+  round: number
+  /** The items of `round` (an item added or dropped on the go is in only some rounds). */
+  roundItems: PlanItem[]
+  items: OverviewItem[]
+}
+
+/** The whole session at a glance: every block and exercise, with what's done, now and next. */
+export function overview(plan: PlanBlock[], steps: Step[], done: Record<number, LoggedSet>, index: number): OverviewBlock[] {
+  const at = new Map(steps.map((s, i) => [s.key, i]))
+  const cur = steps[index]
+  const next = steps[index + 1]
+  return plan.map((block, bi) => {
+    const mine = steps.flatMap((s, i) => (s.block === bi ? [i] : []))
+    // The current block first: going back into a finished block makes it current again.
+    const state = cur?.block === bi ? 'now' : mine.every((i) => done[i]) ? 'done' : 'todo'
+    const round = state === 'now' ? cur!.round : state === 'done' ? block.rounds : 1
+    const items = block.items.map((item) => {
+      const rounds: OverviewItem['rounds'] = []
+      for (let r = item.from ?? 1; r <= (item.to ?? block.rounds); r++) {
+        const i = at.get(stepKey(item.uid, r))
+        if (i === undefined) continue
+        rounds.push({ round: r, state: i === index ? 'now' : done[i] ? (done[i]!.skipped ? 'skipped' : 'done') : 'todo' })
+      }
+      return { item, rounds, now: cur?.uid === item.uid, next: next?.uid === item.uid && next.block === bi }
+    })
+    return { bi, block, state, round, roundItems: itemsInRound(block, round), items: items.filter((x) => x.rounds.length) }
+  })
 }
 
 const usable = (s: LoggedSet) => !s.skipped

@@ -139,7 +139,7 @@ pub enum BlockKind {
 }
 
 /// A superset (or a single exercise, or a circuit): `rounds` passes through `items`,
-/// resting `rest_sec` after each round.
+/// resting `rest_sec` after each round, then `rest_after_sec` before the next block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Block {
@@ -147,6 +147,9 @@ pub struct Block {
     pub rounds: u8,
     #[serde(default)]
     pub rest_sec: u16,
+    /// Rest before the next block; absent = the app's default (90 s).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest_after_sec: Option<u16>,
     pub items: Vec<BlockItem>,
 }
 
@@ -328,7 +331,7 @@ impl Workout {
             if !(1..=20).contains(&b.rounds) {
                 return Err(at("rounds must be 1 to 20".into()));
             }
-            if b.rest_sec > 600 {
+            if b.rest_sec > 600 || b.rest_after_sec.is_some_and(|r| r > 600) {
                 return Err(at("rest must be at most 600 sec".into()));
             }
             if b.items.is_empty() || b.items.len() > 8 {
@@ -534,6 +537,11 @@ mod tests {
         assert!(e.contains("block 1") && e.contains("unknown exercise"), "{e}");
         assert!(workout(json!([{"kind": "main", "rounds": 0, "items": [{"exerciseId": "floor-press", "repMin": 1}]}])).validate(lookup).is_err());
         assert!(workout(json!([{"kind": "main", "rounds": 3, "items": []}])).validate(lookup).is_err());
+        let after = |s: u16| workout(json!([{"kind": "main", "rounds": 3, "restAfterSec": s, "items": [{"exerciseId": "floor-press", "repMin": 1}]}]));
+        after(600).validate(lookup).unwrap();
+        assert!(after(601).validate(lookup).is_err());
+        assert_eq!(serde_json::to_value(&after(90).blocks[0]).unwrap()["restAfterSec"], 90);
+        assert!(serde_json::to_value(&workout(ok.clone()).blocks[0]).unwrap().get("restAfterSec").is_none());
 
         let mut w = workout(ok);
         w.id = "a".into();

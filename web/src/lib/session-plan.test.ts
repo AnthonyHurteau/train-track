@@ -28,7 +28,7 @@ const uid = (l: Live, bi: number, ex: string) => l.plan[bi]!.items.find((it) => 
 describe('session plan', () => {
   it('starts as the saved workout', () => {
     expect(view(live(3))).toBe('bike1✓ a1✓ b1✓ ▶a2 b2 a3 b3 p1 p2 f1')
-    expect(stepsOf(live(0).plan).map((s) => s.restAfter)).toEqual([0, 0, 75, 0, 75, 0, 0, 60, 0, 0])
+    expect(stepsOf(live(0).plan).map((s) => s.restAfter)).toEqual([30, 0, 75, 0, 75, 0, 90, 60, 90, 0])
   })
 
   it('removing an exercise ends it after its last logged round; logged sets stay', () => {

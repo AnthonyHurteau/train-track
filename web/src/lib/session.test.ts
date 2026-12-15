@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildEntries, buildSteps, draftFor, formatClock, prefill, summarize, upNext } from './session'
+import { buildEntries, buildSteps, draftFor, formatClock, nextInSuperset, overview, prefill, summarize, upNext } from './session'
+import { planOf } from './session-plan'
 import { block, workout } from '@/__tests__/fixtures'
 import type { SessionLog } from './types'
 
 const w = workout([
-  block(['bike'], { kind: 'warmup', rounds: 1, restSec: 0 }),
+  block(['bike'], { kind: 'warmup', rounds: 1, restSec: 0, restAfterSec: 20 }),
   block(['a', 'b'], { rounds: 2, restSec: 75 }),
   { kind: 'finisher', rounds: 2, restSec: 60, items: [{ exerciseId: 'p', durationSec: 30, restSec: 15 }, { exerciseId: 'q', durationSec: 30 }] },
 ])
@@ -14,8 +15,8 @@ describe('buildSteps', () => {
   it('goes round-robin through each block', () => {
     expect(steps.map((s) => `${s.exerciseId}${s.round}`)).toEqual(['bike1', 'a1', 'b1', 'a2', 'b2', 'p1', 'q1', 'p2', 'q2'])
   })
-  it('rests between rounds and inside circuits, never after the end', () => {
-    expect(steps.map((s) => s.restAfter)).toEqual([0, 0, 75, 0, 0, 15, 60, 15, 0])
+  it('rests between rounds, inside circuits and between blocks (90 s, 30 after a warm-up, unless set), never after the end', () => {
+    expect(steps.map((s) => s.restAfter)).toEqual([20, 0, 75, 0, 90, 15, 60, 15, 0])
   })
 })
 
@@ -29,6 +30,46 @@ describe('upNext', () => {
     expect(upNext(steps, 2)).toEqual([2]) // mid-superset: what's left of it
     expect(upNext(steps, 9)).toEqual([])
     expect(upNext(steps, 1, 1)).toEqual([1])
+  })
+})
+
+describe('nextInSuperset', () => {
+  const steps = buildSteps(w) // bike1 a1 b1 a2 b2 p1 q1 p2 q2
+  it('is the next exercise of this round of the superset only', () => {
+    expect(nextInSuperset(steps, 1)).toBe(2) // a1 → b1
+    expect(nextInSuperset(steps, 2)).toBeUndefined() // b1 ends the round
+    expect(nextInSuperset(steps, 0)).toBeUndefined() // the warm-up, then a new block
+    expect(nextInSuperset(steps, 8)).toBeUndefined()
+  })
+})
+
+describe('overview', () => {
+  const plan = planOf(w.blocks)
+  const steps = buildSteps(w)
+  // bike1 done, a1 done, b1 skipped, now a2
+  const o = overview(plan, steps, { 0: { round: 1 }, 1: { round: 1 }, 2: { round: 1, skipped: true } }, 3)
+  it('marks each block done, now or to do, with its round', () => {
+    expect(o.map((b) => [b.state, b.round])).toEqual([['done', 1], ['now', 2], ['todo', 1]])
+  })
+  it("marks each item's rounds, the current one and the next", () => {
+    const [a, b] = o[1]!.items
+    expect(a!.rounds.map((r) => r.state)).toEqual(['done', 'now'])
+    expect(b!.rounds.map((r) => r.state)).toEqual(['skipped', 'todo'])
+    expect([a!.now, a!.next, b!.now, b!.next]).toEqual([true, false, false, true])
+    expect(o[2]!.items.every((x) => !x.now && !x.next)).toBe(true)
+  })
+  it('going back into a finished block makes it current again', () => {
+    const back = overview(plan, steps, { 0: { round: 1 } }, 0)
+    expect(back[0]!.state).toBe('now')
+    expect(back[0]!.items[0]!.rounds).toEqual([{ round: 1, state: 'now' }])
+  })
+  it('lists an item only in the rounds it has (added or dropped on the go)', () => {
+    const p = planOf(w.blocks)
+    p[1]!.items[1]!.to = 1 // b dropped after round 1
+    const s = steps.filter((x) => x.key !== 'b1.1:2')
+    const v = overview(p, s, {}, 0)
+    expect(v[1]!.items[1]!.rounds.map((r) => r.round)).toEqual([1])
+    expect(v[1]!.roundItems.map((i) => i.exerciseId)).toEqual(['a', 'b'])
   })
 })
 

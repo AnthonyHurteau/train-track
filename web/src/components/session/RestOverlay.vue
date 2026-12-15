@@ -17,7 +17,7 @@ export interface UpNext {
   name: string
   detail: string
 }
-const props = defineProps<{ until: number; total: number; next: UpNext[] }>()
+const props = defineProps<{ until: number; total: number; next: UpNext[]; newBlock?: boolean }>()
 const emit = defineEmits<{ add: [sec: number]; skip: []; end: []; info: [index: number] }>()
 
 const { now } = useClock()
@@ -70,7 +70,7 @@ watch(leftMs, (ms) => {
       aria-labelledby="up-next-title"
     >
       <p id="up-next-title" class="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-accent uppercase">
-        {{ next.length > 1 ? `Up next · superset of ${next.length}` : 'Up next' }}
+        {{ newBlock ? 'Next block' : 'Up next' }}{{ next.length > 1 ? ` · superset of ${next.length}` : '' }}
       </p>
       <ul>
         <li v-for="(n, i) in next" :key="n.index">

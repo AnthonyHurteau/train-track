@@ -15,7 +15,8 @@ const head = computed(() => {
 
 <template>
   <div class="relative grid place-items-center" :style="{ width: `${size}px`, height: `${size}px` }">
-    <svg viewBox="0 0 120 120" class="absolute inset-0 size-full" aria-hidden="true">
+    <!-- overflow-visible: the head's glow reaches past the box at 12, 3, 6 and 9 o'clock. -->
+    <svg viewBox="0 0 120 120" class="absolute inset-0 size-full overflow-visible" aria-hidden="true">
       <defs>
         <linearGradient :id="`g${id}`" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stop-color="var(--accent)" />

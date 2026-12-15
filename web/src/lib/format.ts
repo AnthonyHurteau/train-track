@@ -1,4 +1,5 @@
 import type { Block, BlockItem, Exercise, Tempo, Workout } from './types'
+import { restAfterOf } from './session-plan'
 
 export function formatDuration(sec: number): string {
   if (sec < 60) return `${sec} sec`
@@ -52,8 +53,8 @@ function tempoSec(t?: Tempo) {
   return t ? Math.max(1, t.down + t.pauseBottom + t.up + t.pauseTop) : DEFAULT_SEC_PER_REP
 }
 
-/** Rough work + rest time of one pass through an item. */
-function itemSec(item: BlockItem, ex?: Exercise): number {
+/** Rough work + rest time of one pass through an item. The last of a round gets only the set-up time: the block's rest comes then. */
+function itemSec(item: BlockItem, ex?: Exercise, last = false): number {
   const sides = ex?.perSide ? 2 : 1
   let work: number
   if (item.durationSec !== undefined) work = item.durationSec
@@ -62,18 +63,18 @@ function itemSec(item: BlockItem, ex?: Exercise): number {
     const reps = ((item.repMin ?? 10) + (item.repMax ?? item.repMin ?? 10)) / 2
     work = reps * tempoSec(item.tempo)
   }
-  return work * sides + (sides - 1) * SWITCH_SEC + (item.restSec ?? SWITCH_SEC)
+  return work * sides + (sides - 1) * SWITCH_SEC + (last ? Math.min(item.restSec ?? SWITCH_SEC, SWITCH_SEC) : (item.restSec ?? SWITCH_SEC))
 }
 
 export function estimateBlockSec(b: Block, exercises: Map<string, Exercise>): number {
-  const round = b.items.reduce((s, i) => s + itemSec(i, exercises.get(i.exerciseId)), 0)
+  const round = b.items.reduce((s, i, k) => s + itemSec(i, exercises.get(i.exerciseId), k === b.items.length - 1), 0)
   return b.rounds * round + Math.max(0, b.rounds - 1) * b.restSec
 }
 
 export function estimateWorkoutMin(w: Workout, exercises: Map<string, Exercise>): number {
-  const sec = w.blocks.reduce((s, b) => s + estimateBlockSec(b, exercises), 0)
-  // Transition between blocks.
-  return Math.round((sec + Math.max(0, w.blocks.length - 1) * 60) / 60)
+  // Each block, then the rest before the next one (none after the last).
+  const sec = w.blocks.reduce((s, b, i) => s + estimateBlockSec(b, exercises) + (i < w.blocks.length - 1 ? restAfterOf(b) : 0), 0)
+  return Math.round(sec / 60)
 }
 
 /** "3 supersets · finisher", "1 circuit · finisher", "6 exercises". Warm-ups are left out. */

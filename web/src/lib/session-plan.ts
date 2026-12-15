@@ -22,6 +22,12 @@ export interface PlanBlock extends Omit<Block, 'items'> {
   items: PlanItem[]
 }
 
+/** Rest before the next block when the block doesn't set one (a warm-up: time to get the dumbbells). */
+export const BLOCK_REST_SEC = 90
+export const WARMUP_REST_SEC = 30
+export const defaultRestAfter = (b: Pick<Block, 'kind'>) => (b.kind === 'warmup' ? WARMUP_REST_SEC : BLOCK_REST_SEC)
+export const restAfterOf = (b: Pick<Block, 'kind' | 'restAfterSec'>) => b.restAfterSec ?? defaultRestAfter(b)
+
 /** A log has at most 20 rounds per block (API). */
 export const MAX_ROUNDS = 20
 
@@ -261,7 +267,8 @@ export function stepsOf(plan: PlanBlock[]): PlanStep[] {
       const items = itemsInRound(b, round)
       items.forEach((target, item) => {
         const lastItem = item === items.length - 1
-        const restAfter = !lastItem ? (target.restSec ?? 0) : round < b.rounds ? b.restSec : (target.restSec ?? 0)
+        // Within a round: the item's own rest; after a round: the block's; after the block: before the next.
+        const restAfter = !lastItem ? (target.restSec ?? 0) : round < b.rounds ? b.restSec : restAfterOf(b)
         steps.push({ block: bi, round, item, uid: target.uid, key: stepKey(target.uid, round), exerciseId: target.exerciseId, target, restAfter })
       })
     }

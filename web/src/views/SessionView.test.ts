@@ -17,13 +17,13 @@ const LAST = {
 }
 let wrapper: VueWrapper | undefined
 
-async function mountSession() {
+async function mountSession(blocks = [block(['press', 'push'], { rounds: 2, restSec: 60 })]) {
   localStorage.clear()
   const pinia = createPinia()
   setActivePinia(pinia)
   const lib = useLibrary()
   lib.exercises = [exercise('press', { name: 'Floor press' }), exercise('push', { name: 'Push-ups', equipment: 'bodyweight' })]
-  lib.workouts = [workout([block(['press', 'push'], { rounds: 2, restSec: 60 })], { id: 'w1', name: 'Push' })]
+  lib.workouts = [workout(blocks, { id: 'w1', name: 'Push' })]
   lib.rotations = rotations(['w1'])
   lib.loaded = true
   const t = useTraining()
@@ -121,6 +121,41 @@ describe('SessionView', () => {
     await flushPromises()
     expect(t.active!.restUntil).toBeNull()
     expect(wrapper.text()).toContain('Round 2 of 2')
+  })
+
+  it('shows the next exercise of the superset, and the whole session in a sheet', async () => {
+    const { wrapper } = await mountSession()
+    const next = wrapper.find('button[data-next]')
+    expect(next.text()).toBe('NextPush-ups · 10–12 reps')
+    await next.trigger('click')
+    await flushPromises()
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.querySelector('h2')?.textContent).toBe('This session')
+    const rows = [...dialog.querySelectorAll('button[data-uid]')]
+    expect(rows.map((r) => r.textContent?.trim())).toEqual(['How to: Floor pressNow10–12 reps · 8 kg last time', 'How to: Push-upsNext10–12 reps'])
+    ;(rows[1] as HTMLButtonElement).click()
+    await flushPromises()
+    expect(dialog.querySelector('h2')?.textContent).toBe('Push-ups')
+    const back = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.includes('The plan'))!
+    back.click()
+    await flushPromises()
+    expect(dialog.querySelectorAll('button[data-uid]')).toHaveLength(2)
+  })
+
+  it('no next line on the last exercise of the round', async () => {
+    const { wrapper } = await mountSession()
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('button[data-next]').exists()).toBe(false)
+  })
+
+  it('rests between blocks too, and says a new block comes', async () => {
+    const { wrapper, t } = await mountSession([block(['press'], { rounds: 1, restAfterSec: 45 }), block(['push'], { rounds: 1 })])
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(t.active!.restTotal).toBe(45)
+    const rest = document.querySelector('[aria-label="Rest"]')
+    expect(rest?.querySelector('#up-next-title')?.textContent?.trim()).toBe('Next block')
   })
 
   it('during the rest, each coming exercise opens its how-to while the clock keeps going', async () => {

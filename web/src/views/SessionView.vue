@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { useWakeLock } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
-import { Check, ChevronLeft, Dumbbell, History, ListPlus, PlayCircle, SkipForward, Timer, TrendingUp, X } from 'lucide-vue-next'
+import { Check, ChevronLeft, ChevronRight, Dumbbell, History, ListOrdered, ListPlus, PlayCircle, SkipForward, Timer, TrendingUp, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
@@ -21,9 +21,10 @@ import SwipeTabs from '@/components/ui/SwipeTabs.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, describeTempo, formatTarget } from '@/lib/format'
-import { draftFor, formatClock, prefill, upNext } from '@/lib/session'
+import { draftFor, formatClock, nextInSuperset, prefill, upNext } from '@/lib/session'
 import { itemsInRound } from '@/lib/session-plan'
 import SessionEditSheet from '@/components/session/SessionEditSheet.vue'
+import SessionPlanSheet from '@/components/session/SessionPlanSheet.vue'
 import { dumbbellsUsed, formatKg } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
@@ -38,6 +39,7 @@ const { now } = useClock({ everyMs: 1000 })
 const leaving = ref(false)
 const platesOpen = ref(false)
 const editOpen = ref(false)
+const planOpen = ref(false)
 const saving = ref(false)
 const saveError = ref('')
 const saved = ref<SessionLog | null>(null)
@@ -124,17 +126,27 @@ const lastText = computed(() => {
 const roundItems = computed(() =>
   round.value.map((it, i) => ({ i, name: lib.exerciseById.get(it.exerciseId)?.name ?? it.exerciseId })),
 )
-/** What comes after the rest: the whole superset, each with its target and last time's weight. */
-const nextUp = computed(() => {
+/** A coming step: its exercise, target and last time's weight (to set the dumbbells up). */
+function stepInfo(index: number) {
+  const s = t.steps[index]!
+  const ex = lib.exerciseById.get(s.exerciseId)
+  const l = prefill(t.logs, t.active!.workoutId, s.exerciseId, s.round)
+  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${formatKg(l.weightKg)} kg last time` : ''
+  return { index, name: ex?.name ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
+}
+/** What comes after the rest: the whole superset. */
+const nextUp = computed(() => (t.active ? upNext(t.steps, t.active.index).map(stepInfo) : []))
+/** The next exercise of this superset's round, shown under the set. */
+const supersetNext = computed(() => {
+  const i = t.active ? nextInSuperset(t.steps, t.active.index) : undefined
+  return i === undefined ? undefined : stepInfo(i)
+})
+
+/** The rest is between two blocks: what comes is a new one, not the next round. */
+const newBlock = computed(() => {
   const a = t.active
-  if (!a) return []
-  return upNext(t.steps, a.index).map((index) => {
-    const s = t.steps[index]!
-    const ex = lib.exerciseById.get(s.exerciseId)
-    const l = prefill(t.logs, a.workoutId, s.exerciseId, s.round)
-    const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${formatKg(l.weightKg)} kg last time` : ''
-    return { index, name: ex?.name ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
-  })
+  const prev = a ? t.steps[a.index - 1] : undefined
+  return !!prev && prev.block !== t.steps[a!.index]?.block
 })
 
 /** How to do one of the coming exercises, opened from the rest screen; the rest keeps counting. */
@@ -258,6 +270,14 @@ function close() {
                 </template>
               </span>
               <button
+                class="grid size-[26px] shrink-0 place-items-center rounded-full bg-surface text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
+                aria-label="Plan of this session"
+                title="Plan of this session"
+                @click="planOpen = true"
+              >
+                <ListOrdered class="size-3.5" aria-hidden="true" />
+              </button>
+              <button
                 class="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
                 aria-label="Edit this session"
                 @click="editOpen = true"
@@ -277,6 +297,16 @@ function close() {
               </span>
               <span v-if="step.target.note" class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">{{ step.target.note }}</span>
             </div>
+            <button
+              v-if="supersetNext"
+              class="mt-3 flex w-full items-center gap-2 rounded-2xl bg-surface/60 py-2 pr-2 pl-3 text-left text-sm ring-1 ring-border transition hover:bg-surface active:scale-[0.99]"
+              data-next
+              @click="planOpen = true"
+            >
+              <span class="shrink-0 text-xs font-semibold tracking-wide text-accent uppercase">Next</span>
+              <span class="min-w-0 flex-1 truncate"><span class="font-medium">{{ supersetNext.name }}</span><span class="text-fg-muted"> · {{ supersetNext.detail }}</span></span>
+              <ChevronRight class="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
+            </button>
 
             <SwipeTabs v-model="tab" :tabs="TABS" label="Set or how to" class="mt-3">
               <template #set>
@@ -337,6 +367,7 @@ function close() {
           :until="t.active.restUntil"
           :total="t.active.restTotal"
           :next="nextUp"
+          :new-block="newBlock"
           @add="t.addRest"
           @skip="t.endRest()"
           @end="t.endRest()"
@@ -364,6 +395,7 @@ function close() {
       </Sheet>
       <EquipmentSheet v-model:open="platesOpen" />
       <SessionEditSheet v-model:open="editOpen" />
+      <SessionPlanSheet v-model:open="planOpen" />
     </template>
   </div>
 </template>

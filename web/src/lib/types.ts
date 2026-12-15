@@ -51,6 +51,8 @@ export interface Block {
   kind: BlockKind
   rounds: number
   restSec: number
+  /** Rest before the next block; absent = `defaultRestAfter` (session-plan). */
+  restAfterSec?: number
   items: BlockItem[]
 }
 
