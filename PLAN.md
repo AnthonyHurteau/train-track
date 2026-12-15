@@ -102,12 +102,32 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-13, end of session 12)
+## Status (updated 2026-12-14, session 13)
 
-**Live:** https://d23oni12jikehl.cloudfront.net (AWS account 011809288381, us-east-1, local profile
-`train-track` = SSO AdministratorAccess; the user runs AWS commands themselves). Session 11's deploy and the
-PWA checked out fine on the user's phone. Everything of session 12 is pushed (by the user, up to 3b86a52;
-the deploy's result not seen yet) except this handoff commit.
+**Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers). All on
+main locally, **not pushed** (the user pushes; `pnpm test` green; each task reviewed by a subagent, fixes in):
+- **Badge** for a "Most reps" tie at a heavier weight (`newRecords`). The `ECONNREFUSED localhost:3000` from
+  ExerciseView's test is fixed; a **second, rarer one remains** (~1 full run in 5, under load, 2 errors, not
+  attributable: not `window.fetch`, not navigation/resource loading; present before this session too).
+- **Rest between blocks** (`Block.restAfterSec`, default 90 s, 30 after a warm-up: `restAfterOf` in
+  `session-plan.ts`; block sheet stepper; the rest screen says "Next block"; estimates count it).
+- **Plan sheet** in a session (`SessionPlanSheet.vue`, `overview()` in `lib/session.ts`): every block/exercise,
+  done/now/next, round dots, last time's weight, tap for how-to. Icon pill beside Edit; a "Next" line under the
+  target (`nextInSuperset`) opens it.
+- **Ring** glow no longer clipped (svg `overflow-visible`).
+- **Rest alerts** (Web Push; a live countdown in the notification bar is native-only): `api/src/push.rs`,
+  routes `/api/push*`, worker bin `push` (Lambda `TrainTrack-push`, 128 MB, 15 min, no retries), web
+  `lib/rest-alerts.ts` (Settings switch per device, `alarmSync` in SessionView), `pwa/sw.js` push handlers.
+  Verified end to end locally (headless Chrome → FCM → notification shown). Not tried on iOS yet.
+  **To turn on:** the user runs `pnpm set-vapid-key` (GitHub secret VAPID_PRIVATE_KEY), then deploys; on the
+  phone (installed app) Settings → Rest alerts. Known, accepted: an async invoke delivered twice can buzz
+  twice; two devices racing set/clear can drop one; the private key sits in the worker's env (no SSM rule).
+
+**Next session:**
+1. Ask: did the deploy go through (two Lambdas now; `pnpm build:api` builds both), did `set-vapid-key` work,
+   do rest alerts arrive on the iPhone (locked, other app) and on time; how the plan sheet / Next line / block
+   rest feel in a real workout.
+2. Polish (phase 6) as before; reviewer subagent after each task; then the full-codebase review before phase 5.
 
 **Session 12 (the user's four asks; each task reviewed by a subagent, findings fixed):**
 - **Theme didn't persist**: the account save ran before the view transition's (async) callback, so it sent
