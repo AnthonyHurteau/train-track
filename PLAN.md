@@ -111,8 +111,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 2. **Deploy check:** the user was deploying the security commits (1f2494c, cd34df5, 08bb354) at the end of the
    session, with the new secrets `ADMIN_USERNAME` (= `anthony`, the existing admin) and optional `BUDGET_EMAIL`.
    Ask: green? The pinned actions were first exercised by this run. Then the iPhone rest-alerts check (step 0).
-3. Still open from the review, the user's call: protect `main` (3a: block force-push/deletion), narrowed CDK
-   execution policy (3b).
+3. ~~Protect `main`~~ (3a): GitHub ruleset "Protect main" blocks deleting the default branch (session 14; force
+   push allowed: the user is the only contributor). Narrowed CDK execution policy (3b): the user's call.
 4. Then roadmap step 2, demo mode.
 
 **Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers), then the
