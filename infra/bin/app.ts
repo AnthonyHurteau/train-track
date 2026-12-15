@@ -7,11 +7,17 @@ function required(v: string | undefined, what: string): string {
 }
 
 const app = new App()
+/** A context value as a number (absent = undefined); anything else reaches the stack's check and fails there. */
+function contextNumber(key: string): number | undefined {
+  const v = app.node.tryGetContext(key)
+  return v === undefined ? undefined : Number(v === '' ? NaN : v)
+}
 new TrainTrackStack(app, 'TrainTrack', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-1' },
-  // New AWS accounts have a concurrency quota of 10 and cannot reserve any.
-  // Once your quota is raised, set e.g. `-c reservedConcurrency=5` to cap cost under abuse.
-  reservedConcurrency: Number(app.node.tryGetContext('reservedConcurrency')) || undefined,
+  // Per-function caps on running copies (cost under abuse); default 20 each, override with `-c apiConcurrency=…`
+  // / `-c pushConcurrency=…` (a typo fails the synth). Needs quota ≥ reserved + 100 (raised to 1000).
+  apiConcurrency: contextNumber('apiConcurrency'),
+  pushConcurrency: contextNumber('pushConcurrency'),
   // the built-in admin (GitHub secret ADMIN_USERNAME, or `-c adminUsername=…`): required, so a missing
   // secret fails the deploy rather than making a new, empty built-in admin
   adminUsername: required(process.env.ADMIN_USERNAME || app.node.tryGetContext('adminUsername'), 'ADMIN_USERNAME (the built-in admin; GitHub secret)'),

@@ -24,7 +24,7 @@ Home dumbbell workout tracker. Single user (seeded admin), slick UI, near-zero A
 - Response headers policy: strict CSP, HSTS, frame DENY, nosniff, Referrer-Policy, Permissions-Policy
 - Login lockout counter per user + constant-time failure path
 - CSRF: SameSite=Strict + required `X-Requested-With` on mutations
-- Least-privilege IAM (table-scoped), reserved concurrency cap (~5)
+- Least-privilege IAM (table-scoped), reserved concurrency caps (20 for the API, 20 for the push worker)
 - DynamoDB encryption + PITR, S3 block public access + enforce TLS
 - Input validation on every route (serde + explicit bounds)
 
@@ -102,14 +102,12 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-14, session 13)
+## Status (updated 2026-12-15, session 14)
 
 **Start of next session (handoff, end of session 13):**
-1. **Lambda quota:** the user requested Lambda *Concurrent executions* → 1000 in us-east-1 (Service Quotas,
-   code `L-B99A9384`). Ask whether it was accepted (the user checks: `aws service-quotas get-service-quota
-   --service-code lambda --quota-code L-B99A9384 --region us-east-1 --profile train-track --query Quota.Value`).
-   If 1000: add per-function caps (finding 2b): `-c reservedConcurrency=…` for the API (prop exists, e.g. 20)
-   and a new reserved cap on the push worker (e.g. 20), with stack tests; AWS keeps 100 unreserved.
+1. ~~Lambda quota~~: raised to 1000 (us-east-1); caps in (session 14: `apiConcurrency` / `pushConcurrency`, 20 each,
+   `-c` overrides). The budget now counts usage before credits (`IncludeCredit: false`); checked live
+   (session 14): $1/month, actual + forecast alerts, emailed to the user. Both deploy with the next push.
 2. **Deploy check:** the user was deploying the security commits (1f2494c, cd34df5, 08bb354) at the end of the
    session, with the new secrets `ADMIN_USERNAME` (= `anthony`, the existing admin) and optional `BUDGET_EMAIL`.
    Ask: green? The pinned actions were first exercised by this run. Then the iPhone rest-alerts check (step 0).
@@ -147,7 +145,7 @@ each task reviewed by a subagent, fixes in):
    **Done (session 13):** actions pinned to commits, cargo-lambda pinned; Lambda platform logs at WARN;
    push worker least-privilege; device cookies (a known device has its own lockout, so a stranger can't lock
    the owner out; forgotten on password change/reset/disable); AWS Budget email over $1 (secret
-   BUDGET_EMAIL); the admin's username from the required secret ADMIN_USERNAME (out of the repo). Open: Lambda concurrency quota raise + per-function caps (2b), protect `main`
+   BUDGET_EMAIL); the admin's username from the required secret ADMIN_USERNAME (out of the repo). Quota raised to 1000 (session 14) and per-function caps in (2b: `apiConcurrency` / `pushConcurrency`, 20 each). Open: protect `main`
    (3a), narrowed CDK execution policy (3b), secrets in SSM standard SecureString, custom domain for TLS 1.2+.
 2. **Demo mode** (first polish task): "Try the demo" on the login screen; a fake backend in the client in
    place of `lib/api.ts` (stores and screens unchanged, no request leaves the browser), the real built-in

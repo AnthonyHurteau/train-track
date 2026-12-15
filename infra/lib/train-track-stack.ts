@@ -26,7 +26,13 @@ export function vapidPublicKey(privateKey: string): string {
 }
 
 export interface TrainTrackStackProps extends StackProps {
-  reservedConcurrency?: number
+  /**
+   * How many copies of each function may run at once (reserved concurrency): caps the bill under a flood.
+   * Needs the account's quota ≥ total reserved + 100 (AWS keeps 100 unreserved); raised to 1000 in 2026-12.
+   * API default 20; push worker default 20 (each rest holds one while it sleeps).
+   */
+  apiConcurrency?: number
+  pushConcurrency?: number
   /**
    * The built-in admin, created at its first sign-in; it can't be demoted, disabled or deleted. Deployed
    * from the GitHub secret ADMIN_USERNAME (kept out of the repo). Must stay the name of the existing admin:
@@ -65,6 +71,13 @@ export class TrainTrackStack extends Stack {
     if (!USERNAME.test(adminUsername)) throw new Error(`adminUsername "${adminUsername}": 3 to 32 of a-z, 0-9, '.', '_' or '-'`)
     if (props.adminPasswordHash !== undefined && !props.adminPasswordHash.startsWith('$argon2id$'))
       throw new Error('adminPasswordHash must be an argon2id hash (pnpm set-admin-password); never a password')
+    const cap = (v: number | undefined, what: string) => {
+      const n = v ?? 20
+      if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error(`${what} must be a whole number from 1 to 100`)
+      return n
+    }
+    const apiConcurrency = cap(props.apiConcurrency, 'apiConcurrency')
+    const pushConcurrency = cap(props.pushConcurrency, 'pushConcurrency')
 
     // ── Data ────────────────────────────────────────────────────────────────
     const table = new dynamodb.TableV2(this, 'Table', {
@@ -90,7 +103,7 @@ export class TrainTrackStack extends Stack {
       // billed log ingestion. The API's own logs (JSON, tracing) are kept.
       loggingFormat: lambda.LoggingFormat.JSON,
       systemLogLevelV2: lambda.SystemLogLevel.WARN,
-      reservedConcurrentExecutions: props.reservedConcurrency,
+      reservedConcurrentExecutions: apiConcurrency,
       environment: {
         TABLE_NAME: table.tableName,
         ADMIN_USERNAME: adminUsername,
@@ -125,6 +138,8 @@ export class TrainTrackStack extends Stack {
         memorySize: 128,
         // An alarm is at most 14 min ahead (the API checks).
         timeout: Duration.minutes(15),
+        // Over the cap, async invokes wait in Lambda's queue (dropped after a minute, below).
+        reservedConcurrentExecutions: pushConcurrency,
         loggingFormat: lambda.LoggingFormat.JSON,
         systemLogLevelV2: lambda.SystemLogLevel.WARN,
         environment: {
@@ -289,6 +304,8 @@ export class TrainTrackStack extends Stack {
           budgetType: 'COST',
           timeUnit: 'MONTHLY',
           budgetLimit: { amount: props.budgetUsd ?? 1, unit: 'USD' },
+          // Real usage, before credits: promotional credits would otherwise hide a flood until they run out.
+          costTypes: { includeCredit: false },
         },
         notificationsWithSubscribers: [alert('ACTUAL'), alert('FORECASTED')],
       })

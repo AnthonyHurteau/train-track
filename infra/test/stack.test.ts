@@ -139,6 +139,19 @@ describe('rest alerts', () => {
     for (const h of ['bootstrap', 'push']) expect(fnOf(tpl, h)!.Properties.LoggingConfig).toMatchObject({ LogFormat: 'JSON', SystemLogLevel: 'WARN' })
   })
 
+  it('caps how many copies of each function run at once (cost under a flood)', () => {
+    const tpl = make(PRIVATE)
+    expect(fnOf(tpl, 'bootstrap')!.Properties.ReservedConcurrentExecutions).toBe(20)
+    expect(fnOf(tpl, 'push')!.Properties.ReservedConcurrentExecutions).toBe(20)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
+    fs.writeFileSync(path.join(dir, 'bootstrap'), '')
+    const props = { env: { account: '123456789012', region: 'us-east-1' }, adminUsername: 'coach', apiCodePath: dir, siteAssetPath: dir, vapidPrivateKey: PRIVATE }
+    const custom = Template.fromStack(new TrainTrackStack(new App(), 'T', { ...props, apiConcurrency: 5, pushConcurrency: 3 }))
+    expect(fnOf(custom, 'bootstrap')!.Properties.ReservedConcurrentExecutions).toBe(5)
+    expect(fnOf(custom, 'push')!.Properties.ReservedConcurrentExecutions).toBe(3)
+    for (const bad of [0, 2.5, 101]) expect(() => new TrainTrackStack(new App(), 'T', { ...props, apiConcurrency: bad })).toThrow(/apiConcurrency/)
+  })
+
   it('rejects a malformed key', () => {
     expect(() => make('not-a-key')).toThrow(/vapidPrivateKey/)
   })
@@ -155,10 +168,12 @@ describe('cost alert', () => {
     t.resourceCountIs('AWS::Budgets::Budget', 0)
   })
 
-  it('emails when the month is on its way past $1 (actual or forecast)', () => {
+  it('emails when the month is on its way past $1 of usage (actual or forecast, credits not counted)', () => {
     const tpl = make('me@example.com')
     const [b] = Object.values(tpl.findResources('AWS::Budgets::Budget'))
     expect(b!.Properties.Budget).toMatchObject({ BudgetType: 'COST', TimeUnit: 'MONTHLY', BudgetLimit: { Amount: 1, Unit: 'USD' } })
+    // usage before credits: credits would hide a flood
+    expect(b!.Properties.Budget.CostTypes).toEqual({ IncludeCredit: false })
     const n = b!.Properties.NotificationsWithSubscribers
     expect(n.map((x: { Notification: { NotificationType: string } }) => x.Notification.NotificationType).sort()).toEqual(['ACTUAL', 'FORECASTED'])
     expect(n[0].Subscribers).toEqual([{ SubscriptionType: 'EMAIL', Address: 'me@example.com' }])

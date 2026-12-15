@@ -39,7 +39,7 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
   monthly cost alert's address, an AWS Budget over $1; absent = no budget). AWS credentials are hidden from Claude's sandbox:
   the user runs AWS-authenticated commands themselves.
 - Rest alerts: EventBridge Scheduler is only minute-precise, so a worker Lambda sleeps until the rest ends
-  (polls every 10 s, 6 starts/min/user: the account's Lambda concurrency is 10). Local dev sends real pushes
+  (polls every 10 s, 6 starts/min/user; reserved concurrency 20 each for the API and the worker, account quota 1000). Local dev sends real pushes
   (key in `.data/vapid-key.txt`); the service worker exists only in production builds (`vite build` + preview).
 - `pnpm build:api` = cargo-lambda arm64 build (`bootstrap` + `push`) (installed via `pip3 install cargo-lambda`, bundles zig; never
   `brew install zig`, it compiles LLVM for hours).
