@@ -98,7 +98,13 @@ export function newRecords(logs: SessionLog[], log: SessionLog): { exerciseId: s
     const prev = personalRecords(before, id)
     if (!before.some((l) => setsOf(l, id).length)) continue // first time is not a record
     const now = personalRecords([log], id)
-    const kinds = now.filter((r) => r.value > (prev.find((p) => p.kind === r.kind)?.value ?? 0)).map((r) => r.kind)
+    const beats = (r: Record) => {
+      const p = prev.find((x) => x.kind === r.kind)
+      if (!p || r.value > p.value) return true
+      // Tying "Most reps" at a heavier weight takes the record too.
+      return r.kind === 'reps' && r.value === p.value && (r.set?.weightKg ?? 0) > (p.set?.weightKg ?? 0)
+    }
+    const kinds = now.filter(beats).map((r) => r.kind)
     if (kinds.length) out.push({ exerciseId: id, kinds })
   }
   return out

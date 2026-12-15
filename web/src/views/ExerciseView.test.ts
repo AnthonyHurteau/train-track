@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent } from 'vue'
 import ExerciseView from './ExerciseView.vue'
 import { useLibrary } from '@/stores/library'
+import { useTraining } from '@/stores/training'
 import { mockFetch } from '@/__tests__/helpers'
 import { exercise } from '@/__tests__/fixtures'
 
@@ -21,6 +22,7 @@ async function mountAt(id: string) {
     exercise('abc123', { name: 'Wall sit' }),
   ]
   lib.loaded = true
+  useTraining().logsLoaded = true // Progress loads the logs on mount: no real request
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [

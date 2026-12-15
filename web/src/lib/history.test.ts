@@ -69,6 +69,14 @@ describe('series and records', () => {
     expect(newRecords(logs, logs[2]!)).toEqual([])
     expect(newRecords(logs, logs[1]!)).toEqual([{ exerciseId: 'x', kinds: ['reps', 'volume'] }])
   })
+
+  it('tying most reps at a heavier weight is a record, at the same weight it is not', () => {
+    const before = log('1', at(2026, 11, 3), [{ reps: 12, weightKg: 8 }, { reps: 6, weightKg: 20 }])
+    const heavier = log('2', at(2026, 11, 8), [{ reps: 12, weightKg: 10 }])
+    const same = log('3', at(2026, 11, 8), [{ reps: 12, weightKg: 8 }])
+    expect(newRecords([heavier, before], heavier)).toEqual([{ exerciseId: 'x', kinds: ['reps'] }])
+    expect(newRecords([same, before], same)).toEqual([])
+  })
 })
 
 describe('calendar', () => {
