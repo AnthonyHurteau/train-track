@@ -104,8 +104,22 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-14, session 13)
 
-**Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers). All on
-main locally, **not pushed** (the user pushes; `pnpm test` green; each task reviewed by a subagent, fixes in):
+**Start of next session (handoff, end of session 13):**
+1. **Lambda quota:** the user requested Lambda *Concurrent executions* → 1000 in us-east-1 (Service Quotas,
+   code `L-B99A9384`). Ask whether it was accepted (the user checks: `aws service-quotas get-service-quota
+   --service-code lambda --quota-code L-B99A9384 --region us-east-1 --profile train-track --query Quota.Value`).
+   If 1000: add per-function caps (finding 2b): `-c reservedConcurrency=…` for the API (prop exists, e.g. 20)
+   and a new reserved cap on the push worker (e.g. 20), with stack tests; AWS keeps 100 unreserved.
+2. **Deploy check:** the user was deploying the security commits (1f2494c, cd34df5, 08bb354) at the end of the
+   session, with the new secrets `ADMIN_USERNAME` (= `anthony`, the existing admin) and optional `BUDGET_EMAIL`.
+   Ask: green? The pinned actions were first exercised by this run. Then the iPhone rest-alerts check (step 0).
+3. Still open from the review, the user's call: protect `main` (3a: block force-push/deletion), narrowed CDK
+   execution policy (3b).
+4. Then roadmap step 2, demo mode.
+
+**Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers), then the
+infra security review (roadmap step 1). All pushed by the user at the end of the session (`pnpm test` green;
+each task reviewed by a subagent, fixes in):
 - **Badge** for a "Most reps" tie at a heavier weight (`newRecords`). The `ECONNREFUSED localhost:3000` from
   ExerciseView's test is fixed; a **second, rarer one remains** (~1 full run in 5, under load, 2 errors, not
   attributable: not `window.fetch`, not navigation/resource loading; present before this session too).
@@ -124,8 +138,8 @@ main locally, **not pushed** (the user pushes; `pnpm test` green; each task revi
   twice; two devices racing set/clear can drop one; the private key sits in the worker's env (no SSM rule).
 
 **Roadmap (agreed 2026-12-14, in this order):**
-0. Deploy check (the `TrainTrack-push` Lambda exists = the secret reached the run) + rest alerts on the iPhone
-   (locked, other app, on time). The user pushed session 13 and ran `pnpm set-vapid-key`.
+0. ~~Deploy check~~ (session 13 deployed fine) + rest alerts on the iPhone (locked, other app, on time): still
+   to try.
 1. **Infra security review** (now: a new Lambda, secret and IAM came in): CloudFront headers, IAM scope, Lambda
    / Function URL settings, logs and data exposure, cost under abuse, GitHub OIDC role, the API's auth / CSRF /
    rate limits at the edge, the push worker. AWS-authenticated commands: the user runs them (read-only ones,
@@ -133,7 +147,7 @@ main locally, **not pushed** (the user pushes; `pnpm test` green; each task revi
    **Done (session 13):** actions pinned to commits, cargo-lambda pinned; Lambda platform logs at WARN;
    push worker least-privilege; device cookies (a known device has its own lockout, so a stranger can't lock
    the owner out; forgotten on password change/reset/disable); AWS Budget email over $1 (secret
-   BUDGET_EMAIL). Declined/open: Lambda concurrency quota raise + per-function caps (2b), protect `main`
+   BUDGET_EMAIL); the admin's username from the required secret ADMIN_USERNAME (out of the repo). Open: Lambda concurrency quota raise + per-function caps (2b), protect `main`
    (3a), narrowed CDK execution policy (3b), secrets in SSM standard SecureString, custom domain for TLS 1.2+.
 2. **Demo mode** (first polish task): "Try the demo" on the login screen; a fake backend in the client in
    place of `lib/api.ts` (stores and screens unchanged, no request leaves the browser), the real built-in
