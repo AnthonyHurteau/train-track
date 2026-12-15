@@ -19,6 +19,7 @@ beforeAll(() => {
   const app = new App()
   const stack = new TrainTrackStack(app, 'Test', {
     env: { account: '123456789012', region: 'us-east-1' },
+    adminUsername: 'coach',
     apiCodePath: api,
     siteAssetPath: site,
   })
@@ -72,22 +73,22 @@ describe('API', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
     fs.writeFileSync(path.join(dir, 'bootstrap'), '')
     const make = (adminPasswordHash: string) =>
-      new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, adminPasswordHash })
+      new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, adminUsername: 'coach', apiCodePath: dir, siteAssetPath: dir, adminPasswordHash })
     const hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo'
     const env = Object.values(Template.fromStack(make(hash)).findResources('AWS::Lambda::Function', { Properties: { Handler: 'bootstrap' } }))[0]!.Properties.Environment.Variables
     expect(env.ADMIN_PASSWORD_HASH).toBe(hash)
     expect(() => make('hunter2-my-password')).toThrow(/argon2id/)
   })
 
-  it('names the built-in admin anthony unless told otherwise, and rejects a malformed name', () => {
-    expect(apiFunction()[1].Properties.Environment.Variables.ADMIN_USERNAME).toBe('anthony')
+  it('names the built-in admin as told, and rejects a malformed name', () => {
+    expect(apiFunction()[1].Properties.Environment.Variables.ADMIN_USERNAME).toBe('coach')
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
     fs.writeFileSync(path.join(dir, 'bootstrap'), '')
     const make = (adminUsername: string) =>
       new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, adminUsername })
     const custom = Template.fromStack(make('sam.b'))
     expect(Object.values(custom.findResources('AWS::Lambda::Function', { Properties: { Handler: 'bootstrap' } }))[0]!.Properties.Environment.Variables.ADMIN_USERNAME).toBe('sam.b')
-    for (const bad of ['Anthony', 'ab', 'a b']) expect(() => make(bad), bad).toThrow(/adminUsername/)
+    for (const bad of ['Coach', 'ab', 'a b', '']) expect(() => make(bad), bad).toThrow(/adminUsername/)
   })
 })
 
@@ -98,7 +99,7 @@ describe('rest alerts', () => {
   const make = (vapidPrivateKey?: string) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
     fs.writeFileSync(path.join(dir, 'bootstrap'), '')
-    return Template.fromStack(new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, vapidPrivateKey }))
+    return Template.fromStack(new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, adminUsername: 'coach', apiCodePath: dir, siteAssetPath: dir, vapidPrivateKey }))
   }
   const fnOf = (tpl: Template, handler: string) => Object.values(tpl.findResources('AWS::Lambda::Function', { Properties: { Handler: handler } }))[0]
 
@@ -147,7 +148,7 @@ describe('cost alert', () => {
   const make = (budgetEmail?: string) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
     fs.writeFileSync(path.join(dir, 'bootstrap'), '')
-    return Template.fromStack(new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, budgetEmail }))
+    return Template.fromStack(new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, adminUsername: 'coach', apiCodePath: dir, siteAssetPath: dir, budgetEmail }))
   }
 
   it('none without an address', () => {

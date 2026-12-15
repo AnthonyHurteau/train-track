@@ -69,6 +69,8 @@ jobs:
           # the built-in admin's first password, as an argon2id hash (pnpm set-admin-password); used only
           # until the admin exists
           ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
+          # the built-in admin's username (kept out of the repo); required
+          ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
           # rest alerts' VAPID private key (pnpm set-vapid-key); without it, no alerts
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           # the monthly cost alert's address (over $1); without it, no budget

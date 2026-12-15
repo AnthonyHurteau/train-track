@@ -27,8 +27,12 @@ export function vapidPublicKey(privateKey: string): string {
 
 export interface TrainTrackStackProps extends StackProps {
   reservedConcurrency?: number
-  /** The built-in admin, created at its first sign-in. Default `anthony`. */
-  adminUsername?: string
+  /**
+   * The built-in admin, created at its first sign-in; it can't be demoted, disabled or deleted. Deployed
+   * from the GitHub secret ADMIN_USERNAME (kept out of the repo). Must stay the name of the existing admin:
+   * another one makes a new, empty built-in admin.
+   */
+  adminUsername: string
   /**
    * The argon2id hash of the admin's first password (the GitHub secret ADMIN_PASSWORD_HASH, made by
    * `pnpm set-admin-password`). The admin is created with it at its first sign-in (when no such account
@@ -57,7 +61,7 @@ export interface TrainTrackStackProps extends StackProps {
 export class TrainTrackStack extends Stack {
   constructor(scope: Construct, id: string, props: TrainTrackStackProps) {
     super(scope, id, props)
-    const adminUsername = props.adminUsername ?? 'anthony'
+    const adminUsername = props.adminUsername
     if (!USERNAME.test(adminUsername)) throw new Error(`adminUsername "${adminUsername}": 3 to 32 of a-z, 0-9, '.', '_' or '-'`)
     if (props.adminPasswordHash !== undefined && !props.adminPasswordHash.startsWith('$argon2id$'))
       throw new Error('adminPasswordHash must be an argon2id hash (pnpm set-admin-password); never a password')

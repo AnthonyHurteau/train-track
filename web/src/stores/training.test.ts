@@ -7,7 +7,7 @@ import { useAuth } from './auth'
 import { mockFetch } from '@/__tests__/helpers'
 import { block, exercise, workout, rotations } from '@/__tests__/fixtures'
 
-function setup(user = 'anthony') {
+function setup(user = 'coach') {
   setActivePinia(createPinia())
   useAuth().me = { username: user, mustChangePassword: false }
   const lib = useLibrary()
@@ -25,16 +25,16 @@ describe('training store', () => {
   })
 
   it("a session in progress belongs to who started it: another account on the device doesn't get it", async () => {
-    setup('anthony').t.start('w1')
+    setup('coach').t.start('w1')
     await nextTick()
-    expect(JSON.parse(localStorage.getItem(ACTIVE_KEY)!).user).toBe('anthony')
-    expect(setup('anthony').t.active?.workoutId).toBe('w1')
+    expect(JSON.parse(localStorage.getItem(ACTIVE_KEY)!).user).toBe('coach')
+    expect(setup('coach').t.active?.workoutId).toBe('w1')
     expect(setup('sam').t.active).toBeNull()
   })
 
   it('a session saved before sessions had an owner still resumes', () => {
     localStorage.setItem(ACTIVE_KEY, JSON.stringify({ workoutId: 'w1', startedAt: 1, index: 0, done: {}, restUntil: null, restTotal: 0 }))
-    expect(setup('anthony').t.active?.workoutId).toBe('w1')
+    expect(setup('coach').t.active?.workoutId).toBe('w1')
   })
 
   it('walks the steps, rests between rounds and persists progress', async () => {

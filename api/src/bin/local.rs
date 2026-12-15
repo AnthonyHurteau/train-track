@@ -15,7 +15,7 @@ async fn main() -> anyhow::Result<()> {
 
     let data_dir = std::path::PathBuf::from(std::env::var("TT_DATA_DIR").unwrap_or_else(|_| "../.data".into()));
     let store = Arc::new(FileStore::open(data_dir.join("db.json")).await?);
-    // the built-in admin (deployed: `anthony`, from the stack); local data keeps `admin` unless told otherwise
+    // the built-in admin (deployed: the GitHub secret ADMIN_USERNAME); local data keeps `admin` unless told otherwise
     let admin_username = std::env::var("TT_ADMIN_USERNAME").unwrap_or_else(|_| "admin".into());
     anyhow::ensure!(train_track_api::users::valid_username(&admin_username), "TT_ADMIN_USERNAME {admin_username:?} is not a valid username");
     let config = Config { secure_cookies: false, admin_username, admin_password_hash: None };

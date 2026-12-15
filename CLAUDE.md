@@ -14,7 +14,7 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - `pnpm test` — all tests (`test:api` cargo, `test:web` / `test:infra` vitest)
 - `pnpm --filter web build` — typecheck + build; `cd api && cargo build --bin local`
 - `pnpm --filter web audit:figure` — glitch audit of every animation (draw-order pops, hidden moving limbs); part of `pnpm test`
-- `cd infra && CDK_DEFAULT_ACCOUNT=123456789012 npx cdk synth -q` — synth without an AWS account
+- `cd infra && CDK_DEFAULT_ACCOUNT=123456789012 ADMIN_USERNAME=admin npx cdk synth -q` — synth without an AWS account
 
 ## Rules
 - Run `pnpm test` before every push; all tests must pass. Don't push on a red run.
@@ -28,13 +28,13 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - Vue SFC props can't use `VariantProps<typeof cva>`; declare variant unions explicitly.
 - Mutating requests need header `x-requested-with: train-track` (CSRF guard).
 - Through CloudFront OAC, POST/PUT bodies need `x-amz-content-sha256` (web `lib/api.ts` adds it).
-- Local admin password: `.data/admin-password.txt`. Deployed admin `anthony`: created at its first
+- Local admin password: `.data/admin-password.txt`. Deployed admin (GitHub secret `ADMIN_USERNAME`): created at its first
   sign-in (no DB call at Lambda start) from the GitHub secret `ADMIN_PASSWORD_HASH` (argon2id hash; `pnpm set-admin-password`), no SSM.
 - Infra cost target: under $0.05/month. Nothing with a fixed monthly fee (SSM advanced params, Secrets
   Manager, KMS CMKs, NAT, alarms beyond the free 10, provisioned capacity, WAF). Reset all local data by deleting `.data/`.
 - Deploys: GitHub Actions (`.github/workflows/deploy.yml`) on push to main, via OIDC into the role from the
   `TrainTrackGitHub` stack (`infra/bin/github.ts`, `pnpm --filter infra deploy:github`, deployed once by hand).
-  Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `ADMIN_PASSWORD_HASH`, `VAPID_PRIVATE_KEY` (rest alerts;
+  Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `VAPID_PRIVATE_KEY` (rest alerts;
   `pnpm set-vapid-key`, once: a new key drops every device's subscription; absent = no alerts, no worker), `BUDGET_EMAIL` (optional: the
   monthly cost alert's address, an AWS Budget over $1; absent = no budget). AWS credentials are hidden from Claude's sandbox:
   the user runs AWS-authenticated commands themselves.

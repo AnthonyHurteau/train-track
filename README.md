@@ -20,7 +20,8 @@ Reset everything: stop the API and delete `.data/`.
 GitHub Actions deploys every push to `main` (`.github/workflows/deploy.yml`). Once, before the first deploy:
 
 ```sh
-pnpm set-admin-password   # choose the admin's first password; only its hash goes to the GitHub secret ADMIN_PASSWORD_HASH
+gh secret set ADMIN_USERNAME   # the built-in admin's username
+pnpm set-admin-password       # choose the admin's first password; only its hash goes to the GitHub secret ADMIN_PASSWORD_HASH
 ```
 
-The first boot creates the admin `anthony` with it; you choose a new password at the first sign-in.
+The first sign-in creates that admin with it; you choose a new password at the first sign-in.

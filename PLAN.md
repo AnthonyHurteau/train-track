@@ -12,7 +12,7 @@ Home dumbbell workout tracker. Single user (seeded admin), slick UI, near-zero A
 | DB | DynamoDB, on-demand, single table, PITR on |
 | Infra | AWS CDK (TypeScript), `us-east-1`, CloudFront default domain |
 | Edge | CloudFront → S3 (OAC) for `/*`, CloudFront → Lambda Function URL (OAC, `AWS_IAM` auth) for `/api/*`. No API Gateway, no CORS |
-| Auth | Username + password, argon2id. Opaque 32-byte token in `__Host-session` cookie (HttpOnly, Secure, SameSite=Strict); SHA-256 of token stored in DynamoDB with TTL. No sign-up. Admin `anthony` created at its first sign-in from an argon2id hash (GitHub secret `ADMIN_PASSWORD_HASH`), changed at first sign-in |
+| Auth | Username + password, argon2id. Opaque 32-byte token in `__Host-session` cookie (HttpOnly, Secure, SameSite=Strict); SHA-256 of token stored in DynamoDB with TTL. No sign-up. Admin (GitHub secret `ADMIN_USERNAME`) created at its first sign-in from an argon2id hash (GitHub secret `ADMIN_PASSWORD_HASH`), changed at first sign-in |
 | Units | kg |
 | Difficulty | 0–5 slider, green → red gradient |
 | Animations | Data-driven SVG rigged figure (joint keyframes + tempo), stylised and polished; front/back muscle map |
@@ -223,7 +223,7 @@ ignored.
 
 **Session 11: nothing at Lambda start.** The deployed admin used to be ensured on every cold start (a
 profile read, an unconditional account-list write that reset its `createdAt`, and a redundant
-`ensure_program`). Now the login route creates it at the first sign-in as `anthony` when no such profile
+`ensure_program`). Now the login route creates it at the first sign-in as the built-in admin when no such profile
 exists (`seed::admin_from_hash`, `Config.admin_password_hash`, CreateOnly), and the cold start only checks
 the hash's form. Local dev still creates `admin` at server start (password file).
 
@@ -270,7 +270,7 @@ Session 9 shipped (the user reviewed the visual items as they went; all on main,
   30-day rollback buffer). OIDC role from the `TrainTrackGitHub` stack trusts GitHub's **immutable subject**
   `repo:AnthonyHurteau@32672844/train-track@1492004315:ref:refs/heads/main` (no GitHub environment: it
   would change the subject). Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `ADMIN_PASSWORD_HASH`.
-- Admin seed: stack prop `adminUsername` (default `anthony`, validated), `adminPasswordHash` from the env
+- Admin seed: stack prop `adminUsername` (GitHub secret `ADMIN_USERNAME`, required, validated), `adminPasswordHash` from the env
   (argon2id only, else synth fails); `pnpm set-admin-password` (hashes locally via bin `hash-password`, sets the
   secret; interactive, run in the user's own terminal). Local dev keeps `admin` (`TT_ADMIN_USERNAME`).
 - Sessions (the user asked): 30 days idle (sliding), 180 days absolute; offered to drop/raise the cap, no answer.

@@ -108,17 +108,17 @@ mod tests {
     async fn creates_the_admin_from_a_hash_once() {
         let store = MemoryStore::default();
         let hash = hash_password("correct-horse-battery").unwrap();
-        let p = admin_from_hash(&store, "anthony", &hash).await.unwrap().unwrap();
+        let p = admin_from_hash(&store, "coach", &hash).await.unwrap().unwrap();
         assert!(verify_password("correct-horse-battery", p["passwordHash"].as_str().unwrap()));
         assert_eq!(p["mustChangePassword"], true);
-        let listed = store.get("USERS", "USER#anthony").await.unwrap().unwrap();
+        let listed = store.get("USERS", "USER#coach").await.unwrap().unwrap();
         assert_eq!(listed["createdAt"], p["createdAt"], "listed with the accounts");
 
         // once it exists, it is never touched again (a different hash is ignored, the listing kept)
         let other = hash_password("something-else-entirely").unwrap();
-        let p = admin_from_hash(&store, "anthony", &other).await.unwrap().unwrap();
+        let p = admin_from_hash(&store, "coach", &other).await.unwrap().unwrap();
         assert!(verify_password("correct-horse-battery", p["passwordHash"].as_str().unwrap()));
-        assert_eq!(store.get("USERS", "USER#anthony").await.unwrap().unwrap(), listed);
+        assert_eq!(store.get("USERS", "USER#coach").await.unwrap().unwrap(), listed);
     }
 
     #[test]
