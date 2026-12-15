@@ -24,7 +24,7 @@ impl H {
             "passwordHash": hash_password("pw-for-tests-123").unwrap()}) else { unreachable!() };
         store.put(p, PutMode::Overwrite).await.unwrap();
         ensure_program(store.as_ref(), "admin").await.unwrap();
-        let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }) };
+        let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }), push: None };
         let mut h = H { state, token: String::new() };
         let res = h.raw(Method::POST, "/api/auth/login", Some(json!({"username": "admin", "password": "pw-for-tests-123"})), false).await;
         assert_eq!(res.0, StatusCode::OK);

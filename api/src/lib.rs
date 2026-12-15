@@ -3,6 +3,7 @@ pub mod error;
 pub mod library;
 pub mod model;
 pub mod preferences;
+pub mod push;
 pub mod routes;
 pub mod seed;
 pub mod store;
@@ -28,10 +29,19 @@ impl Config {
     }
 }
 
+/// Rest alerts (`push`), when a VAPID key is configured.
+#[derive(Clone)]
+pub struct PushState {
+    /// The VAPID public key, for browsers to subscribe with.
+    pub public_key: String,
+    pub waker: Arc<dyn push::Waker>,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub store: Arc<dyn Store>,
     pub config: Arc<Config>,
+    pub push: Option<PushState>,
 }
 
 pub fn app(state: AppState) -> axum::Router {

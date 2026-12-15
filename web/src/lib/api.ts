@@ -11,7 +11,12 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `keepalive`: the request outlives the page (sent as the app goes to the background). */
+export interface RequestOptions {
+  keepalive?: boolean
+}
+
+async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { 'x-requested-with': 'train-track' }
   const payload = body === undefined ? undefined : JSON.stringify(body)
   if (payload !== undefined) {
@@ -23,6 +28,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers,
     body: payload,
     credentials: 'same-origin',
+    ...(opts.keepalive ? { keepalive: true } : {}),
   })
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
@@ -36,7 +42,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   get: <T>(p: string) => request<T>('GET', p),
   post: <T>(p: string, b?: unknown) => request<T>('POST', p, b ?? {}),
-  put: <T>(p: string, b: unknown) => request<T>('PUT', p, b),
+  put: <T>(p: string, b: unknown, o?: RequestOptions) => request<T>('PUT', p, b, o),
   patch: <T>(p: string, b: unknown) => request<T>('PATCH', p, b),
-  del: <T>(p: string) => request<T>('DELETE', p),
+  del: <T>(p: string, o?: RequestOptions) => request<T>('DELETE', p, undefined, o),
 }

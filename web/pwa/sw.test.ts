@@ -63,7 +63,13 @@ function boot(source: string) {
     location: new URL(ORIGIN),
     addEventListener: (type: string, h: Handler) => (handlers[type] = h),
     skipWaiting: vi.fn(),
-    clients: { claim: vi.fn(async () => {}) },
+    clients: {
+      claim: vi.fn(async () => {}),
+      windows: [] as { url: string; focus: ReturnType<typeof vi.fn> }[],
+      matchAll: vi.fn(async () => self.clients.windows),
+      openWindow: vi.fn(async () => {}),
+    },
+    registration: { showNotification: vi.fn(async () => {}) },
   }
   const fetch = vi.fn(async (req: Request) => new Response(`network ${new URL(req.url).pathname}`))
   // Request in node needs absolute URLs: the worker's are root-relative
@@ -86,7 +92,7 @@ function boot(source: string) {
     handlers.fetch!({ request: req, respondWith: (r: Promise<Response>) => (res = r) })
     return res ? (await res).text() : 'passthrough'
   }
-  return { self, stores, fetch, wait, request }
+  return { self, stores, fetch, wait, request, handlers }
 }
 
 describe('sw.js', () => {
@@ -140,6 +146,28 @@ describe('sw.js', () => {
     const page = sw.request('/', { mode: 'navigate' })
     await vi.advanceTimersByTimeAsync(3000)
     expect(await page).toBe('cached /index.html')
+  })
+
+  it("a push shows the rest alert (one at a time), whatever it carries", async () => {
+    await sw.wait('push', { json: () => ({ title: "Rest's over", body: 'Next: Floor press', tag: 'rest', url: '/session' }) })
+    expect(sw.self.registration.showNotification).toHaveBeenCalledWith("Rest's over", expect.objectContaining({ body: 'Next: Floor press', tag: 'rest', renotify: true, data: { url: '/session' } }))
+    await sw.wait('push', { json: () => { throw new Error('not json') } })
+    expect(sw.self.registration.showNotification).toHaveBeenLastCalledWith("Rest's over", expect.objectContaining({ body: '', tag: 'rest' }))
+  })
+
+  it('tapping the alert brings the app back, or opens it on the session', async () => {
+    const click = (data: unknown) => {
+      let p: Promise<unknown> = Promise.resolve()
+      sw.handlers.notificationclick!({ notification: { close: vi.fn(), data }, waitUntil: (x: Promise<unknown>) => (p = x) })
+      return p
+    }
+    await click({ url: '/session' })
+    expect(sw.self.clients.openWindow).toHaveBeenCalledWith(`${ORIGIN}/session`)
+    const win = { url: `${ORIGIN}/history`, focus: vi.fn() }
+    sw.self.clients.windows.push(win)
+    await click({ url: '/session' })
+    expect(win.focus).toHaveBeenCalledOnce()
+    expect(sw.self.clients.openWindow).toHaveBeenCalledOnce()
   })
 
   it('a page asks the waiting version to take over', async () => {

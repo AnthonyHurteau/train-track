@@ -7,6 +7,7 @@ import { PlanEditor, planOf, stepsOf, type Live, type PlanBlock } from '@/lib/se
 import type { LoggedSet, PlateInventory, Rotations, SessionLog } from '@/lib/types'
 import { useAuth } from './auth'
 import { useLibrary } from './library'
+import { clearAlarm } from '@/lib/rest-alerts'
 
 export interface ActiveSession {
   workoutId: string
@@ -80,6 +81,8 @@ export const useTraining = defineStore('training', () => {
   }
 
   function start(workoutId: string) {
+    // a rest left pending in an earlier session (left with "keep it for later") won't end here: no alert
+    if (active.value?.restUntil) void clearAlarm()
     active.value = { workoutId, startedAt: Math.floor(Date.now() / 1000), index: 0, done: {}, restUntil: null, restTotal: 0, user: auth.me?.username }
   }
 
@@ -122,6 +125,7 @@ export const useTraining = defineStore('training', () => {
   }
 
   function discard() {
+    if (active.value?.restUntil) void clearAlarm()
     active.value = null
   }
 

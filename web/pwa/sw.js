@@ -57,3 +57,34 @@ async function page(req) {
     throw e
   }
 }
+
+// ── Rest alerts (api/src/push.rs): "rest's over" while the app isn't in front ───────────────────────
+self.addEventListener('push', (event) => {
+  let msg = {}
+  try {
+    msg = event.data ? event.data.json() : {}
+  } catch {}
+  event.waitUntil(
+    self.registration.showNotification(msg.title || "Rest's over", {
+      body: msg.body || '',
+      // one at a time: a newer one replaces it, and still buzzes
+      tag: msg.tag || 'rest',
+      renotify: true,
+      icon: '/icons/icon-192.png',
+      vibrate: [200, 100, 200],
+      data: { url: msg.url || '/session' },
+    }),
+  )
+})
+
+// Tapping it brings the app back (where it was), or opens it on the session.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const url = new URL(event.notification.data?.url || '/session', self.location.origin).href
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => {
+      const open = all.find((c) => new URL(c.url).origin === self.location.origin)
+      return open ? open.focus() : self.clients.openWindow(url)
+    }),
+  )
+})

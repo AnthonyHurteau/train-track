@@ -3,14 +3,16 @@
  * The user menu: the one place for settings. An avatar button (Home header) opens a sheet with the
  * look (theme mode, accent palette), the equipment (plates editor) and the account.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { motion } from 'motion-v'
-import { Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sun, Users } from 'lucide-vue-next'
+import { BellRing, Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sun, Users } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import EquipmentSheet from '@/components/EquipmentSheet.vue'
+import Switch from '@/components/ui/Switch.vue'
+import { alertStatus, disableAlerts, enableAlerts, type AlertStatus } from '@/lib/rest-alerts'
 import { ACCENTS, useTheme, type AccentId, type ThemeMode } from '@/lib/theme'
 import { formatKg } from '@/lib/plates'
 import { useAuth } from '@/stores/auth'
@@ -42,6 +44,39 @@ const equipment = computed(() => {
   const fixed = (inv.fixed ?? []).reduce((n, f) => n + f.count, 0)
   return `Handle ${formatKg(inv.handleKg)} kg · ${plates} plate${plates === 1 ? '' : 's'}` + (fixed ? ` · ${fixed} fixed` : '')
 })
+
+/** Rest alerts on this device: looked up each time the menu opens (permission can change outside the app). */
+const alerts = ref<AlertStatus | null>(null)
+const alertsBusy = ref(false)
+const alertsError = ref('')
+watch(open, async (o) => {
+  if (!o) return
+  alertsError.value = ''
+  alerts.value = await alertStatus().catch(() => 'unavailable' as const)
+})
+const alertsOn = computed({
+  get: () => alerts.value === 'on',
+  set: async (on: boolean) => {
+    alertsBusy.value = true
+    alertsError.value = ''
+    try {
+      alerts.value = on ? await enableAlerts(name.value) : await disableAlerts()
+      if (on && alerts.value === 'off') alertsError.value = 'Notifications weren’t allowed.'
+    } catch {
+      alertsError.value = 'Couldn’t turn them on. Try again.'
+    } finally {
+      alertsBusy.value = false
+    }
+  },
+})
+const ALERT_TEXT: Record<AlertStatus, string> = {
+  on: 'A notification when a rest is over, even with the phone locked',
+  off: 'A notification when a rest is over, even with the phone locked',
+  install: 'Add the app to your Home Screen first (Share, then Add to Home Screen), and open it from there',
+  denied: 'Notifications are blocked for this app: allow them in your phone’s settings',
+  unsupported: 'This browser can’t show them',
+  unavailable: 'Not available here yet',
+}
 
 /** Hand over to another sheet once this one has slid away, so they don't stack. */
 function then(go: () => void) {
@@ -139,6 +174,17 @@ async function logout() {
           </span>
           <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
         </button>
+      </section>
+
+      <section aria-labelledby="menu-alerts">
+        <h3 id="menu-alerts" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Rest alerts</h3>
+        <div v-if="alerts === 'on' || alerts === 'off'" :class="alertsBusy && 'pointer-events-none opacity-60'">
+          <Switch v-model="alertsOn" label="Rest’s over" :hint="ALERT_TEXT[alerts]" />
+        </div>
+        <p v-else-if="alerts" class="flex items-start gap-3 rounded-2xl bg-surface p-3 text-sm text-fg-muted ring-1 ring-border">
+          <BellRing class="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {{ ALERT_TEXT[alerts] }}
+        </p>
+        <p v-if="alertsError" class="mt-2 text-sm text-danger" role="alert">{{ alertsError }}</p>
       </section>
 
       <section aria-labelledby="menu-account">

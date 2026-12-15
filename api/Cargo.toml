@@ -12,13 +12,22 @@ name = "hash-password"
 path = "src/bin/hash_password.rs"
 
 [[bin]]
+name = "vapid-keys"
+path = "src/bin/vapid_keys.rs"
+
+[[bin]]
+name = "push"
+path = "src/bin/push.rs"
+required-features = ["aws"]
+
+[[bin]]
 name = "bootstrap"
 path = "src/bin/bootstrap.rs"
 required-features = ["aws"]
 
 [features]
 default = []
-aws = ["dep:lambda_http", "dep:aws-config", "dep:aws-sdk-dynamodb", "dep:serde_dynamo"]
+aws = ["dep:lambda_http", "dep:aws-config", "dep:aws-sdk-dynamodb", "dep:serde_dynamo", "dep:aws-sdk-lambda"]
 
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
@@ -38,11 +47,17 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1", features = ["v4"] }
 tower-http = { version = "0.6", features = ["trace", "limit"] }
+# Web Push (rest alerts): RFC 8291 payload encryption + RFC 8292 VAPID, and the request to the push service.
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+hkdf = "0.12"
+aes-gcm = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 
 lambda_http = { version = "0.14", optional = true }
 aws-config = { version = "1", optional = true, features = ["behavior-version-latest"] }
 aws-sdk-dynamodb = { version = "1", optional = true }
 serde_dynamo = { version = "4", optional = true, features = ["aws-sdk-dynamodb+1"] }
+aws-sdk-lambda = { version = "1", optional = true }
 
 [profile.release]
 opt-level = 3

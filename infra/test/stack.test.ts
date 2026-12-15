@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { App } from 'aws-cdk-lib'
 import { Match, Template } from 'aws-cdk-lib/assertions'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { TrainTrackStack } from '../lib/train-track-stack.js'
+import { TrainTrackStack, vapidPublicKey } from '../lib/train-track-stack.js'
 
 let t: Template
 
@@ -88,6 +88,45 @@ describe('API', () => {
     const custom = Template.fromStack(make('sam.b'))
     expect(Object.values(custom.findResources('AWS::Lambda::Function', { Properties: { Handler: 'bootstrap' } }))[0]!.Properties.Environment.Variables.ADMIN_USERNAME).toBe('sam.b')
     for (const bad of ['Anthony', 'ab', 'a b']) expect(() => make(bad), bad).toThrow(/adminUsername/)
+  })
+})
+
+describe('rest alerts', () => {
+  // RFC 8291 Appendix A's server key pair
+  const PRIVATE = 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'
+  const PUBLIC = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8'
+  const make = (vapidPrivateKey?: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
+    fs.writeFileSync(path.join(dir, 'bootstrap'), '')
+    return Template.fromStack(new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, apiCodePath: dir, siteAssetPath: dir, vapidPrivateKey }))
+  }
+  const fnOf = (tpl: Template, handler: string) => Object.values(tpl.findResources('AWS::Lambda::Function', { Properties: { Handler: handler } }))[0]
+
+  it('derives the public key browsers subscribe with', () => {
+    expect(vapidPublicKey(PRIVATE)).toBe(PUBLIC)
+  })
+
+  it('no key: no worker, the API offers none', () => {
+    expect(fnOf(t, 'push')).toBeUndefined()
+    expect(apiFunction()[1].Properties.Environment.Variables.VAPID_PUBLIC_KEY).toBeUndefined()
+  })
+
+  it('a worker that sleeps cheaply, never retries, and alone holds the private key', () => {
+    const tpl = make(PRIVATE)
+    const push = fnOf(tpl, 'push')!.Properties
+    expect(push).toMatchObject({ FunctionName: 'T-push', MemorySize: 128, Timeout: 900, Architectures: ['arm64'] })
+    expect(push.Environment.Variables.VAPID_PRIVATE_KEY).toBe(PRIVATE)
+    expect(JSON.stringify(push.Environment.Variables.PUSH_SUBJECT)).toMatch(/DomainName/)
+    tpl.hasResourceProperties('AWS::Lambda::EventInvokeConfig', { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 })
+    const api = fnOf(tpl, 'bootstrap')!.Properties.Environment.Variables
+    expect(api).toMatchObject({ VAPID_PUBLIC_KEY: PUBLIC, PUSH_FUNCTION: 'T-push' })
+    expect(JSON.stringify(api)).not.toContain(PRIVATE)
+    // the API may invoke it (by name: no reference, which would make a cycle with the site)
+    expect(JSON.stringify(tpl.findResources('AWS::IAM::Policy'))).toMatch(/lambda:InvokeFunction.*function:T-push/)
+  })
+
+  it('rejects a malformed key', () => {
+    expect(() => make('not-a-key')).toThrow(/vapidPrivateKey/)
   })
 })
 

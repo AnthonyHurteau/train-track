@@ -30,7 +30,7 @@ impl Harness {
         });
         store.put(obj(profile), PutMode::Overwrite).await.unwrap();
         let config = Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None };
-        let state = AppState { store: store.clone(), config: Arc::new(config) };
+        let state = AppState { store: store.clone(), config: Arc::new(config), push: None };
         Self { store, state }
     }
 
@@ -393,7 +393,7 @@ async fn ensure_admin_seeds_once_and_password_works() {
     assert!(!profile.values().any(|v| v.as_str() == Some(password)), "plaintext not stored");
     assert_eq!(profile["mustChangePassword"], true);
 
-    let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }) };
+    let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }), push: None };
     let res = app(state)
         .oneshot(req(Method::POST, "/api/auth/login", None, Some(json!({"username": "admin", "password": password}))))
         .await
@@ -405,7 +405,7 @@ async fn ensure_admin_seeds_once_and_password_works() {
 fn deployed(hash: Option<String>) -> (Arc<MemoryStore>, AppState) {
     let store = Arc::new(MemoryStore::new());
     let config = Config { secure_cookies: false, admin_username: "anthony".into(), admin_password_hash: hash };
-    (store.clone(), AppState { store, config: Arc::new(config) })
+    (store.clone(), AppState { store, config: Arc::new(config), push: None })
 }
 
 async fn login_as(state: &AppState, username: &str, password: &str) -> StatusCode {

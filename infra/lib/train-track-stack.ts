@@ -1,6 +1,7 @@
+import { createECDH } from 'node:crypto'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
+import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
 import type { Construct } from 'constructs'
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront'
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins'
@@ -16,6 +17,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 /** The same rule as the API's usernames: 3 to 32 of a-z, 0-9, `.`, `_`, `-`, starting with a letter or digit. */
 export const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/
 
+/** The uncompressed public point of a base64url P-256 private key, base64url (what browsers subscribe with). */
+export function vapidPublicKey(privateKey: string): string {
+  const ecdh = createECDH('prime256v1')
+  ecdh.setPrivateKey(Buffer.from(privateKey, 'base64url'))
+  return ecdh.getPublicKey().toString('base64url')
+}
+
 export interface TrainTrackStackProps extends StackProps {
   reservedConcurrency?: number
   /** The built-in admin, created at its first sign-in. Default `anthony`. */
@@ -27,8 +35,14 @@ export interface TrainTrackStackProps extends StackProps {
    * configuration and the (private) template.
    */
   adminPasswordHash?: string
+  /**
+   * Rest alerts: the VAPID private key (the GitHub secret VAPID_PRIVATE_KEY, made by `pnpm set-vapid-key`).
+   * Without it there is no push worker and the app offers no alerts.
+   */
+  vapidPrivateKey?: string
   /** Overridable for tests; default to the real build outputs. */
   apiCodePath?: string
+  pushCodePath?: string
   siteAssetPath?: string
 }
 
@@ -73,6 +87,49 @@ export class TrainTrackStack extends Stack {
       }),
     })
     table.grantReadWriteData(fn)
+
+    // ── Rest alerts ─────────────────────────────────────────────────────────
+    // A worker per rest, invoked asynchronously by the API: it sleeps until the rest is over (checking
+    // every 10 s that it still stands), then sends a Web Push. Sleeping at 128 MB costs ~1 GB-s per 8 s:
+    // the free tier's 400k GB-s a month is tens of thousands of rests. EventBridge Scheduler would be
+    // simpler but promises its timing only to the minute.
+    let pushFn: lambda.Function | undefined
+    if (props.vapidPrivateKey) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(props.vapidPrivateKey)) throw new Error('vapidPrivateKey must be a base64url P-256 key (pnpm set-vapid-key)')
+      // A fixed name, so the API refers to it by name and ARN without a reference: the worker's contact
+      // address is the site's URL, and the site depends on the API (a reference would make a cycle).
+      const pushName = `${this.stackName}-push`
+      pushFn = new lambda.Function(this, 'Push', {
+        functionName: pushName,
+        runtime: lambda.Runtime.PROVIDED_AL2023,
+        architecture: lambda.Architecture.ARM_64,
+        handler: 'push', // any name: the binary is `bootstrap`; this tells it apart from the API in tests
+        // Built by `pnpm build:api` (the `push` bin).
+        code: lambda.Code.fromAsset(props.pushCodePath ?? props.apiCodePath ?? path.join(root, 'api/target/lambda/push')),
+        memorySize: 128,
+        // An alarm is at most 14 min ahead (the API checks).
+        timeout: Duration.minutes(15),
+        environment: {
+          TABLE_NAME: table.tableName,
+          VAPID_PRIVATE_KEY: props.vapidPrivateKey,
+          RUST_LOG: 'info',
+        },
+        logGroup: new logs.LogGroup(this, 'PushLogs', {
+          retention: logs.RetentionDays.ONE_MONTH,
+          removalPolicy: RemovalPolicy.DESTROY,
+        }),
+      })
+      // A late alert is useless: no retries, and drop it if it waited a minute in the queue.
+      pushFn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.seconds(60) })
+      table.grantReadWriteData(pushFn)
+      fn.addToRolePolicy(new iam.PolicyStatement({
+        actions: ['lambda:InvokeFunction'],
+        resources: [this.formatArn({ service: 'lambda', resource: 'function', resourceName: pushName, arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
+      }))
+      // The API only hands out the public key; the private one stays with the worker.
+      fn.addEnvironment('VAPID_PUBLIC_KEY', vapidPublicKey(props.vapidPrivateKey))
+      fn.addEnvironment('PUSH_FUNCTION', pushName)
+    }
 
     // IAM auth: only CloudFront (signing via OAC) can invoke the URL.
     const fnUrl = fn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.AWS_IAM })
@@ -190,6 +247,9 @@ export class TrainTrackStack extends Stack {
       memoryLimit: 256,
     })
     shell.node.addDependency(hashedAssets) // the new index.html only goes live once its assets are there
+
+    // VAPID `sub`: who push services can reach about these pushes; the app's own address.
+    pushFn?.addEnvironment('PUSH_SUBJECT', `https://${distribution.distributionDomainName}`)
 
     new CfnOutput(this, 'Url', { value: `https://${distribution.distributionDomainName}` })
   }

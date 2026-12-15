@@ -6,6 +6,7 @@ import './styles/main.css'
 import { linkAccount, unlinkAccount } from './lib/theme'
 import { useAuth } from './stores/auth'
 import { registerServiceWorker } from './lib/pwa'
+import { refreshSubscription } from './lib/rest-alerts'
 
 const pinia = createPinia()
 createApp(App).use(pinia).use(router).mount('#app')
@@ -15,6 +16,11 @@ const auth = useAuth(pinia)
 watch(
   () => auth.me?.username,
   (user) => (user ? void linkAccount() : unlinkAccount()),
+)
+// Rest alerts: remind the server of this device's subscription (it drops ones a push service calls gone).
+watch(
+  () => auth.me?.username,
+  (user) => user && void refreshSubscription(user).catch(() => {}),
 )
 
 // Another account signing in in this tab without a sign-out first (an expired session, say): start the

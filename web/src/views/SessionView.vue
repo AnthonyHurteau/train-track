@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Session mode: one step at a time through the workout, logging sets, resting in between. */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useWakeLock } from '@vueuse/core'
+import { useEventListener, useWakeLock } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
 import { Check, ChevronLeft, ChevronRight, Dumbbell, History, ListOrdered, ListPlus, PlayCircle, SkipForward, Timer, TrendingUp, X } from 'lucide-vue-next'
@@ -28,6 +28,7 @@ import SessionPlanSheet from '@/components/session/SessionPlanSheet.vue'
 import { dumbbellsUsed, formatKg } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
+import { alarmSync, alertStatus, alertsOn } from '@/lib/rest-alerts'
 import type { LoggedSet, SessionLog } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
 
@@ -148,6 +149,24 @@ const newBlock = computed(() => {
   const prev = a ? t.steps[a.index - 1] : undefined
   return !!prev && prev.block !== t.steps[a!.index]?.block
 })
+
+/**
+ * Rest alerts (when on for this device): the server sends "rest's over" if the app isn't in front by
+ * then. Kept in step with the rest (±15 s, skip) and with the app going to the background and back.
+ */
+const alarm = alarmSync({
+  enabled: () => alertsOn.value,
+  rest: () => {
+    const n = nextUp.value
+    const names = n.map((x) => x.name).join(' + ')
+    const body = n.length ? `Next: ${names}${n.length === 1 ? ` · ${n[0]!.detail}` : ''}` : ''
+    return { until: t.active?.restUntil ?? null, title: newBlock.value ? 'Rest’s over · next block' : 'Rest’s over', body: body.slice(0, 200) }
+  },
+})
+void alertStatus().catch(() => {})
+watch([() => t.active?.restUntil, alertsOn], () => alarm.sync())
+useEventListener(document, 'visibilitychange', () => alarm.sync())
+onUnmounted(() => alarm.stop())
 
 /** How to do one of the coming exercises, opened from the rest screen; the rest keeps counting. */
 const infoIndex = ref<number | null>(null)

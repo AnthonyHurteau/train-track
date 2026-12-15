@@ -11,4 +11,6 @@ new TrainTrackStack(app, 'TrainTrack', {
   adminUsername: app.node.tryGetContext('adminUsername') ?? 'anthony',
   // its first password, as an argon2id hash (GitHub secret ADMIN_PASSWORD_HASH); needed until it exists
   adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || undefined,
+  // rest alerts: the VAPID private key (GitHub secret VAPID_PRIVATE_KEY, pnpm set-vapid-key); none = no alerts
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || undefined,
 })

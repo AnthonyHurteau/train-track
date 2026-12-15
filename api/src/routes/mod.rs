@@ -2,6 +2,7 @@ mod admin;
 mod auth;
 mod library;
 mod preferences;
+mod push;
 mod tracking;
 
 use crate::error::ApiError;
@@ -25,7 +26,8 @@ pub fn router(state: AppState) -> Router {
         .merge(admin::router())
         .merge(library::router())
         .merge(tracking::router())
-        .merge(preferences::router());
+        .merge(preferences::router())
+        .merge(push::router());
 
     Router::new()
         .nest("/api", api)

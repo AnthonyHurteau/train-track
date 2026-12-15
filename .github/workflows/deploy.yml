@@ -66,6 +66,8 @@ jobs:
           # the built-in admin's first password, as an argon2id hash (pnpm set-admin-password); used only
           # until the admin exists
           ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
+          # rest alerts' VAPID private key (pnpm set-vapid-key); without it, no alerts
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
         run: npx cdk deploy TrainTrack --require-approval never --ci
       # CDK never deletes old assets from the bootstrap bucket. gc tags the ones no stack uses and deletes
       # them once unused for 30 days (so a rollback within a month still finds them). No container images,

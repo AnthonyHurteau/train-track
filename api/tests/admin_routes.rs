@@ -31,7 +31,7 @@ impl H {
         let sink = Sink(Default::default());
         ensure_admin(store.as_ref(), &sink, "admin").await.unwrap();
         let admin_pw = sink.0.lock().unwrap().clone();
-        let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }) };
+        let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }), push: None };
         H { state, admin_pw }
     }
 

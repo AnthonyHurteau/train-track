@@ -3,7 +3,8 @@
 use std::sync::Arc;
 use train_track_api::seed::valid_admin_hash;
 use train_track_api::store::dynamo::DynamoStore;
-use train_track_api::{app, AppState, Config};
+use train_track_api::push::LambdaWaker;
+use train_track_api::{app, AppState, Config, PushState};
 
 fn env(name: &str) -> anyhow::Result<String> {
     std::env::var(name).map_err(|_| anyhow::anyhow!("missing env var {name}"))
@@ -27,6 +28,15 @@ async fn main() -> Result<(), lambda_http::Error> {
     }
     let config = Config { secure_cookies: true, admin_username, admin_password_hash };
 
-    let state = AppState { store, config: Arc::new(config) };
+    // Rest alerts, when the stack has a VAPID key (GitHub secret VAPID_PRIVATE_KEY, `pnpm set-vapid-key`):
+    // the API only hands out the public key and starts the worker, which alone holds the private one.
+    let push = match std::env::var("VAPID_PUBLIC_KEY").ok().filter(|k| !k.is_empty()) {
+        None => None,
+        Some(public_key) => {
+            let waker = Arc::new(LambdaWaker { client: aws_sdk_lambda::Client::new(&aws), function: env("PUSH_FUNCTION")? });
+            Some(PushState { public_key, waker })
+        }
+    };
+    let state = AppState { store, config: Arc::new(config), push };
     lambda_http::run(app(state)).await
 }

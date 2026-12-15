@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, ApiError } from '@/lib/api'
 import { ACTIVE_KEY } from '@/lib/session'
+import { clearAlarm, forgetDevice } from '@/lib/rest-alerts'
 
 export interface Me {
   username: string
@@ -35,6 +36,9 @@ export const useAuth = defineStore('auth', () => {
    * in localStorage goes too, or it could be saved into the next account.
    */
   async function logout() {
+    // while still signed in: no alert for a rest under way, and this device stops getting this account's
+    await clearAlarm()
+    await forgetDevice().catch(() => {})
     await api.post('/auth/logout').catch(() => {})
     me.value = null
     localStorage.removeItem(ACTIVE_KEY)
