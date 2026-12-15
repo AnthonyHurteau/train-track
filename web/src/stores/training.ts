@@ -8,6 +8,7 @@ import type { LoggedSet, PlateInventory, Rotations, SessionLog } from '@/lib/typ
 import { useAuth } from './auth'
 import { useLibrary } from './library'
 import { clearAlarm } from '@/lib/rest-alerts'
+import { sessionStore } from '@/lib/demo'
 
 export interface ActiveSession {
   workoutId: string
@@ -29,7 +30,7 @@ export { ACTIVE_KEY }
 /** The saved session in progress, unless another account started it (a shared device, no sign-out). */
 function readActive(user: string | undefined): ActiveSession | null {
   try {
-    const v = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? 'null')
+    const v = JSON.parse(sessionStore().getItem(ACTIVE_KEY) ?? 'null')
     if (!(v && typeof v.workoutId === 'string' && typeof v.index === 'number')) return null
     return v.user && user && v.user !== user ? null : v
   } catch {
@@ -47,7 +48,7 @@ export const useTraining = defineStore('training', () => {
 
   watch(
     active,
-    (v) => (v ? localStorage.setItem(ACTIVE_KEY, JSON.stringify(v)) : localStorage.removeItem(ACTIVE_KEY)),
+    (v) => (v ? sessionStore().setItem(ACTIVE_KEY, JSON.stringify(v)) : sessionStore().removeItem(ACTIVE_KEY)),
     { deep: true },
   )
 

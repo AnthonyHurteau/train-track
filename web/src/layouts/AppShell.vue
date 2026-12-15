@@ -6,10 +6,12 @@ import { motion } from 'motion-v'
 import { CalendarDays, Dumbbell, House, ListChecks } from 'lucide-vue-next'
 import { useLibrary } from '@/stores/library'
 import { pageLeft } from '@/lib/pageLeave'
+import { isDemo } from '@/lib/demo'
 
 const lib = useLibrary()
 const route = useRoute()
 const error = ref('')
+const demo = isDemo()
 
 const tabs = [
   { to: '/', label: 'Today', icon: House, match: (p: string) => p === '/' },
@@ -32,6 +34,14 @@ onMounted(load)
 
 <template>
   <div class="ambient min-h-dvh">
+    <!-- the demo: always in view, never in the way (Settings → Leave demo) -->
+    <div
+      v-if="demo"
+      class="pointer-events-none fixed inset-x-0 z-40 flex justify-center"
+      style="top: max(0.375rem, env(safe-area-inset-top))"
+    >
+      <span class="glass rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-accent uppercase ring-1 ring-border" data-testid="demo-badge">Demo</span>
+    </div>
     <div v-if="error" class="grid min-h-dvh place-items-center px-6 text-center">
       <div>
         <p class="text-fg-muted">{{ error }}</p>

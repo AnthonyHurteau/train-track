@@ -7,7 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { motion } from 'motion-v'
-import { BellRing, Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sun, Users } from 'lucide-vue-next'
+import { BellRing, Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sparkles, Sun, Users } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import EquipmentSheet from '@/components/EquipmentSheet.vue'
@@ -15,10 +15,13 @@ import Switch from '@/components/ui/Switch.vue'
 import { alertStatus, disableAlerts, enableAlerts, type AlertStatus } from '@/lib/rest-alerts'
 import { ACCENTS, useTheme, type AccentId, type ThemeMode } from '@/lib/theme'
 import { formatKg } from '@/lib/plates'
+import { isDemo, startDemo } from '@/lib/demo'
 import { useAuth } from '@/stores/auth'
 import { useTraining } from '@/stores/training'
 
 const open = ref(false)
+/** In the demo: no rest alerts, no password; signing out leaves the demo. */
+const demo = isDemo()
 const platesOpen = ref(false)
 const auth = useAuth()
 const training = useTraining()
@@ -86,6 +89,11 @@ function then(go: () => void) {
 const editPlates = () => then(() => (platesOpen.value = true))
 const changePassword = () => then(() => router.push('/password'))
 const manageUsers = () => then(() => router.push('/admin'))
+/**
+ * Admins (handy for local testing): the demo in this tab, over the real sign-in, which it leaves alone.
+ * Leave demo comes back here: still signed in, /login sends on to Today.
+ */
+const tryDemo = () => then(startDemo)
 
 async function logout() {
   open.value = false
@@ -114,7 +122,7 @@ async function logout() {
         </span>
         <div class="min-w-0">
           <p class="truncate font-display text-lg font-semibold capitalize">{{ name }}</p>
-          <p class="text-sm text-fg-muted">{{ auth.me?.admin ? 'Admin' : 'Signed in' }}</p>
+          <p class="text-sm text-fg-muted">{{ demo ? 'Nothing leaves this browser' : auth.me?.admin ? 'Admin' : 'Signed in' }}</p>
         </div>
       </div>
 
@@ -176,7 +184,7 @@ async function logout() {
         </button>
       </section>
 
-      <section aria-labelledby="menu-alerts">
+      <section v-if="!demo" aria-labelledby="menu-alerts">
         <h3 id="menu-alerts" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Rest alerts</h3>
         <div v-if="alerts === 'on' || alerts === 'off'" :class="alertsBusy && 'pointer-events-none opacity-60'">
           <Switch v-model="alertsOn" label="Rest’s over" :hint="ALERT_TEXT[alerts]" />
@@ -190,19 +198,24 @@ async function logout() {
       <section aria-labelledby="menu-account">
         <h3 id="menu-account" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Account</h3>
         <div class="divide-y divide-border overflow-hidden rounded-2xl bg-surface ring-1 ring-border">
+          <button v-if="auth.me?.admin && !demo" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="tryDemo">
+            <Sparkles class="size-5 text-fg-muted" />
+            <span class="flex-1 font-medium">Try the demo</span>
+            <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
+          </button>
           <button v-if="auth.me?.admin" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="manageUsers">
             <Users class="size-5 text-fg-muted" />
             <span class="flex-1 font-medium">Users</span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
           </button>
-          <button class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="changePassword">
+          <button v-if="!demo" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="changePassword">
             <KeyRound class="size-5 text-fg-muted" />
             <span class="flex-1 font-medium">Change password</span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
           </button>
           <button class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-danger transition hover:bg-bg-elev" @click="logout">
             <LogOut class="size-5" />
-            <span class="flex-1 font-medium">Sign out</span>
+            <span class="flex-1 font-medium">{{ demo ? 'Leave demo' : 'Sign out' }}</span>
           </button>
         </div>
       </section>

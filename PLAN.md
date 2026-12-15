@@ -114,7 +114,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 3. ~~Protect `main`~~ (3a): GitHub ruleset "Protect main" blocks deleting the default branch (session 14; force
    push allowed: the user is the only contributor). Narrowed CDK execution policy (3b): skipped
    (session 14, agreed): little gain without a permissions boundary; revisit in the phase 5 security pass.
-4. Then roadmap step 2, demo mode.
+4. ~~Demo mode~~ (roadmap step 2): built in session 14 (answers: survives a reload, ~8 weeks of history). Next: roadmap
+   step 3, the rest of polish, through the demo.
 
 **Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers), then the
 infra security review (roadmap step 1). All pushed by the user at the end of the session (`pnpm test` green;
@@ -148,7 +149,9 @@ each task reviewed by a subagent, fixes in):
    the owner out; forgotten on password change/reset/disable); AWS Budget email over $1 (secret
    BUDGET_EMAIL); the admin's username from the required secret ADMIN_USERNAME (out of the repo). Quota raised to 1000 (session 14) and per-function caps in (2b: `apiConcurrency` / `pushConcurrency`, 20 each). Open: protect `main`
    (3a), narrowed CDK execution policy (3b), secrets in SSM standard SecureString, custom domain for TLS 1.2+.
-2. **Demo mode** (first polish task): "Try the demo" on the login screen; a fake backend in the client in
+2. ~~**Demo mode**~~ (done, session 14: `web/src/lib/demo.ts`, `lib/demo/{server,catalog,history}.ts`; the
+   seed program + generated history (Mon/Tue/Thu/Sat, double progression on the demo's plates); sessionStorage;
+   badge in AppShell; Settings → Leave demo; rest alerts never touch the device's subscription) (first polish task): "Try the demo" on the login screen; a fake backend in the client in
    place of `lib/api.ts` (stores and screens unchanged, no request leaves the browser), the real built-in
    catalog + generated history, a "Demo" badge, leaving wipes it; alerts and account settings off. A test runs
    the app in demo mode and fails on any network request. Ask at the start: survive a reload? how much history?

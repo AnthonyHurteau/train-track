@@ -130,4 +130,20 @@ describe('UserMenu', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/admin')
   })
+
+  it('admins can try the demo from the menu; others don’t see it', async () => {
+    const { dialog } = await mountMenu()
+    expect(buttonWith(dialog()!, 'Try the demo')).toBeUndefined()
+    wrapper!.unmount()
+    document.body.innerHTML = ''
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
+    vi.useFakeTimers()
+    const admin = await mountMenu(true)
+    buttonWith(admin.dialog()!, 'Try the demo')!.click()
+    await vi.runAllTimersAsync()
+    expect(sessionStorage.getItem('tt.demo')).toBe('1')
+    expect(replace).toHaveBeenCalledWith('/')
+    sessionStorage.clear()
+  })
 })

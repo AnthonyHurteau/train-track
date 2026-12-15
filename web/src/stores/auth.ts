@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { api, ApiError } from '@/lib/api'
 import { ACTIVE_KEY } from '@/lib/session'
 import { clearAlarm, forgetDevice } from '@/lib/rest-alerts'
+import { endDemo, isDemo } from '@/lib/demo'
 
 export interface Me {
   username: string
@@ -33,15 +34,19 @@ export const useAuth = defineStore('auth', () => {
   /**
    * Signs out and starts the app over at /login: a full page load, so nothing of this account stays in
    * memory (library, logs, inventory) for whoever signs in next on the device. The unfinished workout
-   * in localStorage goes too, or it could be saved into the next account.
+   * in localStorage goes too, or it could be saved into the next account (leaving the demo: only the demo's).
    */
   async function logout() {
+    const demo = isDemo() // before the sign-out call: in the demo, that call ends it
     // while still signed in: no alert for a rest under way, and this device stops getting this account's
     await clearAlarm()
     await forgetDevice().catch(() => {})
     await api.post('/auth/logout').catch(() => {})
     me.value = null
-    localStorage.removeItem(ACTIVE_KEY)
+    // leaving the demo: only its own data goes (here too, in case its backend couldn't load); a real
+    // account's unfinished workout in localStorage stays
+    if (demo) endDemo()
+    else localStorage.removeItem(ACTIVE_KEY)
     window.location.replace('/login')
   }
 

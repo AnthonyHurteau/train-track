@@ -1,0 +1,139 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { ApiError } from '../api'
+import { DEMO_KEY, DEMO_STATE_KEY } from '../demo'
+import type { Exercise, Library, Rotations, SessionLog, Workout } from '../types'
+import { catalog } from './catalog'
+import { freshState, handle, resetDemoServer } from './server'
+
+const call = <T = unknown>(method: string, path: string, body?: unknown) => handle<T>(method, path, body)
+async function fails(p: Promise<unknown>, status: number, code?: string) {
+  const e = await p.then(() => null, (e: unknown) => e)
+  expect(e).toBeInstanceOf(ApiError)
+  expect((e as ApiError).status).toBe(status)
+  if (code) expect((e as ApiError).code).toBe(code)
+}
+
+beforeEach(() => {
+  sessionStorage.clear()
+  sessionStorage.setItem(DEMO_KEY, '1')
+  resetDemoServer()
+})
+
+describe('demo backend', () => {
+  it('signs in as the demo account, with the built-in program and history', async () => {
+    expect(await call('GET', '/auth/me')).toEqual({ username: 'Demo', mustChangePassword: false })
+    const lib = await call<Library>('GET', '/library')
+    expect(lib.exercises).toHaveLength(catalog().length)
+    expect(lib.exercises.every((e) => e.builtIn && !e.edited)).toBe(true)
+    expect(lib.workouts.map((w) => w.key)).toEqual(['A', 'B', 'C', 'D', 'F'])
+    expect(lib.rotations.active).toBe('main')
+    const logs = await call<SessionLog[]>('GET', '/logs?limit=200')
+    expect(logs.length).toBeGreaterThan(20)
+    expect(logs.map((l) => l.startedAt)).toEqual([...logs.map((l) => l.startedAt)].sort((a, b) => b - a))
+    expect((await call<SessionLog[]>('GET', '/logs?limit=3')).length).toBe(3)
+    expect((await call<SessionLog[]>('GET', '/logs?limit=0')).length).toBe(1) // as the server: at least 1
+  })
+
+  it('keeps its data in sessionStorage: a reload carries on where it was', async () => {
+    await call('PUT', '/equipment', { handleKg: 2, collarsKg: 0, dumbbells: 1, plates: [{ kg: 1, count: 2 }, { kg: 5, count: 2 }] })
+    resetDemoServer() // a page reload: the in-memory copy is gone
+    expect(await call('GET', '/equipment')).toMatchObject({ dumbbells: 1, plates: [{ kg: 5, count: 2 }, { kg: 1, count: 2 }] })
+  })
+
+  it('answers with copies: holding on to a response never changes the demo', async () => {
+    const lib = await call<Library>('GET', '/library')
+    lib.workouts[0]!.name = 'Changed in the page'
+    expect((await call<Library>('GET', '/library')).workouts[0]!.name).not.toBe('Changed in the page')
+  })
+
+  it('a built-in keeps only the changed fields; reset brings the catalog back', async () => {
+    const base = (await call<Exercise>('GET', '/exercises/goblet-squat'))!
+    const { id, createdAt, updatedAt, builtIn, edited, ...input } = base
+    void [id, createdAt, updatedAt, builtIn, edited]
+    const e = await call<Exercise>('PUT', '/exercises/goblet-squat', { ...input, name: 'My squat' })
+    expect(e).toMatchObject({ id: 'goblet-squat', name: 'My squat', builtIn: true, edited: true })
+    expect(JSON.parse(sessionStorage.getItem(DEMO_STATE_KEY)!).edits['goblet-squat'].fields).toEqual({ name: 'My squat' })
+    // saving the catalog's own values back: no edits left
+    expect(await call<Exercise>('PUT', '/exercises/goblet-squat', input)).toMatchObject({ name: base.name })
+    expect((await call<Exercise>('GET', '/exercises/goblet-squat')).edited).toBeUndefined()
+    await call('PUT', '/exercises/goblet-squat', { ...input, name: 'Again' })
+    expect((await call<Exercise>('DELETE', '/exercises/goblet-squat/edits')).name).toBe(base.name)
+    // a tracking that no longer fits the workouts' targets is refused
+    await fails(call('PUT', '/exercises/goblet-squat', { ...input, tracking: 'time' }), 400)
+    await fails(call('DELETE', '/exercises/goblet-squat'), 409, 'in_use')
+  })
+
+  it('own exercises and workouts: created, guarded while in use, deleted', async () => {
+    const ex = await call<Exercise>('POST', '/exercises', {
+      name: 'Wall sit', description: '', cues: [], muscles: { main: ['quads'], helps: [] }, tracking: 'time', perSide: false, equipment: 'bodyweight', animation: null, status: 'active',
+    })
+    expect(ex.id).toMatch(/^[0-9a-f]{12}$/)
+    expect(ex.createdAt).toBeGreaterThan(0)
+    const body = { key: 'E', name: 'Extra', focus: '', notes: '', addons: [], status: 'active', blocks: [{ kind: 'main', rounds: 2, restSec: 60, items: [{ exerciseId: ex.id, durationSec: 45 }] }] }
+    await fails(call('POST', '/workouts', { ...body, blocks: [{ kind: 'main', rounds: 2, restSec: 60, items: [{ exerciseId: ex.id, repMin: 8 }] }] }), 400)
+    for (const item of [{ toFailure: true, repMax: 10 }, { repMin: 12, repMax: 8 }, { repMax: 8 }])
+      await fails(call('POST', '/workouts', { ...body, blocks: [{ kind: 'main', rounds: 2, restSec: 60, items: [{ exerciseId: 'push-up', ...item }] }] }), 400)
+    const w = await call<Workout>('POST', '/workouts', body)
+    await fails(call('DELETE', `/exercises/${ex.id}`), 409, 'in_use')
+    // in a rotation: the workout can't go
+    await call('PUT', '/rotations/extra', { name: 'Extra', order: [w.id] })
+    await fails(call('DELETE', `/workouts/${w.id}`), 409, 'in_use')
+    await call('DELETE', '/rotations/extra')
+    await call('DELETE', `/workouts/${w.id}`)
+    await call('DELETE', `/exercises/${ex.id}`)
+    await fails(call('GET', `/workouts/${w.id}`), 404)
+    // an addon in use stays
+    await fails(call('DELETE', '/workouts/forearm'), 409, 'in_use')
+  })
+
+  it('rotations: put, activate, the last one stays', async () => {
+    let set = await call<Rotations>('PUT', '/rotations/short', { name: 'Short', order: ['a', 'c'], active: true })
+    expect(set.active).toBe('short')
+    set = await call<Rotations>('POST', '/rotations/main/activate')
+    expect(set.active).toBe('main')
+    set = await call<Rotations>('DELETE', '/rotations/main')
+    expect(set).toMatchObject({ active: 'short', rotations: [{ id: 'short' }] })
+    await fails(call('DELETE', '/rotations/short'), 409, 'in_use')
+    await fails(call('PUT', '/rotations/bad', { name: 'Bad', order: ['nope'] }), 400)
+    await fails(call('PUT', '/rotations/bad', { name: 'Bad', order: ['a'], pointer: 1 }), 400)
+  })
+
+  it('a finished session is saved, moves the rotation on if it was due, and a retry gets 409', async () => {
+    const before = await call<Library>('GET', '/library')
+    const r = before.rotations.rotations[0]!
+    const due = r.order[r.pointer]!
+    const startedAt = Math.floor(Date.now() / 1000) - 600
+    const body = { workoutId: due, startedAt, endedAt: startedAt + 500, entries: [{ exerciseId: 'bike', block: 0, sets: [{ round: 1, durationSec: 300 }] }] }
+    const res = await call<{ log: SessionLog; rotations: Rotations }>('POST', '/logs?advance=true', body)
+    expect(res.log).toMatchObject({ id: String(startedAt).padStart(12, '0'), workoutKey: before.workouts.find((w) => w.id === due)!.key })
+    expect(res.rotations.rotations[0]!.pointer).toBe((r.pointer + 1) % r.order.length)
+    expect((await call<SessionLog[]>('GET', '/logs'))[0]!.id).toBe(res.log.id)
+    await fails(call('POST', '/logs?advance=true', body), 409, 'conflict')
+    await call('DELETE', `/logs/${res.log.id}`)
+    await fails(call('DELETE', `/logs/${res.log.id}`), 404)
+    // not the one due: saved, the rotation stays
+    const other = r.order.find((w) => w !== r.order[(r.pointer + 1) % r.order.length])!
+    const res2 = await call<{ rotations: Rotations }>('POST', '/logs?advance=true', { ...body, workoutId: other === due ? 'd' : other, startedAt: startedAt + 1 })
+    expect(res2.rotations.rotations[0]!.pointer).toBe((r.pointer + 1) % r.order.length)
+  })
+
+  it('accounts, passwords and alerts are off; leaving wipes the demo', async () => {
+    await fails(call('POST', '/auth/password', { currentPassword: 'a', newPassword: 'b' }), 403)
+    await fails(call('GET', '/admin/users'), 403)
+    expect(await call('GET', '/push')).toEqual({ publicKey: null })
+    await call('PUT', '/preferences', { theme: 'dark', accent: 'ocean' })
+    expect(await call('GET', '/preferences')).toEqual({ theme: 'dark', accent: 'ocean' })
+    await fails(call('GET', '/nope'), 404)
+    await call('POST', '/auth/logout')
+    expect(sessionStorage.getItem(DEMO_KEY)).toBeNull()
+    expect(sessionStorage.getItem(DEMO_STATE_KEY)).toBeNull()
+  })
+
+  it('a fresh demo is the same program every time, its rotation moved on by the history', () => {
+    const a = freshState(new Date(2026, 11, 15, 12).getTime())
+    const b = freshState(new Date(2026, 11, 15, 12).getTime())
+    expect(a.logs).toEqual(b.logs)
+    const ran = a.logs.filter((l) => a.rotations.rotations[0]!.order.includes(l.workoutId)).length
+    expect(a.rotations.rotations[0]!.pointer).toBe(ran % a.rotations.rotations[0]!.order.length)
+  })
+})

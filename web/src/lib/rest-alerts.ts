@@ -12,6 +12,7 @@
  */
 import { ref } from 'vue'
 import { api } from './api'
+import { isDemo } from './demo'
 
 /** Alerts are on for this device (known after `alertStatus`, `enableAlerts` or `refreshSubscription`). */
 export const alertsOn = ref(false)
@@ -60,7 +61,8 @@ function bytes(b64url: string): Uint8Array<ArrayBuffer> {
 const sameKey = (a: ArrayBuffer | null | undefined, b: Uint8Array) => !!a && a.byteLength === b.length && new Uint8Array(a).every((x, i) => x === b[i])
 
 export async function alertStatus(): Promise<AlertStatus> {
-  const s = await status()
+  // the demo never touches this device's subscription (it may be a real account's)
+  const s = isDemo() ? 'unavailable' : await status()
   alertsOn.value = s === 'on'
   return s
 }
@@ -74,6 +76,7 @@ async function status(): Promise<AlertStatus> {
 
 /** Subscribes this device for `user`. Returns the new status. */
 export async function enableAlerts(user: string): Promise<AlertStatus> {
+  if (isDemo()) return 'unavailable'
   // first, while still in the tap: iOS asks only from a user gesture
   const permission = await Notification.requestPermission()
   const k = await serverKey()
@@ -95,6 +98,7 @@ export async function enableAlerts(user: string): Promise<AlertStatus> {
 }
 
 export async function disableAlerts(): Promise<AlertStatus> {
+  if (isDemo()) return 'unavailable'
   alertsOn.value = false
   const sub = await (await registration())?.pushManager.getSubscription()
   if (sub) {
@@ -112,7 +116,7 @@ export async function disableAlerts(): Promise<AlertStatus> {
  * here, and this one turns them on itself if it wants them).
  */
 export async function refreshSubscription(user: string) {
-  if (!supported()) return
+  if (!supported() || isDemo()) return
   const reg = await registration()
   const sub = await reg?.pushManager.getSubscription()
   if (!sub || Notification.permission !== 'granted') return
@@ -129,7 +133,7 @@ export async function refreshSubscription(user: string) {
 /** Signing out: this device stops getting that account's alerts. */
 export async function forgetDevice() {
   alertsOn.value = false
-  if (!supported()) return
+  if (!supported() || isDemo()) return
   localStorage.removeItem(OWNER_KEY)
   const sub = await (await registration())?.pushManager.getSubscription()
   if (!sub) return

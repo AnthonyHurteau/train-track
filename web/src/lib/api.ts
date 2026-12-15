@@ -1,4 +1,6 @@
 /** Thin fetch wrapper. Same-origin only; the session lives in an HttpOnly cookie. */
+import { isDemo } from './demo'
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public retryAfter?: number) {
     super(message)
@@ -17,6 +19,8 @@ export interface RequestOptions {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
+  // the demo: answered in the browser, never sent (its fake backend is a chunk of its own, loaded here)
+  if (isDemo()) return (await import('./demo/server')).handle<T>(method, path, body)
   const headers: Record<string, string> = { 'x-requested-with': 'train-track' }
   const payload = body === undefined ? undefined : JSON.stringify(body)
   if (payload !== undefined) {

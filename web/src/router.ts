@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth } from '@/stores/auth'
 import { pageLeave } from '@/lib/pageLeave'
 import { takeUpdate } from '@/lib/pwa'
+import { isDemo } from '@/lib/demo'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -50,6 +51,7 @@ router.beforeEach(async (to) => {
   if (!auth.me) return { path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} }
   if (auth.me.mustChangePassword && to.path !== '/password') return '/password'
   if (to.meta.admin && !auth.me.admin) return '/'
+  if (to.path === '/password' && isDemo()) return '/' // no password in the demo
   return true
 })
 

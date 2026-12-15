@@ -43,4 +43,7 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
   (key in `.data/vapid-key.txt`); the service worker exists only in production builds (`vite build` + preview).
 - `pnpm build:api` = cargo-lambda arm64 build (`bootstrap` + `push`) (installed via `pip3 install cargo-lambda`, bundles zig; never
   `brew install zig`, it compiles LLVM for hours).
+- Demo mode (`web/src/lib/demo.ts` flag + `lib/demo/*`): `lib/api` answers every call from an in-browser fake backend
+  that mirrors the Rust routes. A new or changed route needs its demo twin (`lib/demo/server.ts`). The demo is its own
+  chunk: never import `lib/demo/*` statically (`lazy.test.ts`; `pnpm --filter web build` checks the bundle).
 - Claude Code sandbox: cargo/pnpm installs and binding local ports need to run outside the sandbox.

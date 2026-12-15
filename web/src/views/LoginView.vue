@@ -2,12 +2,13 @@
 import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { motion } from 'motion-v'
-import { ArrowRight } from 'lucide-vue-next'
+import { ArrowRight, Sparkles } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import TextField from '@/components/ui/TextField.vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
 import { useAuth } from '@/stores/auth'
 import { ApiError } from '@/lib/api'
+import { startDemo } from '@/lib/demo'
 
 const auth = useAuth()
 const router = useRouter()
@@ -83,6 +84,14 @@ async function submit() {
           Sign in <ArrowRight class="size-5" />
         </Button>
       </motion.form>
+
+      <div class="mt-8 flex items-center gap-3 text-xs text-fg-muted" aria-hidden="true">
+        <span class="h-px flex-1 bg-border" /> or <span class="h-px flex-1 bg-border" />
+      </div>
+      <Button variant="secondary" size="lg" class="mt-4 w-full" @click="startDemo">
+        <Sparkles class="size-5 text-accent" /> Try the demo
+      </Button>
+      <p class="mt-2 text-center text-xs text-fg-muted">No account needed. Nothing leaves your browser.</p>
     </motion.div>
   </main>
 </template>
