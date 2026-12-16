@@ -12,16 +12,43 @@ export interface Me {
   admin?: boolean
 }
 
+/** Who was last signed in on this device: an app opened offline (or the API failing) carries on as them. */
+export const ME_KEY = 'tt-me'
+const cached = (): Me | null => {
+  try {
+    const m = JSON.parse(localStorage.getItem(ME_KEY) ?? 'null')
+    return m && typeof m.username === 'string' ? m : null
+  } catch {
+    return null
+  }
+}
+/** Not in the demo: its user must never stand in for the real account's. */
+const remember = (m: Me | null) => {
+  if (isDemo()) return
+  if (m) localStorage.setItem(ME_KEY, JSON.stringify(m))
+  else localStorage.removeItem(ME_KEY)
+}
+
 export const useAuth = defineStore('auth', () => {
   const me = ref<Me | null>(null)
   const checked = ref(false)
 
+  /**
+   * Who is signed in. A 401 is signed out; any other failure (offline, the API throttled or down) keeps the
+   * user last seen here, so a workout in progress can go on (the server still checks every call).
+   */
   async function refresh() {
     try {
       me.value = await api.get<Me>('/auth/me')
+      remember(me.value)
     } catch (e) {
-      if (!(e instanceof ApiError && e.status === 401)) throw e
-      me.value = null
+      if (e instanceof ApiError && e.status === 401) {
+        me.value = null
+        remember(null)
+      } else {
+        me.value = isDemo() ? null : cached()
+        if (!me.value) throw e
+      }
     } finally {
       checked.value = true
     }
@@ -29,6 +56,13 @@ export const useAuth = defineStore('auth', () => {
 
   async function login(username: string, password: string) {
     me.value = await api.post<Me>('/auth/login', { username, password })
+    remember(me.value)
+  }
+
+  /** The session ended under us (a 401 mid-use): signed out here, the workout in progress kept for later. */
+  function lost() {
+    me.value = null
+    remember(null)
   }
 
   /**
@@ -43,6 +77,7 @@ export const useAuth = defineStore('auth', () => {
     await forgetDevice().catch(() => {})
     await api.post('/auth/logout').catch(() => {})
     me.value = null
+    remember(null)
     // leaving the demo: only its own data goes (here too, in case its backend couldn't load); a real
     // account's unfinished workout in localStorage stays
     if (demo) endDemo()
@@ -53,7 +88,8 @@ export const useAuth = defineStore('auth', () => {
   async function changePassword(currentPassword: string, newPassword: string) {
     await api.post('/auth/password', { currentPassword, newPassword })
     if (me.value) me.value.mustChangePassword = false
+    remember(me.value)
   }
 
-  return { me, checked, refresh, login, logout, changePassword }
+  return { me, checked, refresh, login, logout, changePassword, lost }
 })

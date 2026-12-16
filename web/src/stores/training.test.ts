@@ -38,12 +38,18 @@ describe('training store', () => {
     mockFetch({ status: 200, body: [log] })
     await t.loadLogs()
     let answer!: (r: Response) => void
-    vi.stubGlobal('fetch', vi.fn((url: string) => (url.includes('/logs?') ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(new Response(null, { status: 204 })))))
+    let loads = 0
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (!url.includes('/logs?')) return Promise.resolve(new Response(null, { status: 204 }))
+      // the first load is slow (it answers with the log); the one after the delete is the server's list now
+      return ++loads === 1 ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(new Response('[]', { status: 200 }))
+    }))
     const loading = t.loadLogs(true)
     await t.deleteLog('a')
     answer(new Response(JSON.stringify([log]), { status: 200 }))
     await loading
-    expect(t.logs).toEqual([])
+    // the stale answer is dropped and asked again: the history stays whole and loaded
+    expect([t.logs, loads, t.logsLoaded]).toEqual([[], 2, true])
   })
 
   it('a session saved before sessions had an owner still resumes', () => {
@@ -160,9 +166,19 @@ describe('training store', () => {
     ])
   })
 
-  it('a session without edits follows the saved workout', () => {
+  it('a session keeps the plan it started with: the workout edited meanwhile moves no logged set', () => {
     const { t, lib } = setup()
     t.start('w1')
+    const before = t.steps.length
+    lib.workouts[0]!.blocks[0]!.rounds = 1
+    expect([t.edited, t.steps.length]).toEqual([false, before])
+  })
+
+  it('a session saved before plans were frozen still follows the saved workout', () => {
+    const { t, lib } = setup()
+    t.start('w1')
+    delete t.active!.plan
+    delete t.active!.edited
     lib.workouts[0]!.blocks[0]!.rounds = 1
     expect([t.edited, t.steps.length]).toEqual([false, 2])
   })

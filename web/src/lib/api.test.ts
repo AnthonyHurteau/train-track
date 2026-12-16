@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest'
-import { api, ApiError } from './api'
+import { describe, expect, it, vi } from 'vitest'
+import { api, ApiError, onUnauthorized } from './api'
 import { mockFetch } from '@/__tests__/helpers'
 
 const headersOf = (init: RequestInit) => init.headers as Record<string, string>
 
 describe('api', () => {
+  it('a 401 mid-use tells the app (the session is gone); one from sign-in itself does not', async () => {
+    const lost = vi.fn()
+    onUnauthorized(lost)
+    mockFetch({ status: 401, body: { error: 'unauthorized' } }, { status: 401, body: { error: 'unauthorized' } })
+    await api.get('/logs').catch(() => {})
+    await api.post('/auth/login', {}).catch(() => {})
+    expect(lost).toHaveBeenCalledOnce()
+    onUnauthorized(() => {})
+  })
+
   it('GET sends the CSRF header, no body and no payload hash', async () => {
     const calls = mockFetch({ status: 200, body: { ok: true } })
     expect(await api.get('/health')).toEqual({ ok: true })

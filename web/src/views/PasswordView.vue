@@ -25,7 +25,9 @@ const strength = computed(() => {
   if (/\d/.test(p) && /[^A-Za-z0-9]/.test(p)) s++
   return s
 })
+/** Shown once something is typed; an empty confirm still doesn't save. */
 const mismatch = computed(() => confirm.value.length > 0 && confirm.value !== next.value)
+const confirmed = computed(() => !!next.value && confirm.value === next.value)
 
 /** Back where the user came from (the settings menu), or Home if they landed here directly. */
 const cancel = () => (window.history.state?.back ? router.back() : router.replace('/'))
@@ -33,7 +35,7 @@ const cancel = () => (window.history.state?.back ? router.back() : router.replac
 async function submit() {
   error.value = ''
   if (next.value.length < 12) return (error.value = 'Use at least 12 characters.')
-  if (mismatch.value) return
+  if (!confirmed.value) return
   loading.value = true
   try {
     await auth.changePassword(current.value, next.value)
@@ -77,7 +79,7 @@ async function submit() {
           :error="mismatch ? 'Passwords don’t match' : ''"
         />
         <p v-if="error" class="px-1 text-sm text-danger" role="alert">{{ error }}</p>
-        <Button type="submit" size="lg" class="mt-2 w-full" :loading="loading" :disabled="!current || !next || mismatch">
+        <Button type="submit" size="lg" class="mt-2 w-full" :loading="loading" :disabled="!current || !confirmed">
           Save password
         </Button>
         <Button v-if="!auth.me?.mustChangePassword" variant="ghost" class="w-full" @click="cancel">Cancel</Button>

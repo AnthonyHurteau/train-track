@@ -43,6 +43,9 @@ function addFixed() {
   draft.value.fixed = [...fixed, { kg, count: 2 }].sort((a, b) => a.kg - b.kg)
 }
 
+/** A number field left empty reads as '' (v-model.number): saved as 0, not as text the API refuses. */
+const kgOf = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+
 async function save() {
   if (!draft.value) return
   saving.value = true
@@ -50,6 +53,8 @@ async function save() {
   try {
     await training.saveInventory({
       ...draft.value,
+      handleKg: kgOf(draft.value.handleKg),
+      collarsKg: kgOf(draft.value.collarsKg),
       plates: draft.value.plates.filter((p) => p.count > 0),
       fixed: (draft.value.fixed ?? []).filter((f) => f.count > 0),
     })

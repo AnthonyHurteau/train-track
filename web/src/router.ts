@@ -19,6 +19,8 @@ export const router = createRouter({
   scrollBehavior: async (to, from, saved) => {
     if (from.matched.length && to.path !== from.path) await pageLeave()
     if (saved) return saved
+    // the same page with another query (History's tabs): stay where the page is
+    if (from.matched.length && to.path === from.path && to.hash === from.hash) return false
     // `/exercises/:id#progress`: open on that section (the page fades in already there)
     if (to.hash && document.querySelector(to.hash)) return { el: to.hash, top: 28 }
     return { top: 0 }

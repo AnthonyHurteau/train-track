@@ -103,9 +103,16 @@ describe('router guards', () => {
     expect(calls.filter((c) => c.url === '/api/auth/me')).toHaveLength(1)
   })
 
-  it('a network failure during the check is treated as signed out', async () => {
+  it('a failure during the check (offline, 5xx): signed out if nobody was seen here, else carries on as them', async () => {
+    localStorage.removeItem('tt-me')
     const { router } = await setup({ status: 500 })
     await router.push('/')
     expect(router.currentRoute.value.path).toBe('/login')
+
+    localStorage.setItem('tt-me', JSON.stringify({ username: 'sam', mustChangePassword: false }))
+    const again = await setup({ status: 500 })
+    await again.router.push('/session')
+    expect(again.router.currentRoute.value.path).toBe('/session')
+    localStorage.removeItem('tt-me')
   })
 })

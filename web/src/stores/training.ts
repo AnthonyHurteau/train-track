@@ -21,8 +21,13 @@ export interface ActiveSession {
   restTotal: number
   /** Who started it (absent on sessions saved before this was added). */
   user?: string
-  /** This session's own plan, once changed on the go (else it follows the saved workout). */
+  /**
+   * This session's plan: the saved workout's, frozen at the start (logged sets are by step index: a workout
+   * edited meanwhile mustn't move them), then changed on the go. Absent on sessions saved before it was frozen.
+   */
   plan?: PlanBlock[]
+  /** Changed on the go. Absent on older sessions: then a plan means it was edited. */
+  edited?: boolean
 }
 
 export { ACTIVE_KEY }
@@ -53,17 +58,17 @@ export const useTraining = defineStore('training', () => {
   )
 
   const workout = computed(() => (active.value ? lib.workoutById.get(active.value.workoutId) : undefined))
-  /** What this session does: its own plan once edited, else the saved workout's. */
+  /** What this session does: its own (frozen) plan, else (an older session) the saved workout's. */
   const plan = computed<PlanBlock[]>(() => active.value?.plan ?? (workout.value ? planOf(workout.value.blocks) : []))
   const steps = computed(() => stepsOf(plan.value))
-  const edited = computed(() => !!active.value?.plan)
+  const edited = computed(() => active.value?.edited ?? !!active.value?.plan)
   /** Edits for the session in progress (null without one). */
   const editor = computed(() => (active.value ? new PlanEditor({ plan: plan.value, done: active.value.done, index: active.value.index }, steps.value.map((s) => s.key)) : null))
   /** Applies an edit made with `editor`; false if it didn't apply. A rest under way keeps going. */
   function applyEdit(next: Live | null): boolean {
     const a = active.value
     if (!a || !next) return false
-    Object.assign(a, { plan: next.plan, done: next.done, index: next.index })
+    Object.assign(a, { plan: next.plan, done: next.done, index: next.index, edited: true })
     return true
   }
   const step = computed(() => (active.value ? steps.value[active.value.index] : undefined))
@@ -75,7 +80,9 @@ export const useTraining = defineStore('training', () => {
     if (logsLoaded.value && !force) return
     const before = logEdits
     const got = await api.get<SessionLog[]>('/logs?limit=200')
-    if (logEdits === before) logs.value = got
+    // a save or delete made here meanwhile: this answer predates it, so ask again (the server has it now)
+    if (logEdits !== before) return loadLogs(true)
+    logs.value = got
     logsLoaded.value = true
   }
   async function loadInventory() {
@@ -88,7 +95,11 @@ export const useTraining = defineStore('training', () => {
   function start(workoutId: string) {
     // a rest left pending in an earlier session (left with "keep it for later") won't end here: no alert
     if (active.value?.restUntil) void clearAlarm()
-    active.value = { workoutId, startedAt: Math.floor(Date.now() / 1000), index: 0, done: {}, restUntil: null, restTotal: 0, user: auth.me?.username }
+    const w = lib.workoutById.get(workoutId)
+    active.value = {
+      workoutId, startedAt: Math.floor(Date.now() / 1000), index: 0, done: {}, restUntil: null, restTotal: 0, user: auth.me?.username,
+      ...(w ? { plan: planOf(w.blocks), edited: false } : {}),
+    }
   }
 
   function advance(rest: number) {

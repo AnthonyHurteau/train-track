@@ -91,15 +91,32 @@ describe('alarmSync', () => {
     expect(sent()).toEqual(['PUT 60000', 'PUT 60000'])
   })
 
-  it('nothing when alerts are off, or for the last second', async () => {
+  it('back on a rest under way (a reload, the screen reopened): a skip still clears the alarm set before', async () => {
     rest.until = now + 60_000
+    const a = make()
+    a.sync() // taken as already set: nothing sent again
+    rest.until = null
+    a.sync()
+    await settle(a)
+    expect(sent()).toEqual(['DELETE'])
+  })
+
+  it('nothing when alerts are off, or for the last second', async () => {
+    rest.until = now + 900
     const off = make(false)
     off.sync()
-    rest.until = now + 900
     hidden = true
     make().sync()
     await settle(off)
     expect(sent()).toEqual([])
+  })
+
+  it('a rest under way while alerts are off (not yet known after a reload): its alarm from before is cleared', async () => {
+    rest.until = now + 60_000
+    const off = make(false)
+    off.sync()
+    await settle(off)
+    expect(sent()).toEqual(['DELETE'])
   })
 })
 

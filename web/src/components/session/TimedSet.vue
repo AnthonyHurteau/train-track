@@ -62,7 +62,12 @@ function elapsed(): number {
   const cur = inWork ? props.durationSec - Math.ceil(remainingMs.value / 1000) : 0
   return Math.max(0, side.value > 0 ? props.durationSec : cur)
 }
-defineExpose({ elapsed, running: computed(() => phase.value === 'lead' || phase.value === 'work') })
+defineExpose({
+  elapsed,
+  running: computed(() => phase.value === 'lead' || phase.value === 'work'),
+  /** The hold has begun (running, or paused partway through): its time is what was held. */
+  started: computed(() => phase.value === 'work' || (phase.value === 'paused' && pausedFrom === 'work') || side.value > 0),
+})
 
 watch(remainingMs, (ms) => {
   if (phase.value !== 'lead' && phase.value !== 'work') return

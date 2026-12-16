@@ -174,7 +174,8 @@ const alarm = alarmSync({
   },
 })
 void alertStatus().catch(() => {})
-watch([() => t.active?.restUntil, alertsOn], () => alarm.sync())
+// immediate: a rest under way when the screen opens gets its hand-over (and a stale alarm its clearing)
+watch([() => t.active?.restUntil, alertsOn], () => alarm.sync(), { immediate: true })
 useEventListener(document, 'visibilitychange', () => alarm.sync())
 onUnmounted(() => alarm.stop())
 
@@ -284,7 +285,8 @@ function log() {
   const set: LoggedSet = { round: draft.value.round, difficulty: draft.value.difficulty }
   if (timed.value) {
     const ran = timer.value?.elapsed() ?? 0
-    set.durationSec = timer.value?.running ? Math.max(1, ran) : draft.value.durationSec
+    // running or paused partway: the time held (a paused 35 s of a 60 s plank logs 35)
+    set.durationSec = timer.value?.started || timer.value?.running ? Math.max(1, ran) : draft.value.durationSec
   } else set.reps = draft.value.reps
   if (weighted.value && draft.value.weightKg !== undefined) {
     set.weightKg = draft.value.weightKg

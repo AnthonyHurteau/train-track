@@ -162,8 +162,14 @@ export interface Rest {
 export function alarmSync(opts: { enabled: () => boolean; rest: () => Rest; now?: () => number; hidden?: () => boolean }) {
   const now = opts.now ?? Date.now
   const hidden = opts.hidden ?? (() => document.visibilityState === 'hidden')
-  /** The rest end the server's alarm is set for. */
-  let armed: number | null = null
+  /**
+   * The rest end the server's alarm is set for. A rest already under way when this starts (back on the session
+   * screen, or a reload) may have one set by the screen before: taken as set, so a skip, a move or the hand-over
+   * still reaches the server (at worst a DELETE of nothing).
+   */
+  // whether alerts are on isn't known yet after a reload (it waits on the service worker): assumed set either way
+  const first = opts.rest().until
+  let armed: number | null = first !== null && first - now() > 1000 ? first : null
   let handOver: ReturnType<typeof setTimeout> | undefined
   let settle: ReturnType<typeof setTimeout> | undefined
   let queue = Promise.resolve()

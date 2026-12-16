@@ -124,17 +124,20 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 **Full-codebase review (session 16, roadmap step 4): findings, fixed group by group (a commit + reviewer each).**
 Checked against the code where marked ✓; the rest as the reviewers reported them.
 - **A. Daily-use bugs (web):**
-  [ ] A1 ✓ a session follows its saved workout (`training.ts` `plan`), logged sets are by step index: editing the
+  [x] A1 ✓ a session follows its saved workout (`training.ts` `plan`), logged sets are by step index: editing the
   workout mid-session misattributes them; deleting it discards the session → freeze the plan at `start()`.
-  [ ] A2 ✓ a paused timed set logs the target (`SessionView` `log()`: `elapsed()` only while running).
-  [ ] A3 ✓ empty confirm password passes (`PasswordView` `mismatch`).
-  [ ] A4 ✓ `rest-alerts` `armed` starts null: after a reload/return to /session, skip/−15 s don't clear the alarm.
-  [ ] A5 no 401 handling: a revoked/expired session leaves every call failing, /login unreachable.
-  [ ] A6 `/auth/me` failing offline (or 5xx/429) = signed out: the PWA offline can't resume a workout.
-  [ ] A7 `loadLogs` sets `logsLoaded` when it drops a load (session 16 regression): Today/records see one session.
-  [ ] A8 ✓ `ExerciseAnimation` `start = performance.now()` vs `useClock` `Date.now()`: the rep starts anywhere.
-  [ ] A9 History tab change scrolls to top (`scrollBehavior` on a query-only change).
-  [ ] A10 Equipment: a cleared number is `''` (pair weights concatenate, Save rejected).
+  [x] A2 ✓ a paused timed set logs the target (`SessionView` `log()`: `elapsed()` only while running).
+  [x] A3 ✓ empty confirm password passes (`PasswordView` `mismatch`).
+  [x] A4 ✓ `rest-alerts` `armed` starts null: after a reload/return to /session, skip/−15 s don't clear the alarm.
+  [x] A5 no 401 handling: a revoked/expired session leaves every call failing, /login unreachable.
+  [x] A6 `/auth/me` failing offline (or 5xx/429) = signed out: the PWA offline can't resume a workout.
+  [x] A7 `loadLogs` sets `logsLoaded` when it drops a load (session 16 regression): Today/records see one session.
+  [x] A8 ✓ `ExerciseAnimation` `start = performance.now()` vs `useClock` `Date.now()`: the rep starts anywhere.
+  [x] A9 History tab change scrolls to top (`scrollBehavior` on a query-only change).
+  [x] A10 Equipment: a cleared number is `''` (pair weights concatenate, Save rejected).
+  Left from A1: a workout deleted on *another* device mid-session still discards the session here (`SessionView`
+  mount check, `finish()` needs the workout, and the API refuses a log of an unknown workout): a server change
+  (accept a log with its own key/name) — with group B.
 - **B. API concurrency / security** (most: read then whole-item Overwrite; fix in the store: conditional puts,
   UpdateItem of the changed fields, atomic ADD):
   [ ] B1 login/reset/disable/password change race on the profile (a disable or reset undone by a login in flight).

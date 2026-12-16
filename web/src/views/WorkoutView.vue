@@ -15,6 +15,7 @@ import ItemSheet from '@/components/editor/ItemSheet.vue'
 import BlockSheet from '@/components/editor/BlockSheet.vue'
 import ExercisePicker from '@/components/editor/ExercisePicker.vue'
 import { useLibrary } from '@/stores/library'
+import { useTraining } from '@/stores/training'
 import { ApiError } from '@/lib/api'
 import { blockLabel, estimateWorkoutMin, formatDuration, formatTarget, formatTempo, summarizeBlocks } from '@/lib/format'
 import {
@@ -128,10 +129,16 @@ function pick(ex: Exercise) {
   pickerOpen.value = false
 }
 
+const training = useTraining()
 const deleteOpen = ref(false)
 const deleteError = ref('')
 async function confirmDelete() {
   deleteError.value = ''
+  // the session needs its workout to be saved
+  if (training.active?.workoutId === props.id) {
+    deleteError.value = 'A session of this workout is in progress: finish or discard it first.'
+    return
+  }
   try {
     await lib.deleteWorkout(props.id)
     deleteOpen.value = false

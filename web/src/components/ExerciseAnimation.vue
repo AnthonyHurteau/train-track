@@ -27,7 +27,8 @@ const root = ref<HTMLElement>()
 const visible = useElementVisibility(root)
 const reduced = usePreferredReducedMotion()
 const { now, pause, resume } = useClock({ immediate: false })
-const start = performance.now()
+/** The same clock as `now` (epoch ms): the rep starts at its top on mount. */
+const start = Date.now()
 const paused = ref(false)
 watch(
   [visible, reduced, paused, () => props.at],
