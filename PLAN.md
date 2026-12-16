@@ -109,8 +109,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    weekly goal + fixes). Ask: green? And how the motion feels **on the Android phone** (haptics and the sheet drag
    were only judged from frame captures): the rest's "Go", the done screen and records, the stepper roll, the
    sheet dragged down, the "This week" card and Settings → Weekly goal.
-2. **Next: roadmap step 4, the full-codebase review** (not `/code-review ultra`): correctness, a11y, dead code,
-   the demo twin vs the Rust routes, tests that don't test. Lighter on infra (step 1 covered it). Then phase 5.
+2. **Now: roadmap step 4, the full-codebase review**: done as a review (five reviewers); its findings are listed
+   below ("Full-codebase review"), fixed group by group A→B→C/D→E, a commit, a reviewer and a push each. Then phase 5.
 3. **Visual checks:** `web/scripts/ui-check.mjs` (see CLAUDE.md): steps are taps now (press, release, click);
    `burst:name:button@ms` starts the frames later, `burst:name:js=<code>` starts with a script (a drag). The axe
    sweep: 44 checks, all clean at the end of session 16 (`--accents` not rerun). For speed: the reviewer subagent
@@ -120,6 +120,57 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    devices saving preferences at the same instant can lose one field (the API merges unguarded; one tab's saves are
    queued: `lib/prefs-queue.ts`; an UpdateItem of only the fields sent would fix it). The "no mock" warning of the
    offline test fetch isn't shown by vitest's output as configured; the guard works regardless.
+
+**Full-codebase review (session 16, roadmap step 4): findings, fixed group by group (a commit + reviewer each).**
+Checked against the code where marked ✓; the rest as the reviewers reported them.
+- **A. Daily-use bugs (web):**
+  [ ] A1 ✓ a session follows its saved workout (`training.ts` `plan`), logged sets are by step index: editing the
+  workout mid-session misattributes them; deleting it discards the session → freeze the plan at `start()`.
+  [ ] A2 ✓ a paused timed set logs the target (`SessionView` `log()`: `elapsed()` only while running).
+  [ ] A3 ✓ empty confirm password passes (`PasswordView` `mismatch`).
+  [ ] A4 ✓ `rest-alerts` `armed` starts null: after a reload/return to /session, skip/−15 s don't clear the alarm.
+  [ ] A5 no 401 handling: a revoked/expired session leaves every call failing, /login unreachable.
+  [ ] A6 `/auth/me` failing offline (or 5xx/429) = signed out: the PWA offline can't resume a workout.
+  [ ] A7 `loadLogs` sets `logsLoaded` when it drops a load (session 16 regression): Today/records see one session.
+  [ ] A8 ✓ `ExerciseAnimation` `start = performance.now()` vs `useClock` `Date.now()`: the rep starts anywhere.
+  [ ] A9 History tab change scrolls to top (`scrollBehavior` on a query-only change).
+  [ ] A10 Equipment: a cleared number is `''` (pair weights concatenate, Save rejected).
+- **B. API concurrency / security** (most: read then whole-item Overwrite; fix in the store: conditional puts,
+  UpdateItem of the changed fields, atomic ADD):
+  [ ] B1 login/reset/disable/password change race on the profile (a disable or reset undone by a login in flight).
+  [ ] B2 lockout counters (user + device) read-increment-overwrite: ~20× the guesses with 20 Lambdas.
+  [ ] B3 session renewal re-creates a revoked `SESSION#` (its pointer gone: unrevocable) → condition exists.
+  [ ] B4 ✓ any admin can reset the built-in admin's password (`users::reset_password`): take-over.
+  [ ] B5 wrong current password on change: not counted (online brute force with a session).
+  [ ] B6 `mustChangePassword` only enforced by the UI. B7 `disabled` not checked by `CurrentUser`.
+  [ ] B8 unknown users never lock (enumeration by 429; an extra PutItem's timing). B9 `verify_dummy` lazy hash.
+  [ ] B10 a log saved but the rotation not advanced (lost response → 409 → never advances) → idempotent advance.
+  [ ] B11 the worker's alarm take and `clear_alarm` overwrite a newer alarm (+15 s at the very end).
+  [ ] B12 the 6 starts/min limit isn't atomic (parallel PUTs fill the 20 worker slots).
+  [ ] B13 preferences merge unguarded across devices; B14 a rotation PUT puts back a stale pointer.
+  [ ] B15 no caps on own exercises/workouts (/library past Lambda's 6 MB), B16 a log can pass 400 KB (500).
+  [ ] B17 push 401/403 (old VAPID key) not treated as gone; B18 sends can overrun the worker's timeout.
+  [ ] B19 dead: `Rotations::uses` (tests only), `Waker::wake` `at` unused.
+- **C. A11y / motion:**
+  [ ] C1 a wrong sign-in remounts the form (`:key="shake"`): focus lost, keyboard closes.
+  [ ] C2 finishing: the status region mounts filled (not said), focus falls to body; focus SessionDone's h1.
+  [ ] C3 reduced motion ignored outside the session (Home, History, Workouts, Admin, nav pill, Login) →
+  `MotionConfig reduced-motion="user"`.
+  [ ] C4 radio groups (WeightPicker, Segmented, Home rotation switcher): every option a Tab stop, no arrows.
+  [ ] C5 switches "disabled" by `pointer-events-none` only (AdminView, UserMenu): Tab+Space still toggles.
+- **D. Perf / phase-5 prep:**
+  [ ] D1 the How-to animation: ~12 ms a frame on desktop (trail lays out the figure 16×, muscle regions rebuilt).
+  [ ] D2 a malformed custom animation crashes ExerciseStage: validate keyframes (web `animationFor` + Rust).
+- **E. Small / tests / dead code:**
+  [ ] E1 SessionSheet delete error carries over; E2 WorkoutView duplicate fails silently; E3 ExerciseView Back can
+  leave the app; E4 a late history load re-prefills the draft (wipes entries, resets a hold); E5 no progress glint
+  at an add-on's start; E6 records only over the newest 200 logs; E7 `library.load()` can overwrite a local edit.
+  [ ] E8 demo vs API: prefs enums, `POST /logs` validation, rotation name/cap/id, equipment plates, `limit=abc`.
+  [ ] E9 tests: SessionView "saves at the end" doesn't assert the POST; no test that every seed exercise has an
+  animation; the figure audit skips gripper/bike props (`heldItems`/`bellDepth`); ui:check `workout-edit`,
+  `exercise-edit`, `menu`, `progress` lack a `sel`.
+  [ ] E10 dead: `updateWaiting` (tests only), `ANATOMY_POSE` (tests only), unused type exports.
+- Clean: infra and CI (no regressions since session 13; cost, CSP, OIDC, pinning, deploy gated on tests).
 
 **Session 16 (done; roadmap step 3, polish, is finished):** each task reviewed by a subagent, findings fixed.
 - **End of a rest** (`RestOverlay.vue`): at zero the ring refills, "Go" replaces the clock, a bloom and a wave,
