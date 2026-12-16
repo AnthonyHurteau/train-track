@@ -197,6 +197,22 @@ describe('SessionView', () => {
     expect(wrapper.find('button[data-next]').exists()).toBe(false)
   })
 
+  it('a rest that runs out says "Go", then ends; the Log button pulses once, not again after the next log', async () => {
+    const { wrapper, t } = await mountSession()
+    await button(wrapper, 'Log set').trigger('click')
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    t.active!.restUntil = Date.now()
+    await vi.waitFor(() => expect(document.querySelector('[aria-label="Rest"] [data-go]')).not.toBeNull())
+    expect(t.active!.restUntil).not.toBeNull() // "Go" holds a moment before the set
+    await vi.waitFor(() => expect(t.active!.restUntil).toBeNull(), { timeout: 2000 })
+    await flushPromises()
+    expect(wrapper.find('[data-ready]').exists()).toBe(true)
+    await button(wrapper, 'Log set').trigger('click')
+    await new Promise((r) => setTimeout(r, 700)) // past the "Logged" moment
+    expect(wrapper.find('[data-ready]').exists()).toBe(false)
+  })
+
   it('rests between blocks too, and says a new block comes', async () => {
     const { wrapper, t } = await mountSession([block(['press'], { rounds: 1, restAfterSec: 45 }), block(['push'], { rounds: 1 })])
     await button(wrapper, 'Log set').trigger('click')

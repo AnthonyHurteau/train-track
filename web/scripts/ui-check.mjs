@@ -10,8 +10,8 @@
 //   node scripts/ui-check.mjs run <out-dir> [--light] [--empty] <step>...
 //       Steps, in order: a button's aria-label or visible text (clicks it; ~text matches a part of it) ·
 //       go:/path · wait:ms · scroll:y · shot:name (PNG) · axe:name (a violation makes the run exit 1) ·
-//       eval:js (prints the result) · burst:name:button (clicks it and keeps ~12 frames over a second,
-//       laid out in <name>-sheet.png) · reset (a fresh demo, the run's options kept).
+//       eval:js (prints the result) · burst:name:button[@ms] (clicks it and keeps ~12 frames over a second,
+//       from ms after the click, laid out in <name>-sheet.png) · reset (a fresh demo, the run's options kept).
 //
 // Note: axe can't work out contrast over gradients or layered translucency; those count as "incomplete"
 // and are listed (not failed): a clean run means no contrast violation axe could measure.
@@ -314,8 +314,13 @@ async function connect(cdpPort, base) {
     },
   }
 
-  /** Clicks a button and keeps the frames of the next second (~65 ms apart), laid out in one sheet. */
-  async function burst(name, text, dir) {
+  /**
+   * Clicks a button and keeps the frames of the next second (~65 ms apart), laid out in one sheet.
+   * `button@ms`: the second starts that long after the click (a motion that comes later).
+   */
+  async function burst(name, spec, dir) {
+    const [, text, from = '0'] = /^(.*?)(?:@(\d+))?$/.exec(spec)
+    const off = Number(from)
     const frames = []
     const onFrame = (m) => {
       if (m.method !== 'Page.screencastFrame') return
@@ -327,12 +332,12 @@ async function connect(cdpPort, base) {
     await sleep(300)
     const t0 = Date.now()
     const clicked = await click(text)
-    await sleep(clicked ? 1100 : 0)
+    await sleep(clicked ? 1100 + off : 0)
     await send('Page.stopScreencast')
     listeners.delete(onFrame)
     if (!clicked) throw new Error(`no usable button "${text}"`)
     const kept = []
-    for (const f of frames) if (f.t >= t0 - 50 && (!kept.length || f.t - kept.at(-1).t >= 60)) kept.push(f)
+    for (const f of frames) if (f.t >= t0 + off - 50 && (!kept.length || f.t - kept.at(-1).t >= 60)) kept.push(f)
     const files = kept.slice(0, 12).map((f, i) => {
       const file = `${name}-${String(i).padStart(2, '0')}-${f.t - t0}ms.jpg`
       writeFileSync(join(dir, file), Buffer.from(f.data, 'base64'))

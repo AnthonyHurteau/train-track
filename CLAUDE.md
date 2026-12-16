@@ -17,7 +17,7 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - `pnpm --filter web ui:check axe [--light] [--dark] [--accents]` — axe-core on every screen of the real app (headless Chrome
   through the demo, serves `dist/`: build first; both looks by default, ~2 min with `--accents`). Each screen must be reached
   (path, demo badge, look) or the run fails. `ui:check run <dir> <step>...` drives it (click by aria-label/visible text,
-  `go:`, `shot:`, `axe:`, `burst:name:button` = a second of frames in one contact sheet) for screenshots and motion checks.
+  `go:`, `shot:`, `axe:`, `burst:name:button[@ms]` = a second of frames in one contact sheet, from ms after the click) for screenshots and motion checks.
   Outside the Claude Code sandbox (Chrome, a local port). Screens: `SCREENS` in `web/scripts/ui-check.mjs`.
 - While iterating on web code run `pnpm --filter web exec vitest run` (seconds); the full `pnpm test` before a commit.
 - `cd infra && CDK_DEFAULT_ACCOUNT=123456789012 ADMIN_USERNAME=admin npx cdk synth -q` — synth without an AWS account

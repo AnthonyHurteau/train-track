@@ -278,19 +278,28 @@ function log() {
   }
   buzz([14, 45, 22])
   exitKind.value = 'lift'
+  ready.value = 0
   logged.value++
   clearTimeout(loggedTimer)
   // the lift is over by then: a later change not made here (an edit on the go) slides
   loggedTimer = setTimeout(() => ((logged.value = 0), (exitKind.value = 'slide')), LOGGED_MS)
   t.logSet(set)
 }
+/** The rest ran out (not skipped): the Log button pulses once as the set comes forward. */
+const ready = ref(0)
+function restOver() {
+  ready.value++
+  t.endRest()
+}
 function skipSet() {
   clearTimeout(autoLog)
+  ready.value = 0
   exitKind.value = 'slide'
   t.skip()
 }
 function backSet() {
   clearTimeout(autoLog)
+  ready.value = 0
   exitKind.value = 'slide'
   t.back()
 }
@@ -408,7 +417,15 @@ function close() {
         </div>
       </div>
 
-      <div v-if="step && exercise && block" class="relative -mx-5 flex-1 overflow-x-clip px-5 pb-36" :inert="resting || undefined">
+      <!-- the set sits back behind the rest and comes forward as it ends -->
+      <motion.div
+        v-if="step && exercise && block"
+        class="relative -mx-5 flex-1 overflow-x-clip px-5 pb-36"
+        :inert="resting || undefined"
+        :initial="false"
+        :animate="resting && reduced !== 'reduce' ? { scale: 0.96, y: 10, opacity: 0.6 } : { scale: 1, y: 0, opacity: 1 }"
+        :transition="resting ? { duration: 0.3, ease: 'easeOut' } : { type: 'spring', stiffness: 260, damping: 26, delay: 0.08 }"
+      >
         <!-- popLayout: the next set comes in while the last leaves (no empty frame, no height collapse) -->
         <AnimatePresence mode="popLayout" :custom="leave">
           <motion.section
@@ -472,7 +489,7 @@ function close() {
             </SwipeTabs>
           </motion.section>
         </AnimatePresence>
-      </div>
+      </motion.div>
 
       <div v-else-if="t.finished" class="grid flex-1 place-items-center text-center">
         <div>
@@ -489,6 +506,17 @@ function close() {
           <Button variant="secondary" size="lg" class="px-4" aria-label="Skip this set" @click="skipSet()"><SkipForward class="size-5" /></Button>
           <div class="relative flex-1">
             <!-- a ring of glow out of the button as the set is logged -->
+            <!-- the rest ran out: one soft pulse round the button, it's your turn -->
+            <motion.span
+              v-if="ready && !logged && reduced !== 'reduce'"
+              :key="`ready-${ready}`"
+              class="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-accent"
+              :initial="{ opacity: 0, scale: 1 }"
+              :animate="{ opacity: [0, 0.8, 0], scale: [1, 1.02, 1.1] }"
+              :transition="{ duration: 0.8, delay: 0.25, times: [0, 0.3, 1], ease: 'easeOut' }"
+              aria-hidden="true"
+              data-ready
+            />
             <motion.span
               v-if="logged && reduced !== 'reduce'"
               :key="`ring-${logged}`"
@@ -534,10 +562,12 @@ function close() {
         </div>
       </footer>
 
+      <!-- keyed by the step it leads to (each rest comes with a new one): not by its times, which ±15 s moves
+           (a −15 s that hits zero clamps the end, the start then shifts: it would remount at "Go") -->
       <AnimatePresence>
         <RestOverlay
           v-if="t.active.restUntil"
-          :key="t.active.restUntil - t.active.restTotal * 1000"
+          :key="`rest-${t.active.index}`"
           :until="t.active.restUntil"
           :total="t.active.restTotal"
           :next="nextUp"
@@ -547,7 +577,7 @@ function close() {
           :rounds="block?.rounds"
           @add="t.addRest"
           @skip="t.endRest()"
-          @end="t.endRest()"
+          @end="restOver"
           @info="infoIndex = $event"
         />
       </AnimatePresence>

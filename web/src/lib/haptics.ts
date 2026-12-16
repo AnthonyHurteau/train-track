@@ -34,8 +34,15 @@ export function tone(freq = 880, ms = 120, gain = 0.08) {
   osc.stop(t + ms / 1000 + 0.02)
 }
 
-/** 3-2-1 tick and the final cue of a countdown. */
+/** Cues of a countdown: 3-2-1, the end, and the small ones around it. */
 export const cue = {
   tick: () => (tone(660, 90), buzz(30)),
+  /** The end of a timed set. */
   done: () => (tone(988, 160), setTimeout(() => tone(1318, 220), 170), buzz([80, 60, 160])),
+  /** Two quick taps as the ring refills, then a long one with the burst (~300 ms in), each with a tone. */
+  go: () => (tone(988, 140), setTimeout(() => tone(1318, 240), 300), buzz([24, 60, 24, 190, 150])),
+  /** A rest skipped: one light tap. */
+  skip: () => buzz(12),
+  /** ±15 s: the lightest tap. */
+  nudge: () => buzz(8),
 }
