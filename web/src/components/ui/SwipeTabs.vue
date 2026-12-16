@@ -7,6 +7,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
+import { feel } from '@/lib/haptics'
 
 const props = defineProps<{
   tabs: { value: T; label: string; icon?: Component }[]
@@ -49,7 +50,17 @@ function settled() {
   if (heading !== undefined && i !== heading) return
   heading = undefined
   const t = props.tabs[i]
-  if (t && t.value !== model.value) model.value = t.value
+  // a swipe that lands on another tab (a tap's own scroll arrives at the tab already chosen)
+  if (t && t.value !== model.value) {
+    model.value = t.value
+    feel.select()
+  }
+}
+/** A tab chosen by hand (tap or arrow keys); one the parent sets (say, a new set opening on "Set") is silent. */
+function pick(value: T) {
+  if (value === model.value) return
+  model.value = value
+  feel.select()
 }
 
 function scrollTo(i: number, smooth = !reduced.value || reduced.value === 'no-preference') {
@@ -73,7 +84,7 @@ function onKey(e: KeyboardEvent) {
   if (!d) return
   e.preventDefault()
   const t = props.tabs[(index.value + d + props.tabs.length) % props.tabs.length]!
-  model.value = t.value
+  pick(t.value)
   void nextTick(() => document.getElementById(`${uid}-tab-${t.value}`)?.focus())
 }
 
@@ -146,7 +157,7 @@ const height = computed(() => {
           :tabindex="i === index ? 0 : -1"
           class="relative z-10 inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition-colors"
           :class="Math.round(pos) === i ? 'text-fg' : 'text-fg-muted hover:text-fg'"
-          @click="model = t.value"
+          @click="pick(t.value)"
         >
           <component :is="t.icon" v-if="t.icon" class="size-4" :class="Math.round(pos) === i && 'text-accent-ink'" aria-hidden="true" />
           {{ t.label }}

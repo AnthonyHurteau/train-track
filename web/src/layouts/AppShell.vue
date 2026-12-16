@@ -7,6 +7,7 @@ import { CalendarDays, Dumbbell, House, ListChecks } from 'lucide-vue-next'
 import { useLibrary } from '@/stores/library'
 import { pageLeft } from '@/lib/pageLeave'
 import { isDemo } from '@/lib/demo'
+import { feel } from '@/lib/haptics'
 
 const lib = useLibrary()
 const route = useRoute()
@@ -78,6 +79,7 @@ onMounted(load)
         class="relative flex flex-1 flex-col items-center gap-0.5 rounded-[20px] py-2 text-[11px] font-medium transition-colors"
         :class="active === i ? 'text-fg' : 'text-fg-muted hover:text-fg'"
         :aria-current="active === i ? 'page' : undefined"
+        @click="active !== i && feel.select()"
       >
         <motion.span
           v-if="active === i"

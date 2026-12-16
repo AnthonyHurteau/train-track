@@ -50,3 +50,14 @@ export const cue = {
   /** ±15 s: the lightest tap. */
   nudge: () => buzz(8),
 }
+
+/**
+ * Touches, lighter than any cue: a step of a number, a choice made (a tab, a weight, a switch), a limit
+ * reached (a stepper at its end), a line crossed (a sheet dragged far enough to close).
+ */
+export const feel = {
+  step: () => buzz(6),
+  select: () => buzz(10),
+  edge: () => buzz([8, 40, 8]),
+  cross: () => buzz(12),
+}

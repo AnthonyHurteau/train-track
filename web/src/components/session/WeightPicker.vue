@@ -9,6 +9,7 @@ import { Hexagon, Settings2 } from 'lucide-vue-next'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import Segmented from '@/components/ui/Segmented.vue'
 import PlateStack from './PlateStack.vue'
+import { feel } from '@/lib/haptics'
 import { formatKg, hasPair, loadOptions, nearestLoad, pairOptions, type Load } from '@/lib/plates'
 import type { PlateInventory } from '@/lib/types'
 
@@ -109,7 +110,7 @@ const perSideLabel = computed(() => {
         :aria-label="`${formatKg(o.kg)} kg${o.fixed ? ', fixed' : ''}`"
         class="tabular relative h-16 w-18 shrink-0 snap-center rounded-2xl font-display transition-all duration-300 ease-[var(--ease-spring)]"
         :class="selected?.kg === o.kg ? 'scale-105 bg-gradient-accent text-white shadow-glow' : 'bg-bg-elev text-fg-muted ring-1 ring-border hover:text-fg'"
-        @click="choose(o)"
+        @click="selected?.kg !== o.kg && feel.select(), choose(o)"
       >
         <span class="text-2xl font-bold">{{ formatKg(o.kg) }}</span>
         <span class="-mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-medium">

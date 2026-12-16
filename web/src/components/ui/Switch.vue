@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { feel } from '@/lib/haptics'
+
 defineProps<{ label: string; hint?: string }>()
 const model = defineModel<boolean>({ default: false })
 </script>
@@ -15,7 +17,7 @@ const model = defineModel<boolean>({ default: false })
       :aria-checked="model"
       class="relative h-7 w-12 shrink-0 rounded-full transition-colors duration-300"
       :class="model ? 'bg-gradient-accent' : 'bg-border'"
-      @click="model = !model"
+      @click="(model = !model), feel.select()"
     >
       <span
         class="absolute top-0.5 left-0.5 size-6 rounded-full bg-white shadow transition-transform duration-300 ease-[var(--ease-spring)]"

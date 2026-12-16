@@ -1,7 +1,13 @@
 <script setup lang="ts">
-/** Big-tap numeric stepper. Hold a button to repeat. */
-import { computed, onBeforeUnmount } from 'vue'
+/**
+ * Big-tap numeric stepper. Hold a button to repeat. The number rolls the way it went (up from below on +),
+ * a light tap each step; at an end, a double tap and a small shake.
+ */
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { AnimatePresence, animate, motion } from 'motion-v'
 import { Minus, Plus } from 'lucide-vue-next'
+import { feel } from '@/lib/haptics'
 
 const props = withDefaults(defineProps<{ label: string; min?: number; max?: number; step?: number; suffix?: string }>(), {
   min: 0,
@@ -13,19 +19,41 @@ const model = defineModel<number>({ required: true })
 const atMin = computed(() => model.value <= props.min)
 const atMax = computed(() => model.value >= props.max)
 
+const reduced = usePreferredReducedMotion()
+const still = computed(() => reduced.value === 'reduce')
+/** Which way the last step went: the roll follows it. */
+const dir = ref<1 | -1>(1)
+/** Bumped at an end: the number shakes (animated in place: a remount would cut the last roll short). */
+const box = ref<HTMLElement>()
+
 let timer: ReturnType<typeof setTimeout> | undefined
-function bump(dir: 1 | -1) {
-  model.value = Math.min(props.max, Math.max(props.min, model.value + dir * props.step))
+/** One step; false at an end (then it says so: a double tap, a shake). */
+function bump(d: 1 | -1): boolean {
+  const next = Math.min(props.max, Math.max(props.min, model.value + d * props.step))
+  if (next === model.value) {
+    feel.edge()
+    if (!still.value && box.value) animate(box.value, { x: [0, -5, 4, -2, 0] }, { duration: 0.3 })
+    return false
+  }
+  dir.value = d
+  model.value = next
+  feel.step()
+  return true
 }
-function hold(dir: 1 | -1) {
-  bump(dir)
+function hold(d: 1 | -1) {
+  if (!bump(d)) return
   let delay = 380
   const tick = () => {
-    bump(dir)
+    if (!bump(d)) return
     delay = Math.max(60, delay * 0.8)
     timer = setTimeout(tick, delay)
   }
   timer = setTimeout(tick, delay)
+}
+const roll = {
+  enter: (d: number) => ({ y: `${d * 70}%`, opacity: 0 }),
+  center: { y: '0%', opacity: 1 },
+  leave: (d: number) => ({ y: `${d * -70}%`, opacity: 0 }),
 }
 function release() {
   clearTimeout(timer)
@@ -50,9 +78,26 @@ onBeforeUnmount(release)
       >
         <Minus class="size-4" />
       </button>
-      <output class="tabular min-w-14 text-center font-display text-lg font-semibold" aria-live="polite">
-        {{ model }}<span v-if="suffix" class="ml-0.5 text-xs font-normal text-fg-muted">{{ suffix }}</span>
-      </output>
+      <!-- the value for screen readers (and tests); the rolling digits are only shown -->
+      <output class="sr-only" aria-live="polite">{{ model }}{{ suffix }}</output>
+      <span
+        ref="box"
+        class="tabular relative grid min-w-14 place-items-center overflow-hidden font-display text-lg font-semibold"
+        aria-hidden="true"
+      >
+        <AnimatePresence :initial="false" :custom="dir">
+          <motion.span
+            :key="model"
+            class="col-start-1 row-start-1"
+            :custom="dir"
+            :variants="roll"
+            :initial="still ? { opacity: 0 } : 'enter'"
+            animate="center"
+            :exit="still ? { opacity: 0 } : 'leave'"
+            :transition="{ type: 'spring', stiffness: 600, damping: 38 }"
+          >{{ model }}<span v-if="suffix" class="ml-0.5 text-xs font-normal text-fg-muted">{{ suffix }}</span></motion.span>
+        </AnimatePresence>
+      </span>
       <button
         type="button"
         class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 disabled:opacity-30"

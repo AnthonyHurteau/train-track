@@ -8,10 +8,10 @@
 //       reached first (its path, and the demo badge where the demo runs), or the run fails.
 //       --accents: also each accent palette (light) on the screens with accent text.
 //   node scripts/ui-check.mjs run <out-dir> [--light] [--empty] <step>...
-//       Steps, in order: a button's aria-label or visible text (clicks it; ~text matches a part of it) ·
+//       Steps, in order: a button's aria-label or visible text (taps it; ~text matches a part of it) ·
 //       go:/path · wait:ms · scroll:y · shot:name (PNG) · axe:name (a violation makes the run exit 1) ·
 //       eval:js (prints the result) · burst:name:button[@ms] (clicks it and keeps ~12 frames over a second,
-//       from ms after the click, laid out in <name>-sheet.png) · reset (a fresh demo, the run's options kept).
+//       from ms after the click, laid out in <name>-sheet.png; button js=<code> runs that instead) · reset (a fresh demo, the run's options kept).
 //
 // Note: axe can't work out contrast over gradients or layered translucency; those count as "incomplete"
 // and are listed (not failed): a clean run means no contrast violation axe could measure.
@@ -223,7 +223,7 @@ async function connect(cdpPort, base) {
   }
   let atOrigin = false
   /**
-   * Clicks the first visible, enabled button, link or tab named `text` (its aria-label, or its visible text:
+   * Taps the first visible, enabled button, link or tab named `text` (its aria-label, or its visible text:
    * innerText, so screen-reader-only text doesn't count). `~text`: one whose visible text contains it.
    */
   const click = (text) =>
@@ -237,6 +237,11 @@ async function connect(cdpPort, base) {
       const b = [...document.querySelectorAll('button, a, [role="tab"]')].filter(usable)
         .find((b) => (part ? name(b).includes(t) : b.getAttribute('aria-label') === t || name(b) === t))
       if (!b) return false
+      // a tap: press and release, then the click (the stepper steps on the press)
+      const r = b.getBoundingClientRect()
+      const at = { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 1, pointerType: 'touch', isPrimary: true }
+      b.dispatchEvent(new PointerEvent('pointerdown', at))
+      b.dispatchEvent(new PointerEvent('pointerup', at))
       b.click()
       return true
     })()`)
@@ -331,7 +336,8 @@ async function connect(cdpPort, base) {
     await send('Page.startScreencast', { format: 'jpeg', quality: 85 })
     await sleep(300)
     const t0 = Date.now()
-    const clicked = await click(text)
+    // js=<code>: runs it instead of a tap (a drag, say)
+    const clicked = text.startsWith('js=') ? (await evaluate(text.slice(3)), true) : await click(text)
     await sleep(clicked ? 1100 + off : 0)
     await send('Page.stopScreencast')
     listeners.delete(onFrame)

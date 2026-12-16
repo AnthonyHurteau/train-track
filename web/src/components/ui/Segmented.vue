@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends string">
 /** Segmented control with a sliding thumb. */
 import { computed, type Component } from 'vue'
+import { feel } from '@/lib/haptics'
 
 const props = defineProps<{ options: { value: T; label: string; icon?: Component }[]; label: string }>()
 const model = defineModel<T>({ required: true })
@@ -22,7 +23,7 @@ const index = computed(() => Math.max(0, props.options.findIndex((o) => o.value 
       :aria-checked="o.value === model"
       class="relative z-10 inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition-colors"
       :class="o.value === model ? 'text-fg' : 'text-fg-muted hover:text-fg'"
-      @click="model = o.value"
+      @click="o.value !== model && ((model = o.value), feel.select())"
     >
       <component :is="o.icon" v-if="o.icon" class="size-4" aria-hidden="true" />
       {{ o.label }}
