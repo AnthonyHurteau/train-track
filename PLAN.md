@@ -104,16 +104,30 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-15, session 15)
 
-**Start of next session (handoff, end of session 13):**
-1. ~~Lambda quota~~: raised to 1000 (us-east-1); caps in (session 14: `apiConcurrency` / `pushConcurrency`, 20 each,
-   `-c` overrides). The budget now counts usage before credits (`IncludeCredit: false`); checked live
-   (session 14): $1/month, actual + forecast alerts, emailed to the user. Both deploy with the next push.
-2. ~~Deploy check~~: green (session 15). The iPhone rest-alerts check is dropped: the user doesn't care about iPhones.
-3. ~~Protect `main`~~ (3a): GitHub ruleset "Protect main" blocks deleting the default branch (session 14; force
-   push allowed: the user is the only contributor). Narrowed CDK execution policy (3b): skipped
-   (session 14, agreed): little gain without a permissions boundary; revisit in the phase 5 security pass.
-4. ~~Demo mode~~ (roadmap step 2): built in session 14 (answers: survives a reload, ~8 weeks of history). Next: roadmap
-   step 3, the rest of polish, through the demo.
+**Start of next session (handoff, end of session 15):**
+1. **Deploy check:** the user was pushing session 15's commits (ca5e581 sticky header + round on the rest,
+   41a222c empty states, da173c3 empty demo in the admin menu, 15860f3 a11y, c1bcddd log-set animation). Ask:
+   green? These also deploy session 14's Lambda caps and budget change (`IncludeCredit: false`).
+2. **Next: motion and haptics, the rest of it** (roadmap step 3), in the approved log-set style (item 8
+   below), one moment at a time, each shown to the user before the next: (a) the end of a rest (ring hits
+   zero, the next set comes in, a haptic to match), (b) finishing a workout (SessionDone, record badges),
+   (c) small touches: sheets opening/closing, tab switches, weight/reps steps with light haptics where they help.
+   Then the optional "this week: 3 of 4 days"; then roadmap step 4 (full-codebase review).
+3. **How the visual checks were done** (scratch, not in the repo; rebuild if needed): `vite preview --port 4174`
+   on a production build, headless Chrome over CDP (`web/scripts/screenshots.mjs` pattern) driving the demo;
+   axe-core injected for a11y; `Page.startScreencast` frames laid out in an HTML contact sheet for motion
+   (no PIL on this machine). Binding ports and Chrome need to run outside the sandbox.
+4. Known, still open: the rare ExerciseView test flake (see session 13); the exiting set is still in the
+   a11y tree for ~150 ms during a transition (two h1s), harmless so far.
+
+**Session 15 (done, items 5–8 below; older items, sessions 13–14):**
+- ~~Lambda quota~~: raised to 1000 (us-east-1); caps in (session 14: `apiConcurrency` / `pushConcurrency`, 20 each,
+  `-c` overrides). The budget counts usage before credits (`IncludeCredit: false`); checked live (session 14).
+- ~~Deploy check~~ (session 14's commits): green (session 15). The iPhone rest-alerts check is dropped: the user
+  doesn't care about iPhones.
+- ~~Protect `main`~~: GitHub ruleset "Protect main" blocks deleting the default branch (session 14; force push
+  allowed). Narrowed CDK execution policy: skipped (agreed); revisit in the phase 5 security pass.
+- ~~Demo mode~~ (roadmap step 2): built in session 14 (survives a reload, ~8 weeks of history).
 5. **Session 15 (the user's UX ask):** the rest screen says which round comes ("Round 2 of 3" + pips, under
    "Up next · Superset"); the session header (top bar, progress, block/round row) is sticky, the Set / How to
    tabs stick under it (`SwipeTabs` `stickyTop`). The user likes it. If it ever feels tall: fold the clock line
@@ -121,7 +135,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 6. **Polish (roadmap step 3), empty states** (session 15): "Try the demo, empty" (admin menu; moved off the login page, the user's call) = the demo with no
    history (`DEMO_KEY` = 'empty', `freshState(at, true)`). One design, `components/ui/EmptyState.vue` (glowing
    icon tile, title, line, action): History calendar (faded, inert, overlay with Start/Resume: `StartNext.vue`),
-   Progress (ghost bars), Exercises no match, empty rotation. Asked the user to approve the look; next: a11y
+   Progress (ghost bars), Exercises no match, empty rotation. Approved by the user. Then a11y
    screen by screen, then motion and haptics.
 7. **Polish, a11y** (session 15): axe-core (headless Chrome, scratch script, not in the repo) clean on every
    screen, dark + light, every accent. Light accent text uses `--accent-ink` (`text-accent-ink`, >= 4.5 incl.
