@@ -7,7 +7,7 @@
  * This file is in the main bundle: keep it tiny, with no import of `lib/demo/*`.
  */
 
-/** sessionStorage: present while this tab is in the demo. */
+/** sessionStorage: present while this tab is in the demo: '1', or 'empty' for a demo with no history (a new account). */
 export const DEMO_KEY = 'tt.demo'
 /** sessionStorage: the demo's data (library, logs, equipment, look), see `lib/demo/server`. */
 export const DEMO_STATE_KEY = 'tt.demo.state'
@@ -26,17 +26,27 @@ export function sessionStore(): Storage {
   return isDemo() ? sessionStorage : localStorage
 }
 
-export function isDemo(): boolean {
+function demoValue(): string | null {
   try {
-    return sessionStorage.getItem(DEMO_KEY) === '1'
+    return sessionStorage.getItem(DEMO_KEY)
   } catch {
-    return false
+    return null
   }
 }
 
-/** Starts the demo: a full page load, so the app starts over against the fake backend. */
-export function startDemo() {
-  sessionStorage.setItem(DEMO_KEY, '1')
+export function isDemo(): boolean {
+  const v = demoValue()
+  return v === '1' || v === 'empty'
+}
+
+/** The demo started with no history: what a new account sees. */
+export function isEmptyDemo(): boolean {
+  return demoValue() === 'empty'
+}
+
+/** Starts the demo (with ~8 weeks of history, or `empty`: none): a full page load, so the app starts over against the fake backend. */
+export function startDemo(opts: { empty?: boolean } = {}) {
+  sessionStorage.setItem(DEMO_KEY, opts.empty ? 'empty' : '1')
   sessionStorage.removeItem(DEMO_STATE_KEY)
   sessionStorage.setItem(DEMO_LOOK_KEY, JSON.stringify(LOOK_KEYS.map((k) => localStorage.getItem(k))))
   window.location.replace('/')

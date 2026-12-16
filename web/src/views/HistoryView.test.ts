@@ -79,7 +79,7 @@ describe('HistoryView', () => {
     await flushPromises()
     expect(calls[0]!.url).toBe('/api/logs/1')
     expect(calls[0]!.init.method).toBe('DELETE')
-    expect(wrapper.text()).toContain('No sessions this month.')
+    expect(wrapper.text()).toContain('No sessions yet')
   })
 
   it('moves between months, not past this one', async () => {
@@ -135,7 +135,29 @@ describe('HistoryView progress', () => {
 
   it('says what to do with no sessions', async () => {
     const { wrapper } = await mountHistory([], '/?tab=progress')
-    expect(wrapper.text()).toContain('Finish a session and your progress shows up here.')
+    expect(wrapper.text()).toContain('Your progress starts here')
+  })
+
+  it('the empty states offer the next workout, or the one in progress', async () => {
+    const { wrapper } = await mountHistory([])
+    const lib = useLibrary()
+    const t = useTraining()
+    lib.workouts = [{ id: 'a', key: 'A', name: 'Push', blocks: [], addons: [], createdAt: 0, updatedAt: 0 } as never]
+    lib.rotations = { active: 'main', rotations: [{ id: 'main', name: 'Main', order: ['a'], pointer: 0 }] } as never
+    await flushPromises()
+    expect(wrapper.text()).toContain('Start A · Push')
+    t.start('a')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Resume A · Push')
+  })
+
+  it('a month with no sessions, when there are others, just says so', async () => {
+    const { wrapper } = await mountHistory([log('1', 8)])
+    await wrapper.find('[aria-label="Previous month"]').trigger('click')
+    await flushPromises()
+    const month = new Date(2026, 10, 1).toLocaleDateString(undefined, { month: 'long' })
+    expect(wrapper.text()).toContain(`No sessions in ${month}.`)
+    expect(wrapper.text()).not.toContain('No sessions yet')
   })
 })
 

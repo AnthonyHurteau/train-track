@@ -118,6 +118,11 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    "Up next · Superset"); the session header (top bar, progress, block/round row) is sticky, the Set / How to
    tabs stick under it (`SwipeTabs` `stickyTop`). The user likes it. If it ever feels tall: fold the clock line
    into the title row when scrolled, or let only the header stick.
+6. **Polish (roadmap step 3), empty states** (session 15): "Start empty" on the login screen = the demo with no
+   history (`DEMO_KEY` = 'empty', `freshState(at, true)`). One design, `components/ui/EmptyState.vue` (glowing
+   icon tile, title, line, action): History calendar (faded, inert, overlay with Start/Resume: `StartNext.vue`),
+   Progress (ghost bars), Exercises no match, empty rotation. Asked the user to approve the look; next: a11y
+   screen by screen, then motion and haptics.
 
 **Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers), then the
 infra security review (roadmap step 1). All pushed by the user at the end of the session (`pnpm test` green;

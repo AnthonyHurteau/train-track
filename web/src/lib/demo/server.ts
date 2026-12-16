@@ -7,7 +7,7 @@
  * check: the app's forms check those first. Accounts, passwords and rest alerts are off in the demo.
  */
 import { ApiError } from '../api'
-import { DEMO_STATE_KEY, DEMO_USER, endDemo } from '../demo'
+import { DEMO_STATE_KEY, DEMO_USER, endDemo, isEmptyDemo } from '../demo'
 import type { BlockItem, Exercise, PlateInventory, Rotation, Rotations, SessionLog, Tracking, Workout } from '../types'
 import { catalog, seedRotations, seedWorkouts } from './catalog'
 import { DEMO_INVENTORY, generateHistory } from './history'
@@ -44,10 +44,14 @@ function newId(): string {
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
 }
 
-/** A fresh demo: the built-in program, about eight weeks of generated history, the rotation moved on to match. */
-export function freshState(at = Date.now()): DemoState {
+/**
+ * A fresh demo: the built-in program, about eight weeks of generated history, the rotation moved on to match.
+ * `empty`: no history, as a new account starts.
+ */
+export function freshState(at = Date.now(), empty = false): DemoState {
   const workouts = seedWorkouts(Math.floor(at / 1000) - 60 * 86400)
   const rotations = seedRotations()
+  if (empty) return { v: 1, workouts, rotations, edits: {}, own: [], logs: [], inventory: clone(DEMO_INVENTORY), prefs: {} }
   const { logs, pointer } = generateHistory({ workouts, exercises: catalog(), rotation: rotations.rotations[0]!, inventory: DEMO_INVENTORY, now: at })
   rotations.rotations[0]!.pointer = pointer
   return { v: 1, workouts, rotations, edits: {}, own: [], logs, inventory: clone(DEMO_INVENTORY), prefs: {} }
@@ -63,7 +67,7 @@ function load(): DemoState {
   } catch {
     // unreadable: start over
   }
-  state = freshState()
+  state = freshState(Date.now(), isEmptyDemo())
   save()
   return state
 }

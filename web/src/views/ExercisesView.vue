@@ -2,7 +2,9 @@
 import UserMenu from '@/components/UserMenu.vue'
 import { computed, ref } from 'vue'
 import { motion } from 'motion-v'
-import { ChevronRight, Plus, Search } from 'lucide-vue-next'
+import { ChevronRight, Plus, Search, SearchX } from 'lucide-vue-next'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import Button from '@/components/ui/Button.vue'
 import MuscleChips from '@/components/MuscleChips.vue'
 import { useLibrary } from '@/stores/library'
 import { MUSCLE_GROUPS } from '@/lib/muscles'
@@ -14,6 +16,11 @@ const group = ref<string | null>(null)
 const results = computed(() =>
   filterExercises(lib.exercises, query.value, MUSCLE_GROUPS.find((g) => g.label === group.value)?.muscles),
 )
+/** Clears the search when there is one (the group stays), else the group. */
+function clearFilters() {
+  if (query.value.trim()) query.value = ''
+  else group.value = null
+}
 const keysUsing = (id: string) => lib.usedIn(id).map((w) => w.key)
 </script>
 
@@ -65,8 +72,8 @@ const keysUsing = (id: string) => lib.usedIn(id).map((w) => w.key)
         </RouterLink>
       </li>
     </TransitionGroup>
-    <motion.p v-if="!results.length" class="py-16 text-center text-fg-muted" :initial="{ opacity: 0 }" :animate="{ opacity: 1 }">
-      Nothing matches.
-    </motion.p>
+    <EmptyState v-if="!results.length" :icon="SearchX" title="Nothing matches" :body="query.trim() ? `No exercise called “${query.trim()}”${group ? ` in ${group}` : ''}.` : group ? `No exercise in ${group} yet.` : 'No exercises yet.'">
+      <Button variant="secondary" class="w-full" @click="clearFilters">{{ query.trim() ? 'Clear the search' : 'Show all' }}</Button>
+    </EmptyState>
   </main>
 </template>

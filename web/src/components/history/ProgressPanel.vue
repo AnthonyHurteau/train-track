@@ -9,6 +9,8 @@ import { motion } from 'motion-v'
 import { ChevronDown, ChevronRight, Minus, TrendingDown, TrendingUp } from 'lucide-vue-next'
 import Sparkline from './Sparkline.vue'
 import WeeklyVolume from './WeeklyVolume.vue'
+import GhostBars from './GhostBars.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import { useLibrary } from '@/stores/library'
 import { formatSet, progressRows, trendText, weeklyVolume } from '@/lib/history'
 import type { SessionLog } from '@/lib/types'
@@ -39,7 +41,10 @@ const rows = computed(() =>
 
 <template>
   <div>
-    <p v-if="loaded && !logs.length" class="py-10 text-center text-sm text-fg-muted">Finish a session and your progress shows up here.</p>
+    <EmptyState v-if="loaded && !logs.length" :icon="TrendingUp" title="Your progress starts here" body="Finish a session: each week's volume and every exercise's trend show up here.">
+      <template #art><GhostBars /></template>
+      <template v-if="$slots['empty-action']" #default><slot name="empty-action" /></template>
+    </EmptyState>
     <template v-else-if="logs.length">
       <WeeklyVolume :weeks="weeks" />
       <h2 class="mt-6 mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Exercises</h2>

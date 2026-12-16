@@ -136,4 +136,14 @@ describe('demo backend', () => {
     const ran = a.logs.filter((l) => a.rotations.rotations[0]!.order.includes(l.workoutId)).length
     expect(a.rotations.rotations[0]!.pointer).toBe(ran % a.rotations.rotations[0]!.order.length)
   })
+
+  it('"Start empty" is the same program with no history, as a new account', async () => {
+    sessionStorage.setItem(DEMO_KEY, 'empty')
+    resetDemoServer()
+    expect(await call('GET', '/auth/me')).toEqual({ username: 'Demo', mustChangePassword: false })
+    expect(await call<SessionLog[]>('GET', '/logs?limit=200')).toEqual([])
+    const lib = await call<Library>('GET', '/library')
+    expect(lib.workouts.map((w) => w.key)).toEqual(['A', 'B', 'C', 'D', 'F'])
+    expect(lib.rotations.rotations[0]!.pointer).toBe(0)
+  })
 })

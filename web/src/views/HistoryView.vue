@@ -9,12 +9,16 @@ import SessionSheet from '@/components/history/SessionSheet.vue'
 import ProgressPanel from '@/components/history/ProgressPanel.vue'
 import SwipeTabs from '@/components/ui/SwipeTabs.vue'
 import { useTraining } from '@/stores/training'
+import { useLibrary } from '@/stores/library'
 import { byDay, dayKey, monthGrid, weekStreak } from '@/lib/history'
 import { formatClock, summarize } from '@/lib/session'
 import type { SessionLog } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import StartNext from '@/components/StartNext.vue'
 
 const t = useTraining()
+const lib = useLibrary()
 const route = useRoute()
 const router = useRouter()
 type Tab = 'calendar' | 'progress'
@@ -40,6 +44,7 @@ function shift(n: number) {
 }
 const isCurrentMonth = computed(() => cursor.value.y === today.getFullYear() && cursor.value.m === today.getMonth())
 const monthLabel = computed(() => new Date(cursor.value.y, cursor.value.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))
+const monthName = computed(() => new Date(cursor.value.y, cursor.value.m, 1).toLocaleDateString(undefined, { month: 'long' }))
 const weeks = computed(() => monthGrid(cursor.value.y, cursor.value.m))
 const days = computed(() => byDay(t.logs))
 const todayKey = dayKey(Date.now() / 1000)
@@ -51,6 +56,10 @@ const inMonth = computed(() =>
     return d.getFullYear() === cursor.value.y && d.getMonth() === cursor.value.m
   }),
 )
+/** No session ever: the calendar fades behind a word on what goes there. */
+/** A workout to start (or resume) from the empty states. */
+const canStart = computed(() => !!(t.active && t.workout) || !!lib.nextWorkout)
+const none = computed(() => t.logsLoaded && !t.logs.length && !error.value)
 const streak = computed(() => weekStreak(t.logs))
 const monthMinutes = computed(() => Math.round(inMonth.value.reduce((s, l) => s + (l.endedAt - l.startedAt), 0) / 60))
 const open = ref<SessionLog | null>(null)
@@ -81,7 +90,8 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
 
     <SwipeTabs v-model="tab" :tabs="TABS" label="Calendar or progress" class="mt-4">
       <template #calendar>
-        <section class="rounded-[28px] bg-bg-elev p-4 ring-1 ring-border">
+        <section class="relative overflow-hidden rounded-[28px] bg-bg-elev ring-1 ring-border">
+          <div class="p-4 transition duration-500" :class="none && 'opacity-25 blur-[1.5px]'" :inert="none || undefined" :aria-hidden="none || undefined">
           <header class="mb-3 flex items-center justify-between">
             <button class="grid size-10 place-items-center rounded-xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Previous month" @click="shift(-1)">
               <ChevronLeft class="size-5" />
@@ -128,11 +138,17 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
               </template>
             </template>
           </motion.div>
+          </div>
+          <div v-if="none" class="absolute inset-0 grid place-items-center">
+            <EmptyState compact :icon="CalendarDays" title="No sessions yet" body="Each workout you finish lands on its day, with every set you logged.">
+              <template v-if="canStart" #default><StartNext /></template>
+            </EmptyState>
+          </div>
         </section>
 
         <p v-if="error" class="mt-6 text-center text-fg-muted">{{ error }}</p>
         <section v-else class="mt-6 space-y-2">
-          <p v-if="t.logsLoaded && !inMonth.length" class="py-8 text-center text-sm text-fg-muted">No sessions this month.</p>
+          <p v-if="t.logsLoaded && t.logs.length && !inMonth.length" class="py-8 text-center text-sm text-fg-muted">No sessions in {{ monthName }}.</p>
           <motion.button
             v-for="(l, i) in inMonth"
             :key="l.id"
@@ -156,7 +172,9 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
       </template>
       <template #progress>
         <p v-if="error" class="mt-6 text-center text-fg-muted">{{ error }}</p>
-        <ProgressPanel v-else :logs="t.logs" :loaded="t.logsLoaded" />
+        <ProgressPanel v-else :logs="t.logs" :loaded="t.logsLoaded">
+          <template v-if="canStart" #empty-action><StartNext /></template>
+        </ProgressPanel>
       </template>
     </SwipeTabs>
     <SessionSheet :log="open" @close="open = null" />

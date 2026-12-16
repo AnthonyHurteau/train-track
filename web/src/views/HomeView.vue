@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { motion } from 'motion-v'
-import { ChevronRight, Clock, Flame, Play, Plus } from 'lucide-vue-next'
+import { ChevronRight, Clock, Flame, Play, Plus, Repeat } from 'lucide-vue-next'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import { useTraining } from '@/stores/training'
 import Button from '@/components/ui/Button.vue'
 import UserMenu from '@/components/UserMenu.vue'
@@ -10,6 +11,7 @@ import KeyBadge from '@/components/KeyBadge.vue'
 import { useAuth } from '@/stores/auth'
 import { useLibrary } from '@/stores/library'
 import { estimateWorkoutMin } from '@/lib/format'
+import { useStartWorkout } from '@/lib/start'
 
 const auth = useAuth()
 const lib = useLibrary()
@@ -39,17 +41,8 @@ const greeting = computed(() => {
 })
 
 const training = useTraining()
-// Hidden while leaving for /session, or it flashes on the outgoing page.
-const starting = ref(false)
+const { starting, start } = useStartWorkout()
 const resume = computed(() => (training.active && !starting.value ? training.workout : undefined))
-
-function start(id: string) {
-  // Starting over replaces an unfinished session; ask first.
-  if (training.active && !confirm('Discard the unfinished session and start a new one?')) return
-  starting.value = true
-  training.start(id)
-  router.push('/session')
-}
 </script>
 
 <template>
@@ -106,9 +99,12 @@ function start(id: string) {
       <Button size="lg" class="mt-6 w-full" @click="start(next.id)"><Play class="size-5 fill-current" /> Start workout</Button>
     </motion.section>
 
-    <section v-else class="rounded-[32px] bg-bg-elev p-6 text-center ring-1 ring-border">
-      <p class="text-fg-muted">Your rotation is empty.</p>
-      <RouterLink to="/workouts" class="mt-3 inline-block font-semibold text-accent">Set it up</RouterLink>
+    <section v-else class="rounded-[32px] bg-bg-elev ring-1 ring-border">
+      <EmptyState :icon="Repeat" title="Your rotation is empty" body="Line up your workouts in the order you do them: Today then always shows the next one.">
+        <RouterLink to="/workouts" class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-surface font-semibold ring-1 ring-border transition hover:ring-accent/50 active:scale-[0.97]">
+          Set it up <ChevronRight class="size-4" aria-hidden="true" />
+        </RouterLink>
+      </EmptyState>
     </section>
 
     <section v-if="rotation.length" class="mt-8">
