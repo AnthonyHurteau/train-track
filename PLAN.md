@@ -113,10 +113,11 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    zero, the next set comes in, a haptic to match), (b) finishing a workout (SessionDone, record badges),
    (c) small touches: sheets opening/closing, tab switches, weight/reps steps with light haptics where they help.
    Then the optional "this week: 3 of 4 days"; then roadmap step 4 (full-codebase review).
-3. **How the visual checks were done** (scratch, not in the repo; rebuild if needed): `vite preview --port 4174`
-   on a production build, headless Chrome over CDP (`web/scripts/screenshots.mjs` pattern) driving the demo;
-   axe-core injected for a11y; `Page.startScreencast` frames laid out in an HTML contact sheet for motion
-   (no PIL on this machine). Binding ports and Chrome need to run outside the sandbox.
+3. **Visual checks:** `web/scripts/ui-check.mjs` (`pnpm --filter web ui:check`, see CLAUDE.md): one Chrome per run,
+   the axe sweep over every screen (60 checks with `--accents`, ~2 min, all clean at the end of session 15; each
+   screen is asserted reached first),
+   and a step runner whose `burst:` gives a frame sheet for motion. Add a screen to `SCREENS` when one is added.
+   For speed: run the reviewer subagent in the background while starting the next independent piece.
 4. Known, still open: the rare ExerciseView test flake (see session 13); the exiting set is still in the
    a11y tree for ~150 ms during a transition (two h1s), harmless so far.
 
