@@ -213,6 +213,17 @@ describe('SessionView', () => {
     expect(wrapper.find('[data-ready]').exists()).toBe(false)
   })
 
+  it('the set sliding out is out of reach at once: one h1 for screen readers, not two', async () => {
+    const { wrapper } = await mountSession()
+    const leaving = wrapper.find('h1').element.closest('section') as HTMLElement
+    await button(wrapper, 'Skip this set').trigger('click')
+    // the leaving set (still in the page while it slides out, in a browser) is hidden and inert
+    expect([leaving.getAttribute('aria-hidden'), leaving.inert]).toEqual(['true', true])
+    const reachable = [...document.querySelectorAll('main h1')].filter((h) => !h.closest('[aria-hidden="true"], [inert]'))
+    expect(reachable.map((h) => h.textContent?.trim())).toEqual(['Push-ups'])
+    expect(wrapper.find('h1').element.closest('section')!.inert).toBe(false)
+  })
+
   it('rests between blocks too, and says a new block comes', async () => {
     const { wrapper, t } = await mountSession([block(['press'], { rounds: 1, restAfterSec: 45 }), block(['push'], { rounds: 1 })])
     await button(wrapper, 'Log set').trigger('click')

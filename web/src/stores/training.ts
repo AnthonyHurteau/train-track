@@ -69,9 +69,13 @@ export const useTraining = defineStore('training', () => {
   const step = computed(() => (active.value ? steps.value[active.value.index] : undefined))
   const finished = computed(() => !!active.value && active.value.index >= steps.value.length)
 
+  /** Counts changes made here to the logs: a load that started before one would undo it. */
+  let logEdits = 0
   async function loadLogs(force = false) {
     if (logsLoaded.value && !force) return
-    logs.value = await api.get<SessionLog[]>('/logs?limit=200')
+    const before = logEdits
+    const got = await api.get<SessionLog[]>('/logs?limit=200')
+    if (logEdits === before) logs.value = got
     logsLoaded.value = true
   }
   async function loadInventory() {
@@ -157,6 +161,7 @@ export const useTraining = defineStore('training', () => {
       active.value = null
       return logs.value.find((l) => l.startedAt === a.startedAt) ?? null
     }
+    logEdits++
     logs.value = [saved, ...logs.value.filter((l) => l.id !== saved.id)]
     active.value = null
     return saved
@@ -164,6 +169,7 @@ export const useTraining = defineStore('training', () => {
 
   async function deleteLog(id: string) {
     await api.del(`/logs/${id}`)
+    logEdits++
     logs.value = logs.value.filter((l) => l.id !== id)
   }
 

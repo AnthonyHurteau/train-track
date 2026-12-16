@@ -1,4 +1,5 @@
-//! Per-user look preferences (`PREFS`): theme mode and accent palette, so they follow the user across devices.
+//! Per-user preferences (`PREFS`): the look (theme mode, accent palette) and the weekly goal (days a week),
+//! so they follow the user across devices.
 
 use crate::auth::user_pk;
 use crate::library::to_item;
@@ -34,15 +35,33 @@ pub struct Preferences {
     pub theme: Option<ThemeMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accent: Option<Accent>,
+    /// Days a week the user means to train (1–7): Today shows the week against it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_goal: Option<u8>,
 }
 
 impl Preferences {
-    /// A PUT sets the whole look: both fields.
+    /// A PUT sets the look (both fields together), the weekly goal, or both; what it leaves out is kept.
     pub fn validate(&self) -> Result<(), String> {
-        if self.theme.is_none() || self.accent.is_none() {
-            return Err("theme and accent are both required".into());
+        if self.theme.is_some() != self.accent.is_some() {
+            return Err("theme and accent go together".into());
+        }
+        if self.theme.is_none() && self.weekly_goal.is_none() {
+            return Err("nothing to save".into());
+        }
+        if self.weekly_goal.is_some_and(|g| !(1..=7).contains(&g)) {
+            return Err("weeklyGoal must be 1 to 7".into());
         }
         Ok(())
+    }
+
+    /// This PUT over what was stored: its fields replace, the ones it leaves out stay.
+    pub fn over(&self, stored: &Preferences) -> Preferences {
+        Preferences {
+            theme: self.theme.or(stored.theme),
+            accent: self.accent.or(stored.accent),
+            weekly_goal: self.weekly_goal.or(stored.weekly_goal),
+        }
     }
 
     /// Lenient read of a stored item: each field on its own, anything unknown reads as not set.
@@ -50,7 +69,8 @@ impl Preferences {
         fn field<T: serde::de::DeserializeOwned>(v: Option<&Value>) -> Option<T> {
             v.and_then(|v| serde_json::from_value(v.clone()).ok())
         }
-        Self { theme: field(item.get("theme")), accent: field(item.get("accent")) }
+        let goal = field::<u8>(item.get("weeklyGoal")).filter(|g| (1..=7).contains(g));
+        Self { theme: field(item.get("theme")), accent: field(item.get("accent")), weekly_goal: goal }
     }
 }
 
@@ -82,7 +102,7 @@ mod tests {
     #[test]
     fn parses_and_validates() {
         let p: Preferences = serde_json::from_value(json!({"theme": "dark", "accent": "jade"})).unwrap();
-        assert_eq!(p, Preferences { theme: Some(ThemeMode::Dark), accent: Some(Accent::Jade) });
+        assert_eq!(p, Preferences { theme: Some(ThemeMode::Dark), accent: Some(Accent::Jade), weekly_goal: None });
         p.validate().unwrap();
         assert_eq!(serde_json::to_value(&p).unwrap(), json!({"theme": "dark", "accent": "jade"}));
 
@@ -90,9 +110,17 @@ mod tests {
             json!({"theme": "dark", "accent": "jade", "font": "big"}), json!({"theme": "Dark", "accent": "jade"})] {
             assert!(serde_json::from_value::<Preferences>(bad.clone()).is_err(), "{bad}");
         }
-        for partial in [json!({}), json!({"theme": "light"}), json!({"accent": "iris"})] {
-            assert!(serde_json::from_value::<Preferences>(partial).unwrap().validate().is_err());
+        for partial in [json!({}), json!({"theme": "light"}), json!({"accent": "iris"}), json!({"weeklyGoal": 0}), json!({"weeklyGoal": 8}),
+            json!({"accent": "iris", "weeklyGoal": 3})] {
+            assert!(serde_json::from_value::<Preferences>(partial.clone()).unwrap().validate().is_err(), "{partial}");
         }
+        assert!(serde_json::from_value::<Preferences>(json!({"weeklyGoal": -1})).is_err());
+        let goal: Preferences = serde_json::from_value(json!({"weeklyGoal": 4})).unwrap();
+        goal.validate().unwrap();
+        // a goal alone keeps the look, and the look alone keeps the goal
+        let look = Preferences { theme: Some(ThemeMode::Light), accent: Some(Accent::Iris), weekly_goal: None };
+        assert_eq!(goal.over(&look), Preferences { weekly_goal: Some(4), ..look });
+        assert_eq!(look.over(&goal), Preferences { weekly_goal: Some(4), ..look });
     }
 
     #[tokio::test]
@@ -102,12 +130,12 @@ mod tests {
         assert_eq!(prefs.get().await.unwrap(), Preferences::default());
         assert_eq!(serde_json::to_value(Preferences::default()).unwrap(), json!({}));
 
-        let Value::Object(junk) = json!({"pk": user_pk("admin"), "sk": PREFS_SK, "theme": "sepia", "accent": "ocean", "extra": 1})
+        let Value::Object(junk) = json!({"pk": user_pk("admin"), "sk": PREFS_SK, "theme": "sepia", "accent": "ocean", "weeklyGoal": 9, "extra": 1})
         else { unreachable!() };
         store.put(junk, PutMode::Overwrite).await.unwrap();
-        assert_eq!(prefs.get().await.unwrap(), Preferences { theme: None, accent: Some(Accent::Ocean) });
+        assert_eq!(prefs.get().await.unwrap(), Preferences { theme: None, accent: Some(Accent::Ocean), weekly_goal: None });
 
-        let p = Preferences { theme: Some(ThemeMode::System), accent: Some(Accent::Berry) };
+        let p = Preferences { theme: Some(ThemeMode::System), accent: Some(Accent::Berry), weekly_goal: Some(4) };
         prefs.put(&p).await.unwrap();
         assert_eq!(prefs.get().await.unwrap(), p);
         // per user

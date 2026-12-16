@@ -1,6 +1,8 @@
 import { computed, ref, watchEffect } from 'vue'
 import { usePreferredDark } from '@vueuse/core'
 import { api } from './api'
+import { forgetGoal, goalEdits, receivedGoal } from './goal'
+import { queuePrefs } from './prefs-queue'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type AccentId = 'ember' | 'ocean' | 'jade' | 'iris' | 'berry'
@@ -73,6 +75,8 @@ function change(update: () => void) {
 interface AccountPrefs {
   theme?: string
   accent?: string
+  /** Not the look: handed to `lib/goal`. */
+  weeklyGoal?: number
 }
 
 let linked = false
@@ -80,11 +84,11 @@ let linked = false
 let edits = 0
 let saving: Promise<unknown> = Promise.resolve()
 
-/** Saves the current look to the account (in order, silently). */
+/** Saves the current look to the account (in order with every preferences save, silently). */
 function save(): Promise<unknown> {
   if (!linked) return saving
   const body = { theme: mode.value, accent: accent.value }
-  saving = saving.then(() => api.put('/preferences', body)).catch(() => {})
+  saving = queuePrefs(() => api.put('/preferences', body))
   return saving
 }
 
@@ -95,13 +99,17 @@ function save(): Promise<unknown> {
 export async function linkAccount(): Promise<void> {
   linked = true
   const before = edits
+  const goalBefore = goalEdits()
   let prefs: AccountPrefs
   try {
     prefs = await api.get<AccountPrefs>('/preferences')
   } catch {
     return
   }
-  if (!linked || edits !== before) return // signed out meanwhile, or the user's newer change was saved
+  if (!linked) return // signed out meanwhile
+  // a goal changed here meanwhile is newer than the one fetched
+  if (goalEdits() === goalBefore) receivedGoal(prefs?.weeklyGoal)
+  if (edits !== before) return // the user's newer change was saved
   const m = valid(prefs?.theme, MODES)
   const a = valid(prefs?.accent, ACCENT_IDS)
   if (m) mode.value = m
@@ -113,6 +121,7 @@ export async function linkAccount(): Promise<void> {
 /** Signed out: keep the look, stop saving it to an account. */
 export function unlinkAccount() {
   linked = false
+  forgetGoal()
 }
 
 export function useTheme() {

@@ -32,6 +32,20 @@ describe('training store', () => {
     expect(setup('sam').t.active).toBeNull()
   })
 
+  it('a history load that started before a change made here keeps the change (deleted log stays gone)', async () => {
+    const { t } = setup('coach')
+    const log = { id: 'a', workoutId: 'w1', workoutKey: 'A', workoutName: 'W', startedAt: 1, endedAt: 2, entries: [] }
+    mockFetch({ status: 200, body: [log] })
+    await t.loadLogs()
+    let answer!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn((url: string) => (url.includes('/logs?') ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(new Response(null, { status: 204 })))))
+    const loading = t.loadLogs(true)
+    await t.deleteLog('a')
+    answer(new Response(JSON.stringify([log]), { status: 200 }))
+    await loading
+    expect(t.logs).toEqual([])
+  })
+
   it('a session saved before sessions had an owner still resumes', () => {
     localStorage.setItem(ACTIVE_KEY, JSON.stringify({ workoutId: 'w1', startedAt: 1, index: 0, done: {}, restUntil: null, restTotal: 0 }))
     expect(setup('coach').t.active?.workoutId).toBe('w1')

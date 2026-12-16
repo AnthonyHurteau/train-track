@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { motion } from 'motion-v'
 import { ChevronRight, Clock, Flame, Play, Plus, Repeat } from 'lucide-vue-next'
@@ -12,6 +12,8 @@ import { useAuth } from '@/stores/auth'
 import { useLibrary } from '@/stores/library'
 import { estimateWorkoutMin } from '@/lib/format'
 import { useStartWorkout } from '@/lib/start'
+import WeekGoal from '@/components/WeekGoal.vue'
+import { defaultGoal, weeklyGoal } from '@/lib/goal'
 
 const auth = useAuth()
 const lib = useLibrary()
@@ -43,6 +45,10 @@ const greeting = computed(() => {
 const training = useTraining()
 const { starting, start } = useStartWorkout()
 const resume = computed(() => (training.active && !starting.value ? training.workout : undefined))
+
+/** The week against the goal (set in the menu; else the rotation's length): once the history is in. */
+const goal = computed(() => weeklyGoal.value ?? defaultGoal(lib.rotation.order.length))
+onMounted(() => training.loadLogs().catch(() => {}))
 </script>
 
 <template>
@@ -106,6 +112,8 @@ const resume = computed(() => (training.active && !starting.value ? training.wor
         </RouterLink>
       </EmptyState>
     </section>
+
+    <WeekGoal v-if="training.logsLoaded" class="mt-4" :logs="training.logs" :goal="goal" />
 
     <section v-if="rotation.length" class="mt-8">
       <div class="mb-3 flex items-baseline justify-between">

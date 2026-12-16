@@ -12,6 +12,9 @@ import Sheet from '@/components/ui/Sheet.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import EquipmentSheet from '@/components/EquipmentSheet.vue'
 import Switch from '@/components/ui/Switch.vue'
+import Stepper from '@/components/ui/Stepper.vue'
+import { defaultGoal, setWeeklyGoal, weeklyGoal } from '@/lib/goal'
+import { useLibrary } from '@/stores/library'
 import { alertStatus, disableAlerts, enableAlerts, type AlertStatus } from '@/lib/rest-alerts'
 import { ACCENTS, useTheme, type AccentId, type ThemeMode } from '@/lib/theme'
 import { formatKg } from '@/lib/plates'
@@ -22,6 +25,12 @@ import { useTraining } from '@/stores/training'
 const open = ref(false)
 /** In the demo: no rest alerts, no password; signing out leaves the demo. */
 const demo = isDemo()
+const lib = useLibrary()
+/** Days a week, for Today's "this week" (the rotation's length until set). */
+const goal = computed({
+  get: () => weeklyGoal.value ?? defaultGoal(lib.rotation.order.length),
+  set: (n: number) => void setWeeklyGoal(n),
+})
 const platesOpen = ref(false)
 const auth = useAuth()
 const training = useTraining()
@@ -169,6 +178,11 @@ async function logout() {
             >{{ a.label }}</span>
           </RadioGroupItem>
         </RadioGroupRoot>
+      </section>
+
+      <section aria-labelledby="menu-goal">
+        <h3 id="menu-goal" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Weekly goal</h3>
+        <Stepper v-model="goal" label="Days a week" :min="1" :max="7" />
       </section>
 
       <section aria-labelledby="menu-gear">

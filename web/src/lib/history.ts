@@ -223,6 +223,19 @@ export function progressRows(logs: SessionLog[], exercises: Pick<Exercise, 'id' 
   return rows.sort((a, b) => b.lastT - a.lastT)
 }
 
+/** This week (Monday first): which days have a session. */
+export function daysThisWeek(logs: SessionLog[], now = new Date()): boolean[] {
+  const start = mondayOf(now).getTime()
+  const days = Array<boolean>(7).fill(false)
+  for (const l of logs) {
+    const d = mondayOf(new Date(l.startedAt * 1000))
+    if (d.getTime() !== start) continue
+    const at = new Date(l.startedAt * 1000)
+    days[(at.getDay() + 6) % 7] = true
+  }
+  return days
+}
+
 /** Local midnight of the Monday starting `d`'s week. */
 export function mondayOf(d: Date): Date {
   const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())

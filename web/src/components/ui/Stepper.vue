@@ -55,8 +55,26 @@ const roll = {
   center: { y: '0%', opacity: 1 },
   leave: (d: number) => ({ y: `${d * -70}%`, opacity: 0 }),
 }
+/**
+ * A click with no press or key just before it (a screen reader's activation, say) steps too; the click that
+ * ends a press (however long) or follows a key that already stepped doesn't step again.
+ */
+let touchedAt = -Infinity
+const touched = () => (touchedAt = performance.now())
 function release() {
   clearTimeout(timer)
+  touched()
+}
+function press(d: 1 | -1) {
+  touched()
+  hold(d)
+}
+function key(d: 1 | -1) {
+  touched()
+  bump(d)
+}
+function click(d: 1 | -1) {
+  if (performance.now() - touchedAt > 500) bump(d)
 }
 onBeforeUnmount(release)
 </script>
@@ -70,11 +88,12 @@ onBeforeUnmount(release)
         class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 disabled:opacity-30"
         :disabled="atMin"
         :aria-label="`Decrease ${label}`"
-        @pointerdown.prevent="hold(-1)"
+        @pointerdown.prevent="press(-1)"
         @pointerup="release"
         @pointerleave="release"
-        @keydown.enter.prevent="bump(-1)"
-        @keydown.space.prevent="bump(-1)"
+        @keydown.enter.prevent="key(-1)"
+        @keydown.space.prevent="key(-1)"
+        @click="click(-1)"
       >
         <Minus class="size-4" />
       </button>
@@ -103,11 +122,12 @@ onBeforeUnmount(release)
         class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 disabled:opacity-30"
         :disabled="atMax"
         :aria-label="`Increase ${label}`"
-        @pointerdown.prevent="hold(1)"
+        @pointerdown.prevent="press(1)"
         @pointerup="release"
         @pointerleave="release"
-        @keydown.enter.prevent="bump(1)"
-        @keydown.space.prevent="bump(1)"
+        @keydown.enter.prevent="key(1)"
+        @keydown.space.prevent="key(1)"
+        @click="click(1)"
       >
         <Plus class="size-4" />
       </button>

@@ -182,6 +182,15 @@ async fn preferences_round_trip_and_are_validated() {
     let (s, v) = h.send(Method::PUT, "/api/preferences", json!({"theme": "dark", "accent": "jade"})).await;
     assert_eq!((s, v), (StatusCode::OK, json!({"theme": "dark", "accent": "jade"})));
     assert_eq!(h.get("/api/preferences").await.1, json!({"theme": "dark", "accent": "jade"}));
+    // the weekly goal on its own keeps the look, and a new look keeps the goal
+    let (s, v) = h.send(Method::PUT, "/api/preferences", json!({"weeklyGoal": 4})).await;
+    assert_eq!((s, v), (StatusCode::OK, json!({"theme": "dark", "accent": "jade", "weeklyGoal": 4})));
+    h.send(Method::PUT, "/api/preferences", json!({"theme": "light", "accent": "iris"})).await;
+    assert_eq!(h.get("/api/preferences").await.1, json!({"theme": "light", "accent": "iris", "weeklyGoal": 4}));
+    for bad in [json!({"weeklyGoal": 0}), json!({"weeklyGoal": 8}), json!({}), json!({"accent": "iris", "weeklyGoal": 2})] {
+        assert_eq!(h.send(Method::PUT, "/api/preferences", bad.clone()).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    h.send(Method::PUT, "/api/preferences", json!({"theme": "dark", "accent": "jade"})).await;
 
     // CSRF guard: a PUT without the custom header is refused and changes nothing.
     let req = Request::builder().method(Method::PUT).uri("/api/preferences")

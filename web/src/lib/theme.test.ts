@@ -194,6 +194,29 @@ describe('theme on the account', () => {
     expect(startViewTransition).not.toHaveBeenCalled()
   })
 
+  it("hands the account's weekly goal on, and forgets it on sign-out", async () => {
+    mockFetch({ status: 200, body: { theme: 'dark', accent: 'ocean', weeklyGoal: 5 } })
+    const mod = await loadModule()
+    const goal = await import('./goal')
+    await mod.linkAccount()
+    expect(goal.weeklyGoal.value).toBe(5)
+    mod.unlinkAccount()
+    expect(goal.weeklyGoal.value).toBeUndefined()
+  })
+
+  it('a goal changed while the account is fetched stays: the fetched one is older', async () => {
+    let answer!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (answer = r))))
+    const mod = await loadModule()
+    const goal = await import('./goal')
+    const linking = mod.linkAccount()
+    void goal.setWeeklyGoal(5, 60_000)
+    answer(new Response(JSON.stringify({ theme: 'dark', accent: 'ocean', weeklyGoal: 3 }), { status: 200 }))
+    await linking
+    expect(goal.weeklyGoal.value).toBe(5)
+    goal.forgetGoal()
+  })
+
   it('seeds an account that has nothing yet with the local look', async () => {
     localStorage.setItem('tt-theme', 'dark')
     localStorage.setItem('tt-accent', 'iris')

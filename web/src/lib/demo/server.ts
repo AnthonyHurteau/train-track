@@ -23,7 +23,7 @@ export interface DemoState {
   /** Newest first. */
   logs: SessionLog[]
   inventory: PlateInventory
-  prefs: { theme?: string; accent?: string }
+  prefs: { theme?: string; accent?: string; weeklyGoal?: number }
 }
 
 const MAX_ROTATIONS = 10
@@ -197,7 +197,14 @@ on('POST', '/auth/password', () => {
   throw forbidden()
 })
 on('GET', '/preferences', (s) => s.prefs)
-on('PUT', '/preferences', (s, _, b) => (s.prefs = { theme: b.theme, accent: b.accent }))
+// like the API: the look (both together), the goal (1–7), or both; what's left out is kept
+on('PUT', '/preferences', (s, _, b) => {
+  const goal = b?.weeklyGoal
+  if (!!b?.theme !== !!b?.accent || (!b?.theme && goal === undefined)) throw badRequest('nothing to save')
+  if (goal !== undefined && !(Number.isInteger(goal) && goal >= 1 && goal <= 7)) throw badRequest('weeklyGoal must be 1 to 7')
+  s.prefs = { ...s.prefs, ...(b.theme ? { theme: b.theme, accent: b.accent } : {}), ...(goal !== undefined ? { weeklyGoal: goal } : {}) }
+  return s.prefs
+})
 
 // rest alerts are off in the demo: no key, nothing stored
 on('GET', '/push', () => ({ publicKey: null }))

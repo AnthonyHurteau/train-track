@@ -259,6 +259,21 @@ const sectionVariants = {
         ? { opacity: 0, y: -16, scale: 0.96, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }
         : { opacity: 0, x: -40 * c.dir, transition: { duration: 0.18 } },
 }
+/**
+ * The set on screen. As the step changes, the one leaving is taken out of reach (inert, hidden from screen
+ * readers) before the next renders: for its ~150 ms exit there would be two sets, and two h1s. The set
+ * current after the render is put back (a step that comes back mid-exit gets its element again).
+ */
+const sectionRef = ref<{ $el: unknown }>()
+const reach = (on: boolean) => {
+  const el = sectionRef.value?.$el
+  if (!(el instanceof HTMLElement)) return
+  el.inert = !on
+  if (on) el.removeAttribute('aria-hidden')
+  else el.setAttribute('aria-hidden', 'true')
+}
+watch(() => step.value?.key, () => reach(false), { flush: 'pre' })
+watch(() => step.value?.key, () => reach(true), { flush: 'post' })
 const sectionInitial = computed(() => (reduced.value === 'reduce' ? { opacity: 0 } : { opacity: 0, x: 40 * direction.value }))
 /** The timed set's auto-log, cancelled if the set is logged, skipped or left by hand first. */
 let autoLog: ReturnType<typeof setTimeout> | undefined
@@ -430,6 +445,7 @@ function close() {
         <AnimatePresence mode="popLayout" :custom="leave">
           <motion.section
             :key="step.key"
+            ref="sectionRef"
             class="pt-1"
             :initial="sectionInitial"
             :animate="{ opacity: 1, x: 0, y: 0, scale: 1 }"

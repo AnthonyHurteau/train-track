@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   byDay, dayKey, exerciseSeries, metricFor, metricsFor, mondayOf, monthGrid, newRecords, personalRecords, progressRows, spanText, trendOf, trendText,
-  weeklyVolume, weekStreak,
+  weeklyVolume, weekStreak, daysThisWeek,
 } from './history'
 import type { LoggedSet, SessionLog } from './types'
 
@@ -91,6 +91,13 @@ describe('calendar', () => {
     expect(g[0]![1]!.getDate()).toBe(1)
     expect(g.flat().filter(Boolean)).toHaveLength(31)
     expect(g.every((w) => w.length === 7)).toBe(true)
+  })
+
+  it('days this week: Monday first, this week only, twice a day counts once', () => {
+    const week = [log('a', at(2026, 11, 6), []), log('b', at(2026, 11, 7, 7), []), log('c', at(2026, 11, 7, 19), []), log('d', at(2026, 11, 13, 23), [])]
+    // Sunday the 6th is last week; Mon 7 (twice) and Sun 13 late are this one
+    expect(daysThisWeek(week, new Date(2026, 11, 10))).toEqual([true, false, false, false, false, false, true])
+    expect(daysThisWeek(week, new Date(2026, 11, 14))).toEqual(Array(7).fill(false))
   })
 
   it('week streak counts back from this week, or last week if this one is empty', () => {

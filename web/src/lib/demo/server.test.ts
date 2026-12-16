@@ -123,6 +123,11 @@ describe('demo backend', () => {
     expect(await call('GET', '/push')).toEqual({ publicKey: null })
     await call('PUT', '/preferences', { theme: 'dark', accent: 'ocean' })
     expect(await call('GET', '/preferences')).toEqual({ theme: 'dark', accent: 'ocean' })
+    // the goal on its own keeps the look (and the look the goal), as the API
+    expect(await call('PUT', '/preferences', { weeklyGoal: 4 })).toEqual({ theme: 'dark', accent: 'ocean', weeklyGoal: 4 })
+    await call('PUT', '/preferences', { theme: 'light', accent: 'jade' })
+    expect(await call('GET', '/preferences')).toEqual({ theme: 'light', accent: 'jade', weeklyGoal: 4 })
+    for (const bad of [{ weeklyGoal: 0 }, { weeklyGoal: 8 }, { weeklyGoal: 2.5 }, {}, { accent: 'jade', weeklyGoal: 2 }]) await fails(call('PUT', '/preferences', bad), 400)
     await fails(call('GET', '/nope'), 404)
     await call('POST', '/auth/logout')
     expect(sessionStorage.getItem(DEMO_KEY)).toBeNull()

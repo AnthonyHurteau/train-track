@@ -102,24 +102,49 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-15, session 15)
+## Status (updated 2026-12-16, session 16)
 
-**Start of next session (handoff, end of session 15):**
-1. **Deploy check:** the user was pushing session 15's commits (ca5e581 sticky header + round on the rest,
-   41a222c empty states, da173c3 empty demo in the admin menu, 15860f3 a11y, c1bcddd log-set animation). Ask:
-   green? These also deploy session 14's Lambda caps and budget change (`IncludeCredit: false`).
-2. **Next: motion and haptics, the rest of it** (roadmap step 3), in the approved log-set style (item 8
-   below), one moment at a time, each shown to the user before the next: (a) the end of a rest (ring hits
-   zero, the next set comes in, a haptic to match), (b) finishing a workout (SessionDone, record badges),
-   (c) small touches: sheets opening/closing, tab switches, weight/reps steps with light haptics where they help.
-   Then the optional "this week: 3 of 4 days"; then roadmap step 4 (full-codebase review).
-3. **Visual checks:** `web/scripts/ui-check.mjs` (`pnpm --filter web ui:check`, see CLAUDE.md): one Chrome per run,
-   the axe sweep over every screen (60 checks with `--accents`, ~2 min, all clean at the end of session 15; each
-   screen is asserted reached first),
-   and a step runner whose `burst:` gives a frame sheet for motion. Add a screen to `SCREENS` when one is added.
-   For speed: run the reviewer subagent in the background while starting the next independent piece.
-4. Known, still open: the rare ExerciseView test flake (see session 13); the exiting set is still in the
-   a11y tree for ~150 ms during a transition (two h1s), harmless so far.
+**Start of next session (handoff, end of session 16):**
+1. **Deploy check:** the user pushed session 16's commits (end of rest, finishing a workout, small touches, the
+   weekly goal + fixes). Ask: green? And how the motion feels **on the Android phone** (haptics and the sheet drag
+   were only judged from frame captures): the rest's "Go", the done screen and records, the stepper roll, the
+   sheet dragged down, the "This week" card and Settings → Weekly goal.
+2. **Next: roadmap step 4, the full-codebase review** (not `/code-review ultra`): correctness, a11y, dead code,
+   the demo twin vs the Rust routes, tests that don't test. Lighter on infra (step 1 covered it). Then phase 5.
+3. **Visual checks:** `web/scripts/ui-check.mjs` (see CLAUDE.md): steps are taps now (press, release, click);
+   `burst:name:button@ms` starts the frames later, `burst:name:js=<code>` starts with a script (a drag). The axe
+   sweep: 44 checks, all clean at the end of session 16 (`--accents` not rerun). For speed: the reviewer subagent
+   in the background while starting the next piece.
+4. Known, still open (minor, for the review): a goal step within 600 ms of leaving the page (sign-out, reload,
+   closing the tab) isn't saved (the debounce dies with it; a flush on `pagehide`/sign-out would fix it). Two
+   devices saving preferences at the same instant can lose one field (the API merges unguarded; one tab's saves are
+   queued: `lib/prefs-queue.ts`; an UpdateItem of only the fields sent would fix it). The "no mock" warning of the
+   offline test fetch isn't shown by vitest's output as configured; the guard works regardless.
+
+**Session 16 (done; roadmap step 3, polish, is finished):** each task reviewed by a subagent, findings fixed.
+- **End of a rest** (`RestOverlay.vue`): at zero the ring refills, "Go" replaces the clock, a bloom and a wave,
+  `cue.go` (two taps then a long one, two tones), then after 720 ms the screen opens onto the set (scales up as it
+  fades); the set behind recedes during the rest and comes forward; the Log button pulses once (`ready`). Skip:
+  drops away, `cue.skip`; ±15 s `cue.nudge`, ignored once going. A rest already over at mount ends (the watch is
+  immediate). The overlay is keyed by step index (a −15 s clamping at zero shifted the old key: a remount at "Go").
+- **Finishing a workout** (`SessionDone.vue`): medal with a self-drawing check, bloom + wave, `cue.finish`; stats
+  count up (`ui/CountUp.vue`, the value in sr-only text); rows stagger in; each new record: a row wash, a badge pop
+  (from its left edge), a glint (`.record-badge` in main.css), a tap (a record shown late, after a reload, gets its
+  tap too). The save spinner only after 0.3 s; a status region says the save. Reduced motion: fades only.
+- **Small touches:** `feel` in `lib/haptics.ts` (step/select/edge/cross). Stepper: the number rolls by direction,
+  a tap a step, a double tap + shake at an end of a hold; a bare click steps (screen readers), the click ending a
+  press doesn't. A select tap on a choice made by hand (weight, tabs, nav, switch, segmented; parent-set: silent).
+  Sheets drag down on phones by the handle/title (styles set on the elements, not by renders: a render that
+  removes the sheet never applies a last style), a tap past the line, slide out or spring back.
+- **Weekly goal** (the user asked): `weeklyGoal` (1–7) in the account's preferences; PUT /preferences merges now
+  (the look, the goal, or both; what's left out is kept), demo twin too. `lib/goal.ts` (unset: the active
+  rotation's length), Settings → Weekly goal (Stepper, saved after 600 ms), `WeekGoal.vue` on Today: "2 of 4
+  days", Monday-first days, today ringed, goal met = a check and a glow. It counts this week only.
+- **Races closed** (review): look and goal saves share one queue; a goal changed during the sign-in fetch isn't
+  overwritten; a history load that started before a save/delete here doesn't undo it (`logEdits`).
+- **Fixes:** the set leaving the screen is inert + aria-hidden at once (one h1 for screen readers); tests have no
+  network (`__tests__/setup.ts`: an offline fetch that never settles; the rare ECONNREFUSED localhost:3000 was a
+  request still in flight after `unstubGlobals` put happy-dom's real fetch back).
 
 **Session 15 (done, items 5–8 below; older items, sessions 13–14):**
 - ~~Lambda quota~~: raised to 1000 (us-east-1); caps in (session 14: `apiConcurrency` / `pushConcurrency`, 20 each,
@@ -191,8 +216,8 @@ each task reviewed by a subagent, fixes in):
    place of `lib/api.ts` (stores and screens unchanged, no request leaves the browser), the real built-in
    catalog + generated history, a "Demo" badge, leaving wipes it; alerts and account settings off. A test runs
    the app in demo mode and fails on any network request. Ask at the start: survive a reload? how much history?
-3. **Rest of polish, through demo mode**: empty states (demo with no history), a11y screen by screen, motion,
-   haptics; optional "this week: 3 of 4 days" (the streak is weekly, so the user's 4 on / 3 off never breaks it).
+3. ~~**Rest of polish, through demo mode**~~ (done, sessions 15–16): empty states, a11y screen by screen, motion,
+   haptics, "this week: 3 of 4 days" (a weekly goal in the account's preferences).
 4. **Full-codebase review** (not `/code-review ultra`), lighter for step 1.
 5. **Phase 5**: agent, MCP, API keys, drafts review (+ demo fake routes for drafts).
 6. **Security pass on phase 5's new surface** (API keys, MCP endpoint).
