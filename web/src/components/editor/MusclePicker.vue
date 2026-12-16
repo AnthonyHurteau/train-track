@@ -25,7 +25,7 @@ const state = (m: Muscle) => (model.value.main.includes(m) ? 'main' : model.valu
           class="rounded-full px-3 py-1.5 text-sm ring-1 transition-all duration-200 active:scale-95"
           :class="{
             'bg-gradient-accent font-medium text-white ring-transparent shadow-glow': state(m) === 'main',
-            'bg-accent/15 text-accent ring-accent/30': state(m) === 'helps',
+            'bg-accent/15 text-accent-ink ring-accent/30': state(m) === 'helps',
             'bg-surface text-fg-muted ring-border hover:text-fg': state(m) === 'none',
           }"
           :aria-label="`${MUSCLE_LABEL[m]}: ${state(m)}`"

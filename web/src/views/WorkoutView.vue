@@ -186,10 +186,11 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
     </nav>
 
     <div v-if="!w" class="py-24 text-center text-fg-muted">
-      Workout not found. <RouterLink to="/workouts" class="font-semibold text-accent">Back</RouterLink>
+      Workout not found. <RouterLink to="/workouts" class="font-semibold text-accent-ink">Back</RouterLink>
     </div>
 
     <template v-else>
+      <h1 v-if="editing" class="sr-only">{{ isNew ? 'New workout' : `Edit ${saved?.name ?? 'workout'}` }}</h1>
       <!-- Header -->
       <section v-if="!editing" class="mb-6">
         <div class="flex items-center gap-4">
@@ -220,7 +221,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
               v-for="o in lib.workouts.filter((x) => x.id !== props.id)"
               :key="o.id"
               class="rounded-full px-3 py-1.5 text-sm ring-1 transition active:scale-95"
-              :class="draft.addons.includes(o.id) ? 'bg-accent/15 font-medium text-accent ring-accent/40' : 'bg-surface text-fg-muted ring-border'"
+              :class="draft.addons.includes(o.id) ? 'bg-accent/15 font-medium text-accent-ink ring-accent/40' : 'bg-surface text-fg-muted ring-border'"
               :aria-pressed="draft.addons.includes(o.id)"
               @click="toggleAddon(o.id)"
             >
@@ -237,7 +238,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
         <li v-for="(b, bi) in w.blocks" :key="keyOf(b)" class="relative">
           <!-- Link with previous block -->
           <div v-if="editing && bi > 0" class="relative z-10 -my-1 flex justify-center">
-            <button class="inline-flex items-center gap-1.5 rounded-full bg-bg px-3 py-1 text-xs font-medium text-fg-muted ring-1 ring-border transition hover:text-accent hover:ring-accent/40 active:scale-95"
+            <button class="inline-flex items-center gap-1.5 rounded-full bg-bg px-3 py-1 text-xs font-medium text-fg-muted ring-1 ring-border transition hover:text-accent-ink hover:ring-accent/40 active:scale-95"
               @click="linkWithNext(draft!, bi - 1)">
               <Link2 class="size-3.5" /> Superset with above
             </button>
@@ -253,7 +254,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
           >
             <header class="flex items-center gap-2 px-5 pt-4 pb-1">
               <component :is="editing ? 'button' : 'div'" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="editing && openBlock(bi)">
-                <span class="text-xs font-semibold tracking-wider uppercase" :class="b.kind === 'main' ? 'text-accent' : 'text-fg-muted'">{{ blockLabel(b) }}</span>
+                <span class="text-xs font-semibold tracking-wider uppercase" :class="b.kind === 'main' ? 'text-accent-ink' : 'text-fg-muted'">{{ blockLabel(b) }}</span>
                 <span class="truncate text-xs text-fg-muted">
                   · {{ b.rounds }} {{ b.rounds === 1 ? 'round' : 'rounds' }}<template v-if="b.restSec"> · {{ formatDuration(b.restSec) }} rest</template>
                 </span>
@@ -299,7 +300,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
                   </div>
                 </div>
                 <div v-if="editing && ii < b.items.length - 1" class="relative z-10 -my-1.5 flex justify-center">
-                  <button class="inline-flex items-center gap-1 rounded-full bg-bg-elev px-2.5 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-border transition hover:text-accent active:scale-95"
+                  <button class="inline-flex items-center gap-1 rounded-full bg-bg-elev px-2.5 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-border transition hover:text-accent-ink active:scale-95"
                     @click="unlinkAfter(draft!, bi, ii)">
                     <Unlink2 class="size-3" /> Split
                   </button>
@@ -312,7 +313,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
 
       <button
         v-if="editing"
-        class="mt-4 flex w-full items-center justify-center gap-2 rounded-[28px] border-2 border-dashed border-border py-5 font-medium text-fg-muted transition hover:border-accent/50 hover:text-accent active:scale-[0.99]"
+        class="mt-4 flex w-full items-center justify-center gap-2 rounded-[28px] border-2 border-dashed border-border py-5 font-medium text-fg-muted transition hover:border-accent/50 hover:text-accent-ink active:scale-[0.99]"
         @click="pickerOpen = true"
       >
         <Plus class="size-5" /> Add exercise

@@ -125,6 +125,25 @@ describe('SessionView', () => {
     expect(wrapper.text()).toContain('Round 2 of 2')
   })
 
+  it('says each set and the rest to screen readers; the rest takes focus, the set behind it is inert', async () => {
+    const { wrapper } = await mountSession()
+    const live = () => wrapper.find('p[aria-live="polite"]').text()
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(live()).toBe('Push-ups: 10–12 reps, round 1 of 2.')
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(live()).toBe('Rest, 1:00. Next: Floor press, Push-ups.')
+    const rest = document.querySelector('[aria-label="Rest"]')!
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Skip the rest')
+    expect(wrapper.find('footer').attributes('inert')).toBeDefined()
+    ;(rest.querySelector('button[aria-label="Skip the rest"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(live()).toBe('Floor press: 10–12 reps, round 2 of 2.')
+    expect(wrapper.find('footer').attributes('inert')).toBeUndefined()
+    expect(document.activeElement?.textContent).toBe('Floor press')
+  })
+
   it('shows the next exercise of the superset, and the whole session in a sheet', async () => {
     const { wrapper } = await mountSession()
     const next = wrapper.find('button[data-next]')

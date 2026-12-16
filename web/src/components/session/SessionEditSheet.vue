@@ -84,11 +84,11 @@ const canMoveBlock = (bi: number, dir: -1 | 1) => {
       leave-active-class="transition duration-200 absolute inset-x-0" leave-to-class="opacity-0">
       <li v-for="x in blocks" :key="x.key" :data-block="x.bi">
         <p v-if="x.finished" class="flex items-center gap-2 px-1 text-sm text-fg-muted">
-          <Check class="size-4 text-accent" aria-hidden="true" />
+          <Check class="size-4 text-accent-ink" aria-hidden="true" />
           <span class="truncate">{{ label(x.b, x.bi) }} · {{ x.b.items.map((i) => name(i.exerciseId)).filter((n, i, all) => all.indexOf(n) === i).join(', ') }}</span>
           <span class="sr-only">(done)</span>
         </p>
-        <section v-else class="rounded-2xl bg-surface/60 p-3 ring-1 ring-border" :aria-label="label(x.b, x.bi)">
+        <section v-else class="rounded-2xl bg-surface/60 p-3 ring-1 ring-border" :aria-label="`Block ${x.bi + 1}: ${label(x.b, x.bi)}`">
           <header class="flex items-center gap-2">
             <p class="min-w-0 flex-1 text-sm font-medium">
               {{ label(x.b, x.bi) }}
@@ -112,7 +112,7 @@ const canMoveBlock = (bi: number, dir: -1 | 1) => {
             >
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ name(o.item.exerciseId) }}</span>
-                <span class="block truncate text-xs" :class="o.item.uid === currentUid ? 'text-accent' : 'text-fg-muted'">
+                <span class="block truncate text-xs" :class="o.item.uid === currentUid ? 'text-accent-ink' : 'text-fg-muted'">
                   {{ o.item.uid === currentUid ? 'Now · ' : '' }}{{ formatTarget(o.item, lib.exerciseById.get(o.item.exerciseId), { reps: true }) }}
                 </span>
               </span>
@@ -124,7 +124,7 @@ const canMoveBlock = (bi: number, dir: -1 | 1) => {
           </TransitionGroup>
 
           <div class="mt-2 flex items-center gap-2">
-            <button class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-medium text-accent transition active:scale-95" @click="picking = { kind: 'add', bi: x.bi }">
+            <button class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-medium text-accent-ink transition active:scale-95" @click="picking = { kind: 'add', bi: x.bi }">
               <Plus class="size-4" /> {{ x.open.length > 1 ? 'Add to this superset' : 'Make it a superset' }}
             </button>
             <span class="flex-1" />
@@ -139,7 +139,7 @@ const canMoveBlock = (bi: number, dir: -1 | 1) => {
     </TransitionGroup>
 
     <button
-      class="mt-1 mb-2 flex w-full items-center justify-center gap-1.5 rounded-2xl py-3 text-sm font-medium text-accent border border-dashed border-border transition hover:border-accent/50 active:scale-[0.99]"
+      class="mt-1 mb-2 flex w-full items-center justify-center gap-1.5 rounded-2xl py-3 text-sm font-medium text-accent-ink border border-dashed border-border transition hover:border-accent/50 active:scale-[0.99]"
       @click="picking = { kind: 'block' }"
     >
       <Plus class="size-4" /> Add an exercise

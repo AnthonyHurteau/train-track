@@ -64,7 +64,7 @@ const rows = computed(() =>
             <span class="min-w-0 flex-1">
               <span class="block truncate font-semibold">{{ r.name }}</span>
               <span class="mt-0.5 flex items-center gap-1 text-xs text-fg-muted">
-                <TrendingUp v-if="r.dir === 'up'" class="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                <TrendingUp v-if="r.dir === 'up'" class="size-3.5 shrink-0 text-accent-ink" aria-hidden="true" />
                 <TrendingDown v-else-if="r.dir === 'down'" class="size-3.5 shrink-0" aria-hidden="true" />
                 <Minus v-else-if="r.dir === 'flat'" class="size-3.5 shrink-0" aria-hidden="true" />
                 <span class="truncate" :class="r.dir === 'up' && 'font-medium text-fg'">{{ r.change }}</span>

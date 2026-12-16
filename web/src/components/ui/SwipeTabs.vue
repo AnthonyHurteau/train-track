@@ -148,7 +148,7 @@ const height = computed(() => {
           :class="Math.round(pos) === i ? 'text-fg' : 'text-fg-muted hover:text-fg'"
           @click="model = t.value"
         >
-          <component :is="t.icon" v-if="t.icon" class="size-4" :class="Math.round(pos) === i && 'text-accent'" aria-hidden="true" />
+          <component :is="t.icon" v-if="t.icon" class="size-4" :class="Math.round(pos) === i && 'text-accent-ink'" aria-hidden="true" />
           {{ t.label }}
         </button>
       </div>

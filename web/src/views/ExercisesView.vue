@@ -61,7 +61,7 @@ const keysUsing = (id: string) => lib.usedIn(id).map((w) => w.key)
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="truncate font-medium">{{ e.name }}</span>
-              <span v-if="e.status === 'draft'" class="rounded-full bg-accent/15 px-2 text-xs font-medium text-accent">Draft</span>
+              <span v-if="e.status === 'draft'" class="rounded-full bg-accent/15 px-2 text-xs font-medium text-accent-ink">Draft</span>
             </div>
             <MuscleChips :main="e.muscles.main" class="mt-1.5" />
           </div>

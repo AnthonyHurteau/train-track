@@ -89,7 +89,7 @@ async function submit() {
         <span class="h-px flex-1 bg-border" /> or <span class="h-px flex-1 bg-border" />
       </div>
       <Button variant="secondary" size="lg" class="mt-4 w-full" @click="startDemo()">
-        <Sparkles class="size-5 text-accent" /> Try the demo
+        <Sparkles class="size-5 text-accent-ink" /> Try the demo
       </Button>
       <p class="mt-2 text-center text-xs text-fg-muted">No account needed. Nothing leaves your browser.</p>
     </motion.div>

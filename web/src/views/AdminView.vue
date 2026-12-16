@@ -180,7 +180,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
             <span class="flex items-center gap-1.5">
               <span class="truncate font-medium">{{ a.username }}</span>
               <span v-if="a.username === me" class="rounded-full bg-bg-elev px-2 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-border">You</span>
-              <span v-if="a.admin" class="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent">Admin</span>
+              <span v-if="a.admin" class="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent-ink">Admin</span>
               <span v-if="a.disabled" class="rounded-full bg-danger/15 px-2 py-0.5 text-[11px] font-semibold text-danger">Disabled</span>
             </span>
             <span class="block truncate text-sm text-fg-muted">
@@ -202,7 +202,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
           <div class="flex items-center gap-2 rounded-2xl bg-surface p-2 pl-4 ring-1 ring-border">
             <code class="min-w-0 flex-1 font-mono text-[15px] break-all select-all" data-password>{{ shown.password }}</code>
             <Button variant="secondary" size="sm" :aria-label="copied ? 'Copied' : 'Copy password'" @click="copy">
-              <Check v-if="copied" class="size-4 text-accent" /><Copy v-else class="size-4" />{{ copied ? 'Copied' : 'Copy' }}
+              <Check v-if="copied" class="size-4 text-accent-ink" /><Copy v-else class="size-4" />{{ copied ? 'Copied' : 'Copy' }}
             </Button>
           </div>
           <Button class="w-full" @click="addOpen = false">Done</Button>
@@ -226,7 +226,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
           <div class="flex items-center gap-2 rounded-2xl bg-surface p-2 pl-4 ring-1 ring-border">
             <code class="min-w-0 flex-1 font-mono text-[15px] break-all select-all" data-password>{{ shown.password }}</code>
             <Button variant="secondary" size="sm" :aria-label="copied ? 'Copied' : 'Copy password'" @click="copy">
-              <Check v-if="copied" class="size-4 text-accent" /><Copy v-else class="size-4" />{{ copied ? 'Copied' : 'Copy' }}
+              <Check v-if="copied" class="size-4 text-accent-ink" /><Copy v-else class="size-4" />{{ copied ? 'Copied' : 'Copy' }}
             </Button>
           </div>
           <Button class="w-full" @click="shown = null">Done</Button>
@@ -242,7 +242,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
           <p v-if="userError" class="px-1 text-sm text-danger" role="alert">{{ userError }}</p>
           <div class="grid grid-cols-2 gap-3">
             <Button variant="secondary" @click="confirmDelete = false">Keep</Button>
-            <Button class="bg-none! bg-danger! shadow-none!" :loading="busy === 'delete'" @click="remove">Delete</Button>
+            <Button class="bg-none! bg-danger! text-bg! shadow-none!" :loading="busy === 'delete'" @click="remove">Delete</Button>
           </div>
         </motion.div>
 

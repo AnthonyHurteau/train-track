@@ -177,7 +177,7 @@ async function logout() {
           class="group flex w-full items-center gap-3 rounded-2xl bg-surface p-3 text-left ring-1 ring-border transition hover:ring-accent/50"
           @click="editPlates"
         >
-          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-bg-elev text-accent ring-1 ring-border"><Dumbbell class="size-5" /></span>
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-bg-elev text-accent-ink ring-1 ring-border"><Dumbbell class="size-5" /></span>
           <span class="min-w-0 flex-1">
             <span class="block font-medium">Equipment</span>
             <span class="block truncate text-sm text-fg-muted">{{ equipment }}</span>

@@ -285,8 +285,8 @@ describe('theme on the account', () => {
   })
 })
 
-/** WCAG relative luminance of an `oklch(L C H)` colour (gamut-clipped sRGB). */
-function luminance(c: number[]) {
+/** Linear sRGB (gamut-clipped) of an `oklch(L C H)` colour. */
+function linear(c: number[]) {
   const [L = 0, C = 0, H = 0] = c
   const h = (H * Math.PI) / 180
   const a = C * Math.cos(h), b = C * Math.sin(h)
@@ -294,12 +294,26 @@ function luminance(c: number[]) {
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
   const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
   const clip = (x: number) => Math.min(1, Math.max(0, x))
-  const r = clip(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)
-  const g = clip(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)
-  const bl = clip(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
-  return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+  return [
+    clip(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    clip(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    clip(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+  ] as const
 }
-const contrast = (x: number[], y: number[]) => {
+const lumOf = ([r, g, b]: readonly number[]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+/** WCAG relative luminance of an `oklch(L C H)` colour, or of linear sRGB given as `{ rgb }`. */
+function luminance(c: number[] | { rgb: readonly number[] }) {
+  return lumOf(Array.isArray(c) ? linear(c) : c.rgb)
+}
+/** `bg-x/15` over a background, as the browser paints it: blended in gamma-encoded sRGB. */
+function overlay(c: number[], alpha: number, over: number[]) {
+  const enc = (x: number) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)
+  const dec = (x: number) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
+  const [a, b] = [linear(c), linear(over)]
+  return { rgb: a.map((v, i) => dec(alpha * enc(v) + (1 - alpha) * enc(b[i]!))) }
+}
+
+const contrast = (x: number[] | { rgb: readonly number[] }, y: number[] | { rgb: readonly number[] }) => {
   const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p) as [number, number]
   return (hi + 0.05) / (lo + 0.05)
 }
@@ -335,6 +349,25 @@ describe('accent palettes', () => {
     expect(contrast(dark('--accent'), darkBg)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(dark('--accent-2'), darkBg)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(white, dark('--accent'))).toBeGreaterThanOrEqual(2.55)
+    // text in the accent colour (--accent-ink): small text, so >= 4.5 on every light background and tint
+    const lights = [lightBg, color(':root', '--bg'), color(':root', '--surface')]
+    for (const bg of [...lights, ...lights.map((b) => overlay(light('--accent'), 0.15, b))]) {
+      expect(contrast(light('--accent-ink'), bg)).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(dark('--accent-ink')).toEqual(dark('--accent'))
+  })
+
+  it('danger text reads (>= 4.5) on the cards and surfaces of both looks', () => {
+    for (const [mode, bgs] of [[':root', ['--bg', '--bg-elev', '--surface']], ['.dark', ['--bg', '--bg-elev', '--surface']]] as const) {
+      const danger = color(mode, '--danger')
+      for (const bg of bgs) {
+        // plain, and on its own tint (badges: `bg-danger/15 text-danger`)
+        expect(contrast(danger, color(mode, bg)), `${mode} ${bg}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(danger, overlay(danger, 0.15, color(mode, bg))), `${mode} ${bg} tint`).toBeGreaterThanOrEqual(4.5)
+      }
+      // Delete buttons: the page colour on solid danger
+      expect(contrast(color(mode, '--bg'), danger), `${mode} button`).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   it('every palette in the CSS is offered, and ember is the default', () => {

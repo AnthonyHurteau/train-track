@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** One logged session in detail, with delete. */
 import { computed, ref } from 'vue'
-import { difficultyColor, difficultyLabel } from '@/lib/difficulty'
+import { difficultyColor, difficultyLabel, difficultyTextColor } from '@/lib/difficulty'
 import { Trash2 } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Button from '@/components/ui/Button.vue'
@@ -49,7 +49,7 @@ async function remove() {
     <div v-if="log" class="space-y-3 pb-4">
       <p v-if="stats" class="text-sm text-fg-muted">{{ stats.sets }} sets · {{ stats.reps }} reps · {{ stats.volumeKg }} kg lifted</p>
       <div v-for="e in log.entries" :key="`${e.block}-${e.exerciseId}`" class="rounded-2xl bg-surface p-3 ring-1 ring-border">
-        <RouterLink :to="`/exercises/${e.exerciseId}`" class="font-semibold hover:text-accent">
+        <RouterLink :to="`/exercises/${e.exerciseId}`" class="font-semibold hover:text-accent-ink">
           {{ lib.exerciseById.get(e.exerciseId)?.name ?? e.exerciseId }}
         </RouterLink>
         <ol class="mt-1.5 flex flex-wrap gap-1.5">
@@ -62,8 +62,8 @@ async function remove() {
             {{ formatSet(s) }}
             <!-- difficulty under the reps: five pips up to the logged effort, in the slider's green → red -->
             <span
-              v-if="s.difficulty !== undefined && !s.skipped" class="mt-1 flex items-center gap-1.5 text-[10px] font-medium text-(--dc)"
-              :style="{ '--dc': difficultyColor(s.difficulty) }" :aria-label="`Difficulty ${s.difficulty} of 5, ${difficultyLabel(s.difficulty)}`"
+              v-if="s.difficulty !== undefined && !s.skipped" class="mt-1 flex items-center gap-1.5 text-[10px] font-medium"
+              :style="{ '--dc': difficultyColor(s.difficulty), color: difficultyTextColor(s.difficulty) }" :aria-label="`Difficulty ${s.difficulty} of 5, ${difficultyLabel(s.difficulty)}`"
             >
               <span class="flex gap-0.5" aria-hidden="true">
                 <span v-for="k in 5" :key="k" class="h-1 w-2 rounded-full" :class="k <= s.difficulty ? 'bg-(--dc)' : 'bg-border'" :data-on="k <= s.difficulty" />

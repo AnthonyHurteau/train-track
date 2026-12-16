@@ -75,7 +75,7 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
 
     <div class="mt-5 grid grid-cols-3 gap-3">
       <div class="rounded-2xl bg-bg-elev p-3 ring-1 ring-border">
-        <p class="flex items-center gap-1 font-display text-2xl font-bold"><Flame class="size-5 text-accent" />{{ streak }}</p>
+        <p class="flex items-center gap-1 font-display text-2xl font-bold"><Flame class="size-5 text-accent-ink" />{{ streak }}</p>
         <p class="text-xs text-fg-muted">week streak</p>
       </div>
       <div class="rounded-2xl bg-bg-elev p-3 ring-1 ring-border">
@@ -122,16 +122,16 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
                 <button
                   v-else-if="days.get(keyOf(d))"
                   class="relative grid aspect-square place-items-center rounded-xl bg-gradient-accent font-display text-sm font-bold text-white shadow-glow transition active:scale-95"
-                  :aria-label="`${d.toDateString()}: ${days.get(keyOf(d))!.map((l) => l.workoutName).join(', ')}`"
                   @click="open = days.get(keyOf(d))![0]!"
                 >
-                  {{ days.get(keyOf(d))!.map((l) => l.workoutKey).join('') }}
-                  <span class="absolute top-1 left-1.5 text-[9px] font-medium opacity-75">{{ d.getDate() }}</span>
+                  <span aria-hidden="true">{{ days.get(keyOf(d))!.map((l) => l.workoutKey).join('') }}</span>
+                  <span class="absolute top-1 left-1.5 text-[9px] font-medium opacity-75" aria-hidden="true">{{ d.getDate() }}</span>
+                  <span class="sr-only">{{ d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) }}: {{ days.get(keyOf(d))!.map((l) => l.workoutName).join(', ') }}</span>
                 </button>
                 <span
                   v-else
                   class="tabular grid aspect-square place-items-center rounded-xl text-sm"
-                  :class="keyOf(d) === todayKey ? 'font-semibold text-accent ring-1 ring-accent/60' : 'text-fg-muted'"
+                  :class="keyOf(d) === todayKey ? 'font-semibold text-accent-ink ring-1 ring-accent/60' : 'text-fg-muted'"
                 >
                   {{ d.getDate() }}
                 </span>

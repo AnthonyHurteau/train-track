@@ -51,7 +51,7 @@ async function submit() {
     <motion.div class="w-full max-w-sm" :initial="{ opacity: 0, y: 20 }" :animate="{ opacity: 1, y: 0 }">
       <div class="mb-8 flex flex-col items-center text-center">
         <div class="mb-5 grid size-16 place-items-center rounded-3xl bg-surface ring-1 ring-border">
-          <ShieldCheck class="size-8 text-accent" />
+          <ShieldCheck class="size-8 text-accent-ink" />
         </div>
         <h1 class="font-display text-3xl font-bold tracking-tight">Set your password</h1>
         <p class="mt-2 text-fg-muted">

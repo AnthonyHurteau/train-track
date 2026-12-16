@@ -91,7 +91,7 @@ watch(() => props.durationSec, reset)
 <template>
   <div class="flex flex-col items-center">
     <Ring :progress="progress" :size="232">
-      <p class="text-xs font-semibold tracking-[0.2em] uppercase" :class="phase === 'lead' ? 'text-accent' : 'text-fg-muted'">{{ label }}</p>
+      <p class="text-xs font-semibold tracking-[0.2em] uppercase" :class="phase === 'lead' ? 'text-accent-ink' : 'text-fg-muted'">{{ label }}</p>
       <p class="tabular font-display text-6xl font-bold">{{ formatClock(Math.ceil(remainingMs / 1000)) }}</p>
       <p v-if="perSide" class="mt-1 flex justify-center gap-1.5" aria-hidden="true">
         <span v-for="i in 2" :key="i" class="h-1.5 w-5 rounded-full transition-colors" :class="i - 1 <= side && phase !== 'idle' ? 'bg-accent' : 'bg-border'" />

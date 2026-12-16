@@ -109,7 +109,7 @@ function del() {
           <KeyBadge :letter="lib.workoutById.get(e.id)?.key ?? '?'" size="sm" :muted="i !== pointer" />
           <span class="min-w-0">
             <span class="block truncate font-medium">{{ lib.workoutById.get(e.id)?.name }}</span>
-            <span class="block text-xs" :class="i === pointer ? 'text-accent' : 'text-fg-muted'">
+            <span class="block text-xs" :class="i === pointer ? 'text-accent-ink' : 'text-fg-muted'">
               {{ i === pointer ? 'Next up' : `Day ${i + 1}` }}
             </span>
           </span>
@@ -148,7 +148,7 @@ function del() {
         </p>
         <div class="mt-3 grid grid-cols-2 gap-3">
           <Button variant="secondary" @click="confirming = false">Keep it</Button>
-          <Button class="bg-none! bg-danger! shadow-none!" :loading="saving" @click="del">Delete</Button>
+          <Button class="bg-none! bg-danger! text-bg! shadow-none!" :loading="saving" @click="del">Delete</Button>
         </div>
       </div>
       <Button v-else variant="ghost" class="mt-4 w-full text-danger" :disabled="saving" @click="confirming = true">

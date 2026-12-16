@@ -62,7 +62,7 @@ const records = computed(() =>
           <p class="tabular mt-0.5 font-display text-2xl font-bold" data-latest>{{ latest }}</p>
         </div>
         <p v-if="trend" class="flex shrink-0 items-center gap-1 pb-1 text-sm whitespace-nowrap" data-trend>
-          <TrendingUp v-if="dir === 'up'" class="size-4 text-accent" aria-hidden="true" />
+          <TrendingUp v-if="dir === 'up'" class="size-4 text-accent-ink" aria-hidden="true" />
           <TrendingDown v-else-if="dir === 'down'" class="size-4 text-fg-muted" aria-hidden="true" />
           <Minus v-else class="size-4 text-fg-muted" aria-hidden="true" />
           <span :class="dir === 'up' ? 'font-medium text-fg' : 'text-fg-muted'">{{ trendText(trend, metric) }}</span>
@@ -73,7 +73,7 @@ const records = computed(() =>
     </div>
     <div class="mt-3 grid grid-cols-2 gap-3">
       <div v-for="r in records" :key="r.kind" class="rounded-2xl bg-bg-elev p-3 ring-1 ring-border">
-        <p class="flex items-center gap-1 text-xs text-fg-muted"><Trophy class="size-3.5 text-accent" /> {{ r.label }}</p>
+        <p class="flex items-center gap-1 text-xs text-fg-muted"><Trophy class="size-3.5 text-accent-ink" /> {{ r.label }}</p>
         <p class="tabular mt-0.5 font-display text-lg font-bold">{{ r.text }}</p>
         <p class="text-[11px] text-fg-muted">{{ r.when }}</p>
       </div>

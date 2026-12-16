@@ -3,7 +3,7 @@
  * Full-screen rest countdown with what's next (the whole superset; tap one for how to do it, the clock
  * keeps going). Cues at 3-2-1 and at the end, then closes itself.
  */
-import { computed, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useClock } from '@/lib/clock'
 import { motion } from 'motion-v'
 import { ChevronRight, Info } from 'lucide-vue-next'
@@ -31,11 +31,24 @@ const props = defineProps<{
 const emit = defineEmits<{ add: [sec: number]; skip: []; end: []; info: [index: number] }>()
 
 const { now } = useClock()
+/**
+ * Keyboard and screen-reader users land on the rest. It covers the set, which is inert meanwhile (not
+ * aria-modal: that would hide SessionView's live region, which says the rest starting).
+ */
+const skipButton = ref<HTMLButtonElement>()
+onMounted(() => skipButton.value?.focus({ preventScroll: true }))
+/** Said once, politely: ten seconds left (the clock itself isn't read out; SessionView says the rest starting). */
+const said = ref('')
+let warned = false
 const leftMs = computed(() => Math.max(0, props.until - now.value))
 let last = -1
 let ended = false
 watch(leftMs, (ms) => {
   const s = Math.ceil(ms / 1000)
+  if (s === 10 && !warned && props.total > 15) {
+    warned = true
+    said.value = '10 seconds left'
+  }
   if (s <= 3 && s > 0 && s !== last) {
     last = s
     cue.tick()
@@ -58,6 +71,7 @@ watch(leftMs, (ms) => {
     role="dialog"
     aria-label="Rest"
   >
+    <p class="sr-only" aria-live="polite">{{ said }}</p>
     <motion.div class="flex flex-1 shrink-0 flex-col items-center justify-center py-6" :initial="{ scale: 0.85, y: 20 }" :animate="{ scale: 1, y: 0 }" :transition="{ type: 'spring', stiffness: 260, damping: 22 }">
       <Ring :progress="leftMs / (total * 1000)" :size="next.length > 3 ? 196 : next.length > 2 ? 228 : 268" :stroke="9">
         <p class="text-xs font-semibold tracking-[0.25em] text-fg-muted uppercase">Rest</p>
@@ -66,7 +80,7 @@ watch(leftMs, (ms) => {
       <div class="mt-8 flex gap-3">
         <button class="h-12 rounded-2xl bg-surface px-5 font-semibold ring-1 ring-border transition active:scale-95" @click="emit('add', -15)">−15 s</button>
         <button class="h-12 rounded-2xl bg-surface px-5 font-semibold ring-1 ring-border transition active:scale-95" @click="emit('add', 15)">+15 s</button>
-        <button class="flex h-12 items-center gap-1 rounded-2xl bg-fg px-5 font-semibold text-bg transition active:scale-95" @click="emit('skip')">
+        <button ref="skipButton" class="flex h-12 items-center gap-1 rounded-2xl bg-fg px-5 font-semibold text-bg transition active:scale-95" aria-label="Skip the rest" @click="emit('skip')">
           Skip <ChevronRight class="size-4" />
         </button>
       </div>
@@ -79,7 +93,7 @@ watch(leftMs, (ms) => {
       :transition="{ delay: 0.15, type: 'spring', stiffness: 220, damping: 24 }"
       aria-labelledby="up-next-title"
     >
-      <p id="up-next-title" class="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-accent uppercase">
+      <p id="up-next-title" class="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-accent-ink uppercase">
         {{ newBlock ? 'Next block' : 'Up next' }}<template v-if="kind"> · {{ kind }}</template>
       </p>
       <div v-if="round && rounds && rounds > 1" class="flex items-center gap-2 px-3 pb-1" data-round>

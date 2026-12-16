@@ -9,7 +9,7 @@ defineProps<{ main: Muscle[]; helps?: Muscle[]; size?: 'sm' | 'md' }>()
     <li
       v-for="m in main"
       :key="m"
-      class="rounded-full bg-accent/15 font-medium text-accent"
+      class="rounded-full bg-accent/15 font-medium text-accent-ink"
       :class="size === 'md' ? 'px-3 py-1 text-sm' : 'px-2 py-0.5 text-xs'"
     >
       {{ MUSCLE_LABEL[m] }}

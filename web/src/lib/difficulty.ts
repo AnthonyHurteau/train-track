@@ -6,6 +6,13 @@ const HUES = [150, 125, 95, 65, 40, 22]
 export function difficultyColor(d: number): string {
   return `oklch(0.7 0.19 ${HUES[Math.min(5, Math.max(0, Math.round(d)))]})`
 }
+/**
+ * The same colour for text: pulled towards the page's text colour (darker in light, lighter in dark), so a
+ * small label reads (>= 4.5). Mixed in oklab: the near-grey text colour then shifts lightness, not hue.
+ */
+export function difficultyTextColor(d: number): string {
+  return `color-mix(in oklab, ${difficultyColor(d)} 55%, var(--fg))`
+}
 export function difficultyLabel(d: number): string {
   return DIFFICULTY_LABELS[Math.min(5, Math.max(0, Math.round(d)))]!
 }

@@ -5,7 +5,8 @@ import MuscleChips from '@/components/MuscleChips.vue'
 import ExerciseStage from './ExerciseStage.vue'
 import type { Exercise, Tempo } from '@/lib/types'
 
-defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: number }>()
+/** `level`: the heading level of its section titles (3 under a sheet's title, 2 right under a page's h1). */
+withDefaults(defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: number; level?: 2 | 3 }>(), { level: 3 })
 </script>
 
 <template>
@@ -18,7 +19,7 @@ defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: nu
       </li>
     </ul>
     <section>
-      <h3 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Muscles</h3>
+      <component :is="`h${level}`" class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Muscles</component>
       <div class="rounded-[24px] bg-surface p-4 ring-1 ring-border">
         <MuscleMap :main="exercise.muscles.main" :helps="exercise.muscles.helps" />
       </div>

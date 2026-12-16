@@ -140,7 +140,7 @@ async function confirmReset() {
     </nav>
 
     <div v-if="!editing && !saved" class="py-24 text-center text-fg-muted">
-      Exercise not found. <RouterLink to="/exercises" class="font-semibold text-accent">Back</RouterLink>
+      Exercise not found. <RouterLink to="/exercises" class="font-semibold text-accent-ink">Back</RouterLink>
     </div>
 
     <!-- View -->
@@ -199,7 +199,7 @@ async function confirmReset() {
             <button type="button" class="grid size-10 place-items-center rounded-xl text-fg-muted hover:text-danger" aria-label="Remove cue" @click="draft.cues.splice(i, 1)"><X class="size-4" /></button>
           </li>
         </TransitionGroup>
-        <button v-if="draft.cues.length < 8" type="button" class="mt-2 inline-flex items-center gap-1.5 px-1 text-sm font-medium text-accent" @click="draft.cues.push('')">
+        <button v-if="draft.cues.length < 8" type="button" class="mt-2 inline-flex items-center gap-1.5 px-1 text-sm font-medium text-accent-ink" @click="draft.cues.push('')">
           <Plus class="size-4" /> Add cue
         </button>
       </div>

@@ -78,7 +78,7 @@ const resume = computed(() => (training.active && !starting.value ? training.wor
       :transition="{ type: 'spring', stiffness: 200, damping: 22 }"
     >
       <div class="absolute -top-24 -right-24 size-64 rounded-full bg-gradient-accent opacity-20 blur-3xl" />
-      <p class="flex items-center gap-1.5 text-sm font-medium text-accent"><Flame class="size-4" /> Next up</p>
+      <p class="flex items-center gap-1.5 text-sm font-medium text-accent-ink"><Flame class="size-4" /> Next up</p>
       <RouterLink :to="`/workouts/${next.id}`" class="group mt-3 flex items-end gap-4">
         <span class="font-display text-8xl leading-none font-bold text-gradient">{{ next.key }}</span>
         <div class="min-w-0 flex-1 pb-2">
@@ -110,7 +110,7 @@ const resume = computed(() => (training.active && !starting.value ? training.wor
     <section v-if="rotation.length" class="mt-8">
       <div class="mb-3 flex items-baseline justify-between">
         <h3 class="text-sm font-medium tracking-wide text-fg-muted uppercase">Rotation</h3>
-        <RouterLink to="/workouts" class="text-sm font-medium text-accent">Edit</RouterLink>
+        <RouterLink to="/workouts" class="text-sm font-medium text-accent-ink">Edit</RouterLink>
       </div>
       <div v-if="lib.rotations.rotations.length > 1" class="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1" role="radiogroup" aria-label="Active rotation">
         <button

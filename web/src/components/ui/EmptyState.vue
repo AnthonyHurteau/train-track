@@ -26,7 +26,7 @@ const still = () => reduced.value === 'reduce'
     <div class="relative">
       <div class="absolute -inset-3 rounded-[28px] bg-gradient-accent opacity-25 blur-xl" aria-hidden="true" />
       <div class="relative grid size-16 place-items-center rounded-[22px] bg-bg-elev ring-1 ring-border">
-        <component :is="icon" class="size-7 text-accent" aria-hidden="true" />
+        <component :is="icon" class="size-7 text-accent-ink" aria-hidden="true" />
       </div>
     </div>
     <h2 class="font-display text-xl font-semibold tracking-tight" :class="compact ? 'mt-4' : 'mt-5'">{{ title }}</h2>

@@ -49,8 +49,10 @@ describe('HistoryView', () => {
   it('marks session days with the workout key and sums the month', async () => {
     const { wrapper } = await mountHistory([log('2', 10, 'B'), log('1', 8)])
     expect(wrapper.text()).toContain('December 2026')
-    const days = wrapper.findAll('button[aria-label*="Dec"]')
-    expect(days.map((d) => d.text())).toEqual(['A 8', 'B 10'])
+    const days = wrapper.findAll('button').filter((b) => b.find('.sr-only').exists() && b.classes('aspect-square'))
+    // shown: the key and the day; read out: the date and the workout's name
+    expect(days.map((d) => [...d.findAll('[aria-hidden="true"]')].map((s) => s.text()).join(' '))).toEqual(['A 8', 'B 10'])
+    expect(days[0]!.find('.sr-only').text()).toMatch(/8.*: Push$/)
     expect(wrapper.text()).toContain('80minutes')
     expect(wrapper.text()).toContain('2sessions this month')
   })

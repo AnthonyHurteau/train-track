@@ -35,17 +35,18 @@ onMounted(load)
 <template>
   <div class="ambient min-h-dvh">
     <!-- the demo: always in view, never in the way (Settings → Leave demo) -->
-    <div
+    <aside
       v-if="demo"
+      aria-label="Demo mode"
       class="pointer-events-none fixed inset-x-0 z-40 flex justify-center"
       style="top: max(0.375rem, env(safe-area-inset-top))"
     >
-      <span class="glass rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-accent uppercase ring-1 ring-border" data-testid="demo-badge">Demo</span>
-    </div>
+      <span class="glass rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-accent-ink uppercase ring-1 ring-border" data-testid="demo-badge">Demo</span>
+    </aside>
     <div v-if="error" class="grid min-h-dvh place-items-center px-6 text-center">
       <div>
         <p class="text-fg-muted">{{ error }}</p>
-        <button class="mt-4 font-semibold text-accent" @click="load">Try again</button>
+        <button class="mt-4 font-semibold text-accent-ink" @click="load">Try again</button>
       </div>
     </div>
     <div v-else-if="!lib.loaded" class="mx-auto max-w-lg space-y-4 px-5 pt-20" aria-busy="true" aria-label="Loading">
@@ -84,7 +85,7 @@ onMounted(load)
           class="absolute inset-0 rounded-[20px] bg-surface ring-1 ring-border"
           :transition="{ type: 'spring', stiffness: 420, damping: 34 }"
         />
-        <component :is="t.icon" class="relative size-5" :class="active === i && 'text-accent'" />
+        <component :is="t.icon" class="relative size-5" :class="active === i && 'text-accent-ink'" />
         <span class="relative">{{ t.label }}</span>
       </RouterLink>
     </nav>

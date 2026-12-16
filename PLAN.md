@@ -123,6 +123,13 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    icon tile, title, line, action): History calendar (faded, inert, overlay with Start/Resume: `StartNext.vue`),
    Progress (ghost bars), Exercises no match, empty rotation. Asked the user to approve the look; next: a11y
    screen by screen, then motion and haptics.
+7. **Polish, a11y** (session 15): axe-core (headless Chrome, scratch script, not in the repo) clean on every
+   screen, dark + light, every accent. Light accent text uses `--accent-ink` (`text-accent-ink`, >= 4.5 incl.
+   accent/15 tints; `text-accent` is gone: use the ink for text); `--danger` >= 4.5 plain, on its tint and as
+   a button (page colour on it); difficulty text via `difficultyTextColor`. Session: `<main>`, a polite live
+   region says each set and each rest, the rest takes focus and the set behind is inert (not aria-modal: it
+   would hide the live region), focus back to the exercise after. Kept: 32 px editor icon buttons (>= 24 AA).
+   Next: motion and haptics.
 
 **Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers), then the
 infra security review (roadmap step 1). All pushed by the user at the end of the session (`pnpm test` green;

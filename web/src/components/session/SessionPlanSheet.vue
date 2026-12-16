@@ -81,7 +81,7 @@ function entered() {
       @after-enter="entered"
     >
       <div v-if="shown && shownEx" key="howto" class="pb-4">
-        <button ref="backButton" class="mb-3 -ml-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-medium text-accent transition active:scale-95" @click="shown = null">
+        <button ref="backButton" class="mb-3 -ml-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-medium text-accent-ink transition active:scale-95" @click="shown = null">
           <ChevronLeft class="size-4" aria-hidden="true" /> The plan
         </button>
         <ExerciseHowTo :exercise="shownEx" :tempo="shown.item.tempo" />
@@ -92,15 +92,15 @@ function entered() {
           <section
             class="rounded-2xl p-3 ring-1 transition"
             :class="b.state === 'now' ? 'bg-accent/[0.06] ring-accent/40' : b.state === 'done' ? 'bg-surface/40 ring-border opacity-70' : 'bg-surface/60 ring-border'"
-            :aria-label="blockLabel({ ...b.block, items: b.roundItems })"
+            :aria-label="`Block ${b.bi + 1}: ${blockLabel({ ...b.block, items: b.roundItems })}`"
           >
             <header class="flex items-start gap-2 px-1">
               <div class="min-w-0 flex-1">
                 <p class="text-sm font-medium">{{ blockLabel({ ...b.block, items: b.roundItems }) }}</p>
                 <p v-if="restText(b.bi)" class="text-xs text-fg-muted">{{ restText(b.bi) }}</p>
               </div>
-              <span v-if="b.state === 'done'" class="flex items-center gap-1 text-xs font-medium text-accent"><Check class="size-3.5" aria-hidden="true" /> Done</span>
-              <span v-else-if="b.state === 'now' && b.block.rounds > 1" class="shrink-0 text-xs font-medium text-accent">Round {{ b.round }} of {{ b.block.rounds }}</span>
+              <span v-if="b.state === 'done'" class="flex items-center gap-1 text-xs font-medium text-accent-ink"><Check class="size-3.5" aria-hidden="true" /> Done</span>
+              <span v-else-if="b.state === 'now' && b.block.rounds > 1" class="shrink-0 text-xs font-medium text-accent-ink">Round {{ b.round }} of {{ b.block.rounds }}</span>
             </header>
             <ul class="mt-2 space-y-1.5">
               <li v-for="x in b.items" :key="x.item.uid">
@@ -114,7 +114,7 @@ function entered() {
                     <span class="flex items-center gap-2">
                       <span class="truncate font-medium"><span class="sr-only">How to: </span>{{ name(x.item.exerciseId) }}</span>
                       <span v-if="x.now" class="shrink-0 rounded-full bg-gradient-accent px-2 py-px text-[0.7rem] font-semibold text-white">Now</span>
-                      <span v-else-if="x.next" class="shrink-0 rounded-full bg-accent/15 px-2 py-px text-[0.7rem] font-semibold text-accent">Next</span>
+                      <span v-else-if="x.next" class="shrink-0 rounded-full bg-accent/15 px-2 py-px text-[0.7rem] font-semibold text-accent-ink">Next</span>
                     </span>
                     <span class="block truncate text-xs text-fg-muted">{{ detail(x.item, b.round) }}</span>
                   </span>
@@ -131,7 +131,7 @@ function entered() {
                       }"
                     />
                   </span>
-                  <Check v-else-if="x.rounds[0]?.state === 'done'" class="size-4 shrink-0 text-accent" aria-label="done" />
+                  <Check v-else-if="x.rounds[0]?.state === 'done'" class="size-4 shrink-0 text-accent-ink" aria-label="done" />
                   <span v-else-if="x.rounds[0]?.state === 'skipped'" class="shrink-0 text-xs text-fg-muted">Skipped</span>
                   <ChevronRight class="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
                 </button>

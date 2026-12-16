@@ -195,6 +195,42 @@ watch(infoOpen, async (o) => {
   if (!document.activeElement || document.activeElement === document.body) exerciseTitle.value?.focus()
 })
 
+/**
+ * For screen readers: each new set is said (the exercise and its target), and a rest with what comes
+ * next; the rest screen takes focus while it lasts (the set behind it is inert), then the exercise does.
+ */
+const resting = computed(() => !!t.active?.restUntil)
+const said = ref('')
+watch(
+  () => [step.value?.key, resting.value] as const,
+  ([key, rest], prev) => {
+    if (!prev || !step.value || !exercise.value) return
+    if (rest && !prev[1]) {
+      const names = nextUp.value.map((n) => n.name).join(', ')
+      said.value = `Rest, ${formatClock(t.active!.restTotal)}.${names ? ` Next: ${names}.` : ''}`
+    } else if (!rest && (key !== prev[0] || prev[1])) {
+      said.value = `${exercise.value.name}: ${formatTarget(step.value.target, exercise.value, { reps: true })}${block.value && block.value.rounds > 1 ? `, round ${step.value.round} of ${block.value.rounds}` : ''}.`
+      // not behind a sheet opened from the rest (its focus trap would only pull focus back)
+      if (prev[1] && !infoOpen.value) focusTitle()
+    }
+  },
+)
+/**
+ * The title of the set after the rest. It is usually there already (the set changed when the rest began);
+ * if the rest was skipped while the last set was still sliding out, the new title takes focus once it mounts.
+ */
+let titleWanted = false
+function focusTitle() {
+  titleWanted = true
+  void nextTick(() => exerciseTitle.value?.focus({ preventScroll: true }))
+  setTimeout(() => (titleWanted = false), 1000)
+}
+watch(exerciseTitle, (el) => {
+  if (!el || !titleWanted) return
+  titleWanted = false
+  el.focus({ preventScroll: true })
+}, { flush: 'post' })
+
 const timer = ref<InstanceType<typeof TimedSet>>()
 function log() {
   unlockAudio()
@@ -244,12 +280,14 @@ function close() {
 </script>
 
 <template>
-  <div class="mx-auto flex min-h-dvh max-w-lg flex-col px-5">
+  <main class="mx-auto flex min-h-dvh max-w-lg flex-col px-5">
     <div v-if="saved" class="flex flex-1 flex-col pt-4"><SessionDone :log="saved" @addon="startAddon" @close="close" /></div>
 
     <template v-else-if="t.active && t.workout">
+      <p class="sr-only" aria-live="polite">{{ said }}</p>
       <div
         ref="sticky"
+        :inert="resting || undefined"
         class="sticky top-[env(safe-area-inset-top,0px)] z-30 -mx-5 px-5 pt-4 pb-3 transition-[background-color,backdrop-filter,box-shadow] duration-300"
         :class="scrolled ? 'bg-bg/85 shadow-[0_1px_0_var(--border)] backdrop-blur-md' : 'bg-transparent'"
       >
@@ -274,7 +312,7 @@ function close() {
           <UserMenu />
         </header>
 
-        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
+        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label="Session progress" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`Set ${Math.min(t.active.index + 1, t.steps.length)} of ${t.steps.length}`">
           <div class="h-full rounded-full bg-gradient-accent transition-[width] duration-700 ease-[var(--ease-spring)]" :style="{ width: `${progress * 100}%` }" />
         </div>
         <div v-if="step && block" class="mt-3 flex items-center gap-3 text-xs font-medium">
@@ -311,7 +349,7 @@ function close() {
         </div>
       </div>
 
-      <div v-if="step && exercise && block" class="relative flex-1 pb-36">
+      <div v-if="step && exercise && block" class="relative flex-1 pb-36" :inert="resting || undefined">
         <AnimatePresence mode="wait" :custom="direction">
           <motion.section
             :key="step.key"
@@ -337,7 +375,7 @@ function close() {
               data-next
               @click="planOpen = true"
             >
-              <span class="shrink-0 text-xs font-semibold tracking-wide text-accent uppercase">Next</span>
+              <span class="shrink-0 text-xs font-semibold tracking-wide text-accent-ink uppercase">Next</span>
               <span class="min-w-0 flex-1 truncate"><span class="font-medium">{{ supersetNext.name }}</span><span class="text-fg-muted"> · {{ supersetNext.detail }}</span></span>
               <ChevronRight class="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
             </button>
@@ -347,7 +385,7 @@ function close() {
                 <div class="space-y-3">
                   <p v-if="lastText" class="flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
                   <div v-if="hint" class="flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
-                    <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent" />
+                    <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent-ink" />
                     <p class="flex-1 text-sm">{{ hint.text }}</p>
                     <button
                       v-if="hint.load && draft.weightKg !== hint.load.kg"
@@ -368,7 +406,7 @@ function close() {
                 </div>
               </template>
               <template #howto>
-                <ExerciseHowTo :exercise="exercise" :tempo="step.target.tempo" :plates="weighted ? plates : undefined" :fixed-kg="weighted && fixed ? weight : undefined" />
+                <ExerciseHowTo :exercise="exercise" :level="2" :tempo="step.target.tempo" :plates="weighted ? plates : undefined" :fixed-kg="weighted && fixed ? weight : undefined" />
               </template>
             </SwipeTabs>
           </motion.section>
@@ -385,7 +423,7 @@ function close() {
         </div>
       </div>
 
-      <footer v-if="step" class="glass fixed inset-x-0 bottom-0 z-30 border-t border-border">
+      <footer v-if="step" class="glass fixed inset-x-0 bottom-0 z-30 border-t border-border" :inert="resting || undefined">
         <div class="mx-auto flex max-w-lg gap-3 px-5 pt-3 pb-safe">
           <Button variant="secondary" size="lg" class="px-4" aria-label="Skip this set" @click="t.skip()"><SkipForward class="size-5" /></Button>
           <Button size="lg" class="flex-1" @click="log">
@@ -434,5 +472,5 @@ function close() {
       <SessionEditSheet v-model:open="editOpen" />
       <SessionPlanSheet v-model:open="planOpen" />
     </template>
-  </div>
+  </main>
 </template>

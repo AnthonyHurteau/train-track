@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 0–5 effort scale on a green → red track. Tap, drag or use the arrow keys. */
 import { computed, ref } from 'vue'
-import { DIFFICULTY_GRADIENT, DIFFICULTY_LABELS as LABELS, difficultyColor as color } from '@/lib/difficulty'
+import { DIFFICULTY_GRADIENT, DIFFICULTY_LABELS as LABELS, difficultyColor as color, difficultyTextColor } from '@/lib/difficulty'
 
 const model = defineModel<number>({ required: true })
 const track = ref<HTMLElement>()
@@ -31,7 +31,7 @@ function key(e: KeyboardEvent) {
     <div class="mb-3 flex items-baseline justify-between">
       <span class="text-sm font-medium text-fg-muted">Difficulty</span>
       <Transition mode="out-in" enter-active-class="transition duration-200" enter-from-class="opacity-0 translate-y-1" leave-active-class="transition duration-100" leave-to-class="opacity-0">
-        <span :key="model" class="font-display text-sm font-semibold" :style="{ color: color(model) }">
+        <span :key="model" class="font-display text-sm font-semibold" :style="{ color: difficultyTextColor(model) }">
           {{ model }} · {{ LABELS[model] }}
         </span>
       </Transition>

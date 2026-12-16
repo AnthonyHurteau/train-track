@@ -43,7 +43,7 @@ function openRotation(id: string | null) {
         </h2>
         <button
           v-if="lib.rotations.rotations.length && lib.rotations.rotations.length < MAX_ROTATIONS"
-          class="inline-flex items-center gap-1 text-sm font-medium text-accent transition active:scale-95"
+          class="inline-flex items-center gap-1 text-sm font-medium text-accent-ink transition active:scale-95"
           @click="openRotation(null)"
         >
           <Plus class="size-4" /> New rotation
@@ -56,11 +56,11 @@ function openRotation(id: string | null) {
             :class="r.id === lib.rotations.active && lib.rotations.rotations.length > 1 ? 'ring-accent/50' : 'ring-border'"
             @click="openRotation(r.id)"
           >
-            <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-surface text-accent ring-1 ring-border"><Repeat class="size-5" /></span>
+            <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-surface text-accent-ink ring-1 ring-border"><Repeat class="size-5" /></span>
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2 text-sm text-fg-muted">
                 <span class="truncate">{{ r.name }}</span>
-                <span v-if="r.id === lib.rotations.active && lib.rotations.rotations.length > 1" class="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">Active</span>
+                <span v-if="r.id === lib.rotations.active && lib.rotations.rotations.length > 1" class="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent-ink">Active</span>
               </span>
               <span class="flex flex-wrap items-center gap-x-1.5 font-display text-xl font-semibold">
                 <template v-for="(id, i) in r.order" :key="i">
@@ -77,7 +77,7 @@ function openRotation(id: string | null) {
             class="group flex w-full items-center gap-4 rounded-[28px] bg-bg-elev p-4 text-left ring-1 ring-border transition hover:ring-accent/40"
             @click="openRotation(null)"
           >
-            <span class="grid size-12 place-items-center rounded-2xl bg-surface text-accent ring-1 ring-border"><Repeat class="size-5" /></span>
+            <span class="grid size-12 place-items-center rounded-2xl bg-surface text-accent-ink ring-1 ring-border"><Repeat class="size-5" /></span>
             <span class="flex-1">
               <span class="block text-sm text-fg-muted">Rotation</span>
               <span class="block text-base text-fg-muted">Not set</span>
@@ -107,7 +107,7 @@ function openRotation(id: string | null) {
             <p class="mt-1.5 flex items-center gap-3 text-xs text-fg-muted">
               <span class="inline-flex items-center gap-1"><Clock class="size-3" /> ≈ {{ estimateWorkoutMin(w, lib.exerciseById) }} min</span>
               <span>{{ summarizeBlocks(w) }}</span>
-              <span v-if="w.status === 'draft'" class="rounded-full bg-accent/15 px-2 py-0.5 font-medium text-accent">Draft</span>
+              <span v-if="w.status === 'draft'" class="rounded-full bg-accent/15 px-2 py-0.5 font-medium text-accent-ink">Draft</span>
             </p>
           </div>
           <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5" />

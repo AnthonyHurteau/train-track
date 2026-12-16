@@ -92,7 +92,7 @@ const nextUp = computed(() => lib.nextWorkout)
           <span class="block font-semibold">Add {{ a.name }}</span>
           <span class="block text-xs text-fg-muted">Suggested after this workout</span>
         </span>
-        <Plus class="size-5 text-accent" />
+        <Plus class="size-5 text-accent-ink" />
       </button>
       <p v-if="nextUp" class="text-center text-sm text-fg-muted">Next time: {{ nextUp.key }} · {{ nextUp.name }}</p>
       <Button size="lg" class="w-full" @click="$emit('close')">Done</Button>

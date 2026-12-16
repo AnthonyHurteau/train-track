@@ -98,7 +98,7 @@ const perSideLabel = computed(() => {
         @click="choose(o)"
       >
         <span class="text-2xl font-bold">{{ formatKg(o.kg) }}</span>
-        <span class="-mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-medium opacity-80">
+        <span class="-mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-medium">
           <Hexagon v-if="o.fixed" class="size-2.5" aria-hidden="true" />kg
         </span>
       </button>
