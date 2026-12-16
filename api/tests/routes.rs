@@ -294,7 +294,7 @@ async fn a_password_change_or_reset_forgets_the_devices() {
 
     assert_eq!(h.login_on(None, "a brand new password").await.status(), StatusCode::OK);
     assert_eq!(devices().await, 1);
-    train_track_api::users::reset_password(&h.state, "admin").await.unwrap();
+    train_track_api::users::reset_password(&h.state, "admin", "admin").await.unwrap();
     assert_eq!(devices().await, 0);
 }
 

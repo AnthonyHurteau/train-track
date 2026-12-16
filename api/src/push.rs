@@ -12,7 +12,7 @@
 //!   VAPID key (RFC 8292). Endpoints must be on a known push service (no requests to arbitrary hosts).
 
 use crate::auth::user_pk;
-use crate::store::{now_secs, Item, PutMode, Store, StoreError};
+use crate::store::{now_secs, Cond, Item, PutMode, Store, StoreError, Update};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce};
 use async_trait::async_trait;
@@ -252,35 +252,46 @@ pub async fn set_alarm(store: &dyn Store, waker: &dyn Waker, user: &str, req: &A
     if store.query(&pk, SUB_PREFIX).await?.is_empty() {
         return Ok(SetOutcome::NoDevice);
     }
-    let old = store.get(&pk, ALARM_SK).await?;
-    let num = |k: &str| old.as_ref().and_then(|o| o.get(k)).and_then(Value::as_i64);
-    let (window, starts) = match num("windowStart") {
-        Some(w) if now - w < START_WINDOW_MS => (w, num("starts").unwrap_or(0)),
-        _ => (now, 0),
-    };
-    if starts >= MAX_STARTS {
-        clear_alarm(store, user).await?;
-        return Ok(SetOutcome::TooMany);
+    // The start count goes up in the same step as the alarm is written (`add`, below the limit), so
+    // parallel PUTs can't each see room for one more. Only a new window races (a retry on the fresh read).
+    for _ in 0..8 {
+        let old = store.get(&pk, ALARM_SK).await?;
+        let num = |k: &str| old.as_ref().and_then(|o| o.get(k)).and_then(Value::as_i64);
+        let window = num("windowStart").filter(|w| now - w < START_WINDOW_MS);
+        if window.is_some() && num("starts").unwrap_or(0) >= MAX_STARTS {
+            clear_alarm(store, user).await?;
+            return Ok(SetOutcome::TooMany);
+        }
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let u = Update::new()
+            .set("token", token.as_str())
+            .set("at", at)
+            .set("title", req.title.as_str())
+            .set("body", req.body.as_str())
+            .set("ttl", at / 1000 + 3600);
+        let u = match window {
+            Some(w) => u.add("starts", 1).when(Cond::is("windowStart", w)).when(Cond::Below("starts".into(), MAX_STARTS)),
+            None => u.set("windowStart", now).set("starts", 1).when(Cond::unchanged("windowStart", old.as_ref())),
+        };
+        match store.update(&pk, ALARM_SK, u).await {
+            Ok(_) => {
+                waker.wake(user, &token, at).await?;
+                return Ok(SetOutcome::Set);
+            }
+            Err(StoreError::ConditionFailed) => continue,
+            Err(e) => return Err(e.into()),
+        }
     }
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    let item = json!({
-        "pk": pk, "sk": ALARM_SK, "token": token, "at": at, "title": req.title, "body": req.body,
-        "windowStart": window, "starts": starts + 1, "ttl": at / 1000 + 3600,
-    });
-    store.put(obj(item), PutMode::Overwrite).await?;
-    waker.wake(user, &token, at).await?;
-    Ok(SetOutcome::Set)
+    anyhow::bail!("alarm: too many concurrent writes")
 }
 
 /// Cancels the user's alarm (its worker stops at its next check). Keeps the start count.
 pub async fn clear_alarm(store: &dyn Store, user: &str) -> Result<(), StoreError> {
-    let pk = user_pk(user);
-    if let Some(mut old) = store.get(&pk, ALARM_SK).await? {
-        if old.remove("token").is_some() {
-            store.put(old, PutMode::Overwrite).await?;
-        }
+    // the token only: a newer alarm's other fields, and the start count, stay (no item: none made)
+    match store.update(&user_pk(user), ALARM_SK, Update::new().remove("token").when(Cond::Exists)).await {
+        Ok(_) | Err(StoreError::ConditionFailed) => Ok(()),
+        Err(e) => Err(e),
     }
-    Ok(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -364,10 +375,11 @@ pub async fn run_worker(store: &dyn Store, sender: &dyn Sender, user: &str, toke
             tokio::time::sleep(Duration::from_millis((wake - now).max(0) as u64)).await;
             continue;
         }
-        // Due: take it (another worker can't have the same token), then send.
-        let mut done = alarm.clone();
-        done.remove("token");
-        store.put(done, PutMode::Overwrite).await?;
+        // Due: take it, if it is still this one (a newer alarm set since the read stays, its worker sends it).
+        match store.update(&pk, ALARM_SK, Update::new().remove("token").when(Cond::is("token", token))).await {
+            Err(StoreError::ConditionFailed) => return Ok(()),
+            other => other?,
+        };
         let payload = json!({ "title": alarm.get("title"), "body": alarm.get("body"), "tag": "rest", "url": "/session" }).to_string();
         for sub in store.query(&pk, SUB_PREFIX).await? {
             let s = |k: &str| sub.get(k).and_then(Value::as_str).unwrap_or_default();

@@ -154,9 +154,10 @@ export class TrainTrackStack extends Stack {
       })
       // A late alert is useless: no retries, and drop it if it waited a minute in the queue.
       pushFn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.seconds(60) })
-      // Least privilege: the worker reads the alarm and the devices, takes the alarm, forgets gone devices.
+      // Least privilege: the worker reads the alarm and the devices, takes the alarm (an update of its token,
+      // only if still its own), forgets gone devices.
       pushFn.addToRolePolicy(new iam.PolicyStatement({
-        actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+        actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'],
         resources: [table.tableArn],
       }))
       fn.addToRolePolicy(new iam.PolicyStatement({

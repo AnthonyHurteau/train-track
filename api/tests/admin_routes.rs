@@ -163,6 +163,18 @@ async fn reset_password_signs_out_and_must_be_changed() {
 }
 
 #[tokio::test]
+async fn only_the_builtin_admin_resets_its_own_password() {
+    let h = H::new().await;
+    let admin = h.admin().await;
+    let pw = h.create(&admin, "sam", true).await;
+    let sam = h.login("sam", &pw).await.2.unwrap();
+    let (s, v, _) = h.raw(Method::POST, "/api/admin/users/admin/password", None, Some(&sam)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "another admin can't take the built-in one over: {v}");
+    assert_eq!(h.login("admin", &h.admin_pw).await.0, StatusCode::OK, "its password is unchanged");
+    assert_eq!(h.raw(Method::POST, "/api/admin/users/admin/password", None, Some(&admin)).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn disabling_blocks_sign_in_and_ends_sessions() {
     let h = H::new().await;
     let admin = h.admin().await;

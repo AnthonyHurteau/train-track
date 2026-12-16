@@ -46,6 +46,7 @@ export function limits(a: Account, me: string) {
     demote: a.builtin ? 'The built-in admin is always an admin.' : self ? "You can't remove your own admin role." : null,
     disable: a.builtin ? "The built-in admin can't be disabled." : self ? "You can't disable your own account." : null,
     remove: a.builtin ? "The built-in admin can't be deleted." : self ? "You can't delete your own account." : null,
+    reset: a.builtin && !self ? 'Only the built-in admin can reset its own password.' : null,
   }
 }
 

@@ -1,6 +1,6 @@
 //! DynamoDB-backed store (production).
 
-use super::{is_expired, now_secs, Item, PutMode, Store, StoreError};
+use super::{is_expired, now_secs, Cond, Item, Store, StoreError, Update};
 use anyhow::Context;
 use async_trait::async_trait;
 use aws_sdk_dynamodb::{error::SdkError, types::AttributeValue, Client};
@@ -25,6 +25,84 @@ fn from_attrs(attrs: HashMap<String, AttributeValue>) -> anyhow::Result<Item> {
     serde_dynamo::from_item(attrs).context("deserialize item")
 }
 
+/// Placeholders for one request's expressions (`#n0`, `:v0`, …), so any field name or value is safe.
+#[derive(Default)]
+struct Expr {
+    names: HashMap<String, String>,
+    values: HashMap<String, AttributeValue>,
+}
+
+impl Expr {
+    fn name(&mut self, field: &str) -> String {
+        if let Some((k, _)) = self.names.iter().find(|(_, v)| v.as_str() == field) {
+            return k.clone();
+        }
+        let k = format!("#n{}", self.names.len());
+        self.names.insert(k.clone(), field.to_owned());
+        k
+    }
+
+    fn value(&mut self, v: AttributeValue) -> String {
+        let k = format!(":v{}", self.values.len());
+        self.values.insert(k.clone(), v);
+        k
+    }
+
+    fn json(&mut self, v: &serde_json::Value) -> anyhow::Result<String> {
+        Ok(self.value(serde_dynamo::to_attribute_value(v).context("serialize value")?))
+    }
+
+    /// `when` as a condition expression. An item whose TTL has passed but which DynamoDB has not reaped
+    /// yet counts as missing, as in the other stores.
+    fn condition(&mut self, when: &[Cond]) -> anyhow::Result<Option<String>> {
+        if when.is_empty() {
+            return Ok(None);
+        }
+        let ttl = self.name("ttl");
+        let now = self.value(AttributeValue::N(now_secs().to_string()));
+        let expired = format!("(attribute_exists({ttl}) AND {ttl} <= {now})");
+        let live = format!("(attribute_exists(pk) AND NOT {expired})");
+        let mut parts = Vec::new();
+        for c in when {
+            parts.push(match c {
+                Cond::Exists => live.clone(),
+                Cond::Missing => format!("(attribute_not_exists(pk) OR {expired})"),
+                Cond::Is(f, serde_json::Value::Null) => {
+                    let f = self.name(f);
+                    format!("(attribute_not_exists({f}) OR attribute_type({f}, :null) OR {expired})")
+                }
+                Cond::Is(f, v) => {
+                    let (f, v) = (self.name(f), self.json(v)?);
+                    format!("({f} = {v} AND {live})")
+                }
+                Cond::Below(f, n) => {
+                    let (f, n) = (self.name(f), self.value(AttributeValue::N(n.to_string())));
+                    format!("(attribute_not_exists({f}) OR {f} < {n} OR {expired})")
+                }
+            });
+        }
+        if when.iter().any(|c| matches!(c, Cond::Is(_, serde_json::Value::Null))) {
+            self.values.insert(":null".into(), AttributeValue::S("NULL".into()));
+        }
+        Ok(Some(parts.join(" AND ")))
+    }
+
+    fn names(&self) -> Option<HashMap<String, String>> {
+        (!self.names.is_empty()).then(|| self.names.clone())
+    }
+
+    fn values(&self) -> Option<HashMap<String, AttributeValue>> {
+        (!self.values.is_empty()).then(|| self.values.clone())
+    }
+}
+
+fn condition_failed<E>(e: &SdkError<E>) -> bool
+where
+    E: aws_sdk_dynamodb::error::ProvideErrorMetadata,
+{
+    matches!(e, SdkError::ServiceError(s) if s.err().code() == Some("ConditionalCheckFailedException"))
+}
+
 #[async_trait]
 impl Store for DynamoStore {
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Item>, StoreError> {
@@ -47,21 +125,60 @@ impl Store for DynamoStore {
         }
     }
 
-    async fn put(&self, item: Item, mode: PutMode) -> Result<(), StoreError> {
-        let mut req = self.client.put_item().table_name(&self.table).set_item(Some(to_attrs(item)?));
-        if mode == PutMode::CreateOnly {
-            // Allow overwriting an item whose TTL has passed but which DynamoDB has not reaped yet.
-            req = req
-                .condition_expression("attribute_not_exists(pk) OR (attribute_exists(#ttl) AND #ttl <= :now)")
-                .expression_attribute_names("#ttl", "ttl")
-                .expression_attribute_values(":now", AttributeValue::N(now_secs().to_string()));
-        }
+    async fn put_when(&self, item: Item, when: &[Cond]) -> Result<(), StoreError> {
+        let mut x = Expr::default();
+        let cond = x.condition(when)?;
+        let req = self
+            .client
+            .put_item()
+            .table_name(&self.table)
+            .set_item(Some(to_attrs(item)?))
+            .set_condition_expression(cond)
+            .set_expression_attribute_names(x.names())
+            .set_expression_attribute_values(x.values());
         match req.send().await {
             Ok(_) => Ok(()),
-            Err(SdkError::ServiceError(e)) if e.err().is_conditional_check_failed_exception() => {
-                Err(StoreError::ConditionFailed)
-            }
+            Err(e) if condition_failed(&e) => Err(StoreError::ConditionFailed),
             Err(e) => Err(anyhow::Error::new(e).context("dynamodb put_item").into()),
+        }
+    }
+
+    /// Fields the update leaves alone stay as stored, also on an expired item not reaped yet (the other
+    /// stores start it afresh): nothing here relies on those.
+    async fn update(&self, pk: &str, sk: &str, update: Update) -> Result<Item, StoreError> {
+        update.check()?;
+        let mut x = Expr::default();
+        let mut set = Vec::new();
+        for (f, v) in &update.set {
+            set.push(format!("{} = {}", x.name(f), x.json(v)?));
+        }
+        let remove: Vec<String> = update.remove.iter().map(|f| x.name(f)).collect();
+        let mut add = Vec::new();
+        for (f, n) in &update.add {
+            add.push(format!("{} {}", x.name(f), x.value(AttributeValue::N(n.to_string()))));
+        }
+        let mut expr = Vec::new();
+        for (word, parts) in [("SET", set), ("REMOVE", remove), ("ADD", add)] {
+            if !parts.is_empty() {
+                expr.push(format!("{word} {}", parts.join(", ")));
+            }
+        }
+        let cond = x.condition(&update.when)?;
+        let req = self
+            .client
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(sk.into()))
+            .update_expression(expr.join(" "))
+            .set_condition_expression(cond)
+            .set_expression_attribute_names(x.names())
+            .set_expression_attribute_values(x.values())
+            .return_values(aws_sdk_dynamodb::types::ReturnValue::AllNew);
+        match req.send().await {
+            Ok(out) => Ok(from_attrs(out.attributes.unwrap_or_default())?),
+            Err(e) if condition_failed(&e) => Err(StoreError::ConditionFailed),
+            Err(e) => Err(anyhow::Error::new(e).context("dynamodb update_item").into()),
         }
     }
 

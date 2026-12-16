@@ -145,20 +145,31 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   (accept a log with its own key/name) — with group B.
 - **B. API concurrency / security** (most: read then whole-item Overwrite; fix in the store: conditional puts,
   UpdateItem of the changed fields, atomic ADD):
-  [ ] B1 login/reset/disable/password change race on the profile (a disable or reset undone by a login in flight).
-  [ ] B2 lockout counters (user + device) read-increment-overwrite: ~20× the guesses with 20 Lambdas.
-  [ ] B3 session renewal re-creates a revoked `SESSION#` (its pointer gone: unrevocable) → condition exists.
-  [ ] B4 ✓ any admin can reset the built-in admin's password (`users::reset_password`): take-over.
+  [x] B1 login/reset/disable/password change race on the profile (a disable or reset undone by a login in flight).
+  [x] B2 lockout counters (user + device) read-increment-overwrite: ~20× the guesses with 20 Lambdas.
+  [x] B3 session renewal re-creates a revoked `SESSION#` (its pointer gone: unrevocable) → condition exists.
+  [x] B4 ✓ any admin can reset the built-in admin's password (`users::reset_password`): take-over.
   [ ] B5 wrong current password on change: not counted (online brute force with a session).
   [ ] B6 `mustChangePassword` only enforced by the UI. B7 `disabled` not checked by `CurrentUser`.
   [ ] B8 unknown users never lock (enumeration by 429; an extra PutItem's timing). B9 `verify_dummy` lazy hash.
   [ ] B10 a log saved but the rotation not advanced (lost response → 409 → never advances) → idempotent advance.
-  [ ] B11 the worker's alarm take and `clear_alarm` overwrite a newer alarm (+15 s at the very end).
-  [ ] B12 the 6 starts/min limit isn't atomic (parallel PUTs fill the 20 worker slots).
-  [ ] B13 preferences merge unguarded across devices; B14 a rotation PUT puts back a stale pointer.
+  [x] B11 the worker's alarm take and `clear_alarm` overwrite a newer alarm (+15 s at the very end).
+  [x] B12 the 6 starts/min limit isn't atomic (parallel PUTs fill the 20 worker slots).
+  [x] B13 preferences merge unguarded across devices; B14 a rotation PUT puts back a stale pointer (both done).
   [ ] B15 no caps on own exercises/workouts (/library past Lambda's 6 MB), B16 a log can pass 400 KB (500).
   [ ] B17 push 401/403 (old VAPID key) not treated as gone; B18 sends can overrun the worker's timeout.
   [ ] B19 dead: `Rotations::uses` (tests only), `Waker::wake` `at` unused.
+  **Done so far (session 17, first B commit):** the store has `put_when(item, &[Cond])` and `update(pk, sk, Update)`
+  (UpdateItem: SET/REMOVE/ADD + conditions `Exists`/`Missing`/`Is`/`Below`, ALL_NEW; an expired item is missing), in
+  the memory, file and DynamoDB stores (conformance tests). Login: the attempt is counted *before* the password check
+  (`auth::lockout`, refused while locked in the same step), then only the sign-in fields, conditioned on the hash and
+  `disabled` read; the device and session are made, then the profile is read again (a reset/disable meanwhile: both
+  removed). Reset/disable/password change write their fields only; renewal needs the session to exist; the worker
+  takes its own token only, a clear removes the token only; alarm starts are an ADD below the limit; preferences an
+  update of the fields sent; rotations `Library::change_rotations` (a `rev`, retried). B14 done too. Races played out
+  exactly in `api/tests/races.rs` (`Interleave`: a write of someone else's right before a chosen operation). The
+  worker's IAM: UpdateItem instead of PutItem. Known, accepted: with >5 parallel tries racing the owner's right one,
+  the lane can lock right after the owner signs in. Next in B: the A1 leftover, B5–B10, B15–B19.
 - **C. A11y / motion:**
   [ ] C1 a wrong sign-in remounts the form (`:key="shake"`): focus lost, keyboard closes.
   [ ] C2 finishing: the status region mounts filled (not said), focus falls to body; focus SessionDone's h1.

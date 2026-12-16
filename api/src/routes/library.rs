@@ -261,41 +261,52 @@ async fn put_rotation(
 ) -> ApiResult<Json<Rotations>> {
     check_id(&id)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
-    let (mut set, workouts) = tokio::try_join!(lib.rotations(), lib.workouts())?;
+    let workouts = lib.workouts().await?;
     let r = Rotation { id, name: input.name, order: input.order, pointer: input.pointer };
     r.validate(|w| workouts.iter().any(|x| x.id == w)).map_err(ApiError::BadRequest)?;
-    if set.rotations.len() >= MAX_ROTATIONS && !set.rotations.iter().any(|x| x.id == r.id) {
-        return Err(ApiError::BadRequest(format!("at most {MAX_ROTATIONS} rotations")));
-    }
-    set.upsert(r, input.active);
-    lib.put_rotations(&set, PutMode::Overwrite).await?;
+    let set = lib
+        .change_rotations(|set| {
+            if set.rotations.len() >= MAX_ROTATIONS && !set.rotations.iter().any(|x| x.id == r.id) {
+                return Err(ApiError::BadRequest(format!("at most {MAX_ROTATIONS} rotations")));
+            }
+            set.upsert(r.clone(), input.active);
+            Ok(true)
+        })
+        .await?;
     Ok(Json(set))
 }
 
 async fn delete_rotation(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Rotations>> {
     check_id(&id)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
-    let mut set = lib.rotations().await?;
-    if !set.rotations.iter().any(|r| r.id == id) {
-        return Err(ApiError::NotFound);
-    }
-    if !set.remove(&id) {
-        return Err(ApiError::InUse("the last rotation can't be deleted".into()));
-    }
-    lib.put_rotations(&set, PutMode::Overwrite).await?;
+    let set = lib
+        .change_rotations(|set| {
+            if !set.rotations.iter().any(|r| r.id == id) {
+                return Err(ApiError::NotFound);
+            }
+            if !set.remove(&id) {
+                return Err(ApiError::InUse("the last rotation can't be deleted".into()));
+            }
+            Ok(true)
+        })
+        .await?;
     Ok(Json(set))
 }
 
 async fn activate_rotation(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Rotations>> {
     check_id(&id)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
-    let mut set = lib.rotations().await?;
-    if !set.rotations.iter().any(|r| r.id == id) {
-        return Err(ApiError::NotFound);
-    }
-    if set.active != id {
-        set.active = id;
-        lib.put_rotations(&set, PutMode::Overwrite).await?;
-    }
+    let set = lib
+        .change_rotations(|set| {
+            if !set.rotations.iter().any(|r| r.id == id) {
+                return Err(ApiError::NotFound);
+            }
+            if set.active == id {
+                return Ok(false);
+            }
+            set.active = id.clone();
+            Ok(true)
+        })
+        .await?;
     Ok(Json(set))
 }

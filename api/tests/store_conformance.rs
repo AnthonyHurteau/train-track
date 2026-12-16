@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use train_track_api::store::file::FileStore;
 use train_track_api::store::memory::MemoryStore;
-use train_track_api::store::{now_secs, Item, PutMode, Store, StoreError};
+use train_track_api::store::{now_secs, Cond, Item, PutMode, Store, StoreError, Update};
 
 fn item(v: Value) -> Item {
     let Value::Object(m) = v else { panic!("object") };
@@ -83,12 +83,83 @@ async fn rejects_items_without_keys(s: &dyn Store) {
     assert!(s.put(item(json!({"pk":1,"sk":"s"})), PutMode::Overwrite).await.is_err());
 }
 
+fn failed<T: std::fmt::Debug>(r: Result<T, StoreError>) {
+    assert!(matches!(r, Err(StoreError::ConditionFailed)), "{r:?}");
+}
+
+async fn put_when(s: &dyn Store) {
+    failed(s.put_when(item(json!({"pk":"p","sk":"s","v":1})), &[Cond::Exists]).await);
+    assert!(s.get("p", "s").await.unwrap().is_none());
+    s.put_when(item(json!({"pk":"p","sk":"s","v":1,"rev":1})), &[Cond::Missing]).await.unwrap();
+    failed(s.put_when(item(json!({"pk":"p","sk":"s","v":2})), &[Cond::Missing]).await);
+    failed(s.put_when(item(json!({"pk":"p","sk":"s","v":2})), &[Cond::is("rev", 2)]).await);
+    failed(s.put_when(item(json!({"pk":"p","sk":"s","v":2})), &[Cond::Is("rev".into(), Value::Null)]).await);
+    assert_eq!(s.get("p", "s").await.unwrap().unwrap()["v"], 1, "a failed condition writes nothing");
+    s.put_when(item(json!({"pk":"p","sk":"s","v":2,"rev":2})), &[Cond::Exists, Cond::is("rev", 1)]).await.unwrap();
+    assert_eq!(s.get("p", "s").await.unwrap().unwrap(), item(json!({"pk":"p","sk":"s","v":2,"rev":2})));
+    // an absent field "is" null; an expired item is missing, its fields absent
+    s.put_when(item(json!({"pk":"p","sk":"s","v":3})), &[Cond::Is("other".into(), Value::Null)]).await.unwrap();
+    s.put(item(json!({"pk":"p","sk":"x","rev":1,"ttl": now_secs() - 1})), PutMode::Overwrite).await.unwrap();
+    failed(s.put_when(item(json!({"pk":"p","sk":"x"})), &[Cond::Exists]).await);
+    failed(s.put_when(item(json!({"pk":"p","sk":"x"})), &[Cond::is("rev", 1)]).await);
+    s.put_when(item(json!({"pk":"p","sk":"x","v":1})), &[Cond::Is("rev".into(), Value::Null)]).await.unwrap();
+}
+
+async fn update_fields(s: &dyn Store) {
+    // a missing item is made, with its key
+    let made = s.update("p", "s", Update::new().set("a", 1).set("b", "x")).await.unwrap();
+    assert_eq!(made, item(json!({"pk":"p","sk":"s","a":1,"b":"x"})));
+    // only the fields named change; the result is the item after
+    let after = s.update("p", "s", Update::new().set("a", 2).remove("b").remove("never")).await.unwrap();
+    assert_eq!(after, item(json!({"pk":"p","sk":"s","a":2})));
+    assert_eq!(s.get("p", "s").await.unwrap().unwrap(), after);
+    // nothing to change, a key field or a field named twice: refused
+    assert!(s.update("p", "s", Update::new()).await.is_err());
+    assert!(s.update("p", "s", Update::new().set("pk", "q")).await.is_err());
+    assert!(s.update("p", "s", Update::new().set("a", 1).remove("a")).await.is_err());
+    assert_eq!(s.get("p", "s").await.unwrap().unwrap(), after);
+}
+
+async fn update_add(s: &dyn Store) {
+    assert_eq!(s.update("p", "s", Update::new().add("n", 1)).await.unwrap()["n"], 1, "from 0");
+    assert_eq!(s.update("p", "s", Update::new().add("n", 4)).await.unwrap()["n"], 5);
+    assert_eq!(s.update("p", "s", Update::new().add("n", -2).set("t", true)).await.unwrap()["n"], 3);
+    s.update("p", "s", Update::new().set("word", "x")).await.unwrap();
+    assert!(s.update("p", "s", Update::new().add("word", 1)).await.is_err(), "not a number");
+}
+
+async fn update_conditions(s: &dyn Store) {
+    failed(s.update("p", "s", Update::new().set("a", 1).when(Cond::Exists)).await);
+    assert!(s.get("p", "s").await.unwrap().is_none(), "a failed update makes nothing");
+    s.update("p", "s", Update::new().set("a", 1).when(Cond::Missing)).await.unwrap();
+    failed(s.update("p", "s", Update::new().set("a", 2).when(Cond::Missing)).await);
+    failed(s.update("p", "s", Update::new().set("a", 2).when(Cond::is("a", 5))).await);
+    s.update("p", "s", Update::new().set("a", 2).when(Cond::Exists).when(Cond::is("a", 1))).await.unwrap();
+    // below: absent counts, equal doesn't
+    for _ in 0..3 {
+        s.update("p", "s", Update::new().add("n", 1).when(Cond::Below("n".into(), 3))).await.unwrap();
+    }
+    failed(s.update("p", "s", Update::new().add("n", 1).when(Cond::Below("n".into(), 3))).await);
+    assert_eq!(s.get("p", "s").await.unwrap().unwrap()["n"], 3);
+    // unchanged: what a read had, absent included
+    let read = s.get("p", "s").await.unwrap();
+    s.update("p", "s", Update::new().set("a", 3).when(Cond::unchanged("a", read.as_ref()))).await.unwrap();
+    failed(s.update("p", "s", Update::new().set("a", 4).when(Cond::unchanged("a", read.as_ref()))).await);
+    s.update("p", "s", Update::new().set("z", 1).when(Cond::unchanged("missing", read.as_ref()))).await.unwrap();
+    // an expired item is missing: not there for `Exists`, started afresh otherwise
+    s.put(item(json!({"pk":"p","sk":"x","old":1,"ttl": now_secs() - 1})), PutMode::Overwrite).await.unwrap();
+    failed(s.update("p", "x", Update::new().set("a", 1).when(Cond::Exists)).await);
+    s.update("p", "x", Update::new().set("a", 1).set("ttl", now_secs() + 60).when(Cond::Missing)).await.unwrap();
+    assert_eq!(s.get("p", "x").await.unwrap().unwrap()["a"], 1);
+}
+
 macro_rules! conformance {
     ($backend:ident, $make:expr) => {
         mod $backend {
             use super::*;
             conformance!(@case $make; put_get_overwrite, create_only, create_only_over_expired,
-                ttl_hides_expired, delete, prefix_query, query_last, rejects_items_without_keys);
+                ttl_hides_expired, delete, prefix_query, query_last, rejects_items_without_keys, put_when,
+                update_fields, update_add, update_conditions);
         }
     };
     (@case $make:expr; $($case:ident),*) => {

@@ -1,9 +1,9 @@
 use crate::auth::{
-    create_session, delete_session, devices, hash_password, read_cookie, revoke_other_sessions, session_cookie, clear_cookie,
-    user_pk, verify_dummy, verify_password, CurrentUser, LOCKOUT_SECS, MAX_FAILED_LOGINS,
+    create_session, delete_session, devices, hash_password, lockout, read_cookie, revoke_other_sessions, session_cookie,
+    clear_cookie, sha256_hex, user_pk, verify_dummy, verify_password, CurrentUser,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::store::{now_secs, PutMode};
+use crate::store::{now_secs, Cond, StoreError, Update};
 use crate::users;
 use crate::AppState;
 use axum::extract::State;
@@ -42,12 +42,13 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(body): Js
             profile = crate::seed::admin_from_hash(state.store.as_ref(), &username, hash).await?;
         }
     }
-    let Some(mut profile) = profile else {
+    let Some(profile) = profile else {
         verify_dummy(&body.password);
         return Err(ApiError::Unauthorized);
     };
 
     let now = now_secs();
+    let pk = user_pk(&username);
     // A device this user signed in on before has its own count and lock; strangers share the account's.
     // So guessing from elsewhere can't lock the owner out of their own devices (see `auth::devices`).
     let device_token = read_cookie(&headers, state.config.device_cookie_name()).map(str::to_owned);
@@ -57,21 +58,15 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(body): Js
     if locked_until > now {
         return Err(ApiError::TooManyAttempts { retry_after: locked_until - now });
     }
+    let lane = match (&device, &device_token) {
+        (Some(_), Some(t)) => devices::sk(&sha256_hex(t)),
+        _ => "PROFILE".to_owned(),
+    };
+    let attempt = lockout::attempt(&state, &pk, &lane, now).await?;
 
     let hash = profile.get("passwordHash").and_then(Value::as_str).unwrap_or_default().to_owned();
     if !verify_password(&body.password, &hash) {
-        if let Some(device) = device {
-            devices::failed(&state, device, now).await?;
-            return Err(ApiError::Unauthorized);
-        }
-        let failed = profile.get("failedLogins").and_then(Value::as_i64).unwrap_or(0) + 1;
-        if failed >= MAX_FAILED_LOGINS {
-            profile.insert("failedLogins".into(), 0.into());
-            profile.insert("lockedUntil".into(), (now + LOCKOUT_SECS).into());
-        } else {
-            profile.insert("failedLogins".into(), failed.into());
-        }
-        state.store.put(profile, PutMode::Overwrite).await?;
+        lockout::failed(&state, &pk, &lane, attempt, now).await?;
         return Err(ApiError::Unauthorized);
     }
 
@@ -81,20 +76,37 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(body): Js
     }
 
     // the starting workouts, once per user (the profile remembers, so later sign-ins skip the check)
+    let mut u = Update::new().set("lastLoginAt", now);
     if profile.get("programSeeded").and_then(Value::as_bool) != Some(true) {
         crate::library::ensure_program(state.store.as_ref(), &username).await?;
-        profile.insert("programSeeded".into(), true.into());
+        u = u.set("programSeeded", true);
     }
     // A stranger's failures stay counted against the shared lock when the owner signs in from a known device.
     if device.is_none() {
-        profile.insert("failedLogins".into(), 0.into());
+        u = u.set("failedLogins", 0);
     }
-    profile.insert("lastLoginAt".into(), now.into());
-    state.store.put(profile.clone(), PutMode::Overwrite).await?;
+    // Only the fields of a sign-in, and only over the profile the password was checked against: a reset,
+    // a password change or a disable since the read stands, and this sign-in fails.
+    let u = u.when(Cond::unchanged("passwordHash", Some(&profile))).when(Cond::unchanged("disabled", Some(&profile)));
+    let profile = match state.store.update(&pk, "PROFILE", u).await {
+        Err(StoreError::ConditionFailed) => return Err(ApiError::Unauthorized),
+        other => other?,
+    };
 
     let known = device.zip(device_token);
-    let device_cookie = devices::cookie(&state, &devices::remember(&state, &username, known, now).await?);
+    let device_token = devices::remember(&state, &username, known, now).await?;
+    let device_cookie = devices::cookie(&state, &device_token);
     let token = create_session(&state, &username).await?;
+    // A reset or disable that landed after the write above revokes sessions and forgets devices, maybe
+    // before these were made: look again now that both exist (a change after this read removes them in turn).
+    let after = state.store.get(&pk, "PROFILE").await?;
+    if after.as_ref().and_then(|p| p.get("passwordHash")) != profile.get("passwordHash")
+        || after.as_ref().is_none_or(users::is_disabled)
+    {
+        delete_session(&state, &username, &sha256_hex(&token)).await?;
+        state.store.delete(&pk, &devices::sk(&sha256_hex(&device_token))).await?;
+        return Err(ApiError::Unauthorized);
+    }
     let body = Json(profile_view(&state, &profile));
     Ok((
         axum::response::AppendHeaders([(header::SET_COOKIE, session_cookie(&state, &token)), (header::SET_COOKIE, device_cookie)]),
@@ -133,14 +145,20 @@ async fn change_password(
     if !(12..=256).contains(&n) {
         return Err(ApiError::BadRequest("new password must be 12 to 256 characters".into()));
     }
-    let mut profile = state.store.get(&user_pk(&user.username), "PROFILE").await?.ok_or(ApiError::Unauthorized)?;
+    let profile = state.store.get(&user_pk(&user.username), "PROFILE").await?.ok_or(ApiError::Unauthorized)?;
     let hash = profile.get("passwordHash").and_then(Value::as_str).unwrap_or_default();
     if body.current_password.len() > 256 || !verify_password(&body.current_password, hash) {
         return Err(ApiError::BadRequest("current password is wrong".into()));
     }
-    profile.insert("passwordHash".into(), hash_password(&body.new_password)?.into());
-    profile.insert("mustChangePassword".into(), false.into());
-    state.store.put(profile, PutMode::Overwrite).await?;
+    // over the password just checked only: a reset (or another change) since then wins
+    let u = Update::new()
+        .set("passwordHash", hash_password(&body.new_password)?)
+        .set("mustChangePassword", false)
+        .when(Cond::unchanged("passwordHash", Some(&profile)));
+    match state.store.update(&user_pk(&user.username), "PROFILE", u).await {
+        Err(StoreError::ConditionFailed) => return Err(ApiError::BadRequest("current password is wrong".into())),
+        other => other?,
+    };
     revoke_other_sessions(&state, &user.username, Some(&user.token_hash)).await?;
     // this device too (its cookie isn't sent here): its next sign-in makes it known again
     devices::forget_all(&state, &user.username).await?;

@@ -4,7 +4,7 @@ use super::library::Strict;
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::Library;
-use crate::store::{now_secs, PutMode};
+use crate::store::now_secs;
 use crate::tracking::{PlateInventory, SessionLog, Tracking};
 use crate::AppState;
 use axum::extract::{Path, Query, State};
@@ -63,10 +63,9 @@ async fn create_log(
     (log.workout_key, log.workout_name) = (w.key, w.name);
     Tracking::new(s.store.as_ref(), &user.username).put_log(&log).await?;
 
-    let mut rotations = lib.rotations().await?;
-    if q.advance && rotations.active_mut().is_some_and(|r| r.advance_past(&log.workout_id)) {
-        lib.put_rotations(&rotations, PutMode::Overwrite).await?;
-    }
+    let rotations = lib
+        .change_rotations(|set| Ok::<_, ApiError>(q.advance && set.active_mut().is_some_and(|r| r.advance_past(&log.workout_id))))
+        .await?;
     // `rotation` (the active one) for a page loaded before there could be several, still open over a deploy.
     let rotation = rotations.active().map(|r| json!({ "order": r.order, "pointer": r.pointer }));
     Ok((StatusCode::CREATED, Json(json!({ "log": log, "rotations": rotations, "rotation": rotation }))))

@@ -6,7 +6,7 @@
 //! - Each session has a sliding expiry (30 days idle) and an absolute cap (180 days).
 
 use crate::error::{ApiError, ApiResult};
-use crate::store::{now_secs, Item, PutMode};
+use crate::store::{now_secs, Cond, Item, PutMode, StoreError, Update};
 use crate::AppState;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -154,6 +154,58 @@ pub fn clear_cookie(state: &AppState) -> HeaderValue {
     HeaderValue::from_str(&v).expect("cookie is ascii")
 }
 
+/// The sign-in lock of one lane: the account's profile (strangers) or a known device (`devices`). Each
+/// attempt is counted *before* the password is checked, in one step (`Update::add`): parallel guesses
+/// can't share a count, so a lane gets at most `MAX_FAILED_LOGINS` checks per lock, however many run at once.
+pub mod lockout {
+    use super::*;
+
+    /// Counts an attempt on the item `pk`/`sk`; refused (and locked) once past the limit. `Ok(n)`: the
+    /// attempt's number, for `failed`. The lane gone meanwhile (a device forgotten): `Unauthorized`.
+    pub async fn attempt(state: &AppState, pk: &str, sk: &str, now: i64) -> ApiResult<i64> {
+        // not while locked (checked in the same step: a lock set since the caller's read holds)
+        let mut tries = 0;
+        let item = loop {
+            let now = now.max(now_secs());
+            let u = Update::new().add("failedLogins", 1).when(Cond::Exists).when(Cond::Below("lockedUntil".into(), now + 1));
+            match state.store.update(pk, sk, u).await {
+                Err(StoreError::ConditionFailed) => {
+                    let until = state.store.get(pk, sk).await?.and_then(|i| i.get("lockedUntil").and_then(Value::as_i64));
+                    match until {
+                        Some(t) if t > now => return Err(ApiError::TooManyAttempts { retry_after: t - now }),
+                        // the lock ran out between the two reads: once more
+                        Some(_) if tries == 0 => tries += 1,
+                        _ => return Err(ApiError::Unauthorized),
+                    }
+                }
+                other => break other?,
+            }
+        };
+        let n = item.get("failedLogins").and_then(Value::as_i64).unwrap_or(1);
+        if n > MAX_FAILED_LOGINS {
+            lock(state, pk, sk, now).await?;
+            return Err(ApiError::TooManyAttempts { retry_after: LOCKOUT_SECS });
+        }
+        Ok(n)
+    }
+
+    /// The password was wrong on attempt `n`: the last one allowed locks the lane.
+    pub async fn failed(state: &AppState, pk: &str, sk: &str, n: i64, now: i64) -> ApiResult<()> {
+        if n >= MAX_FAILED_LOGINS {
+            lock(state, pk, sk, now).await?;
+        }
+        Ok(())
+    }
+
+    async fn lock(state: &AppState, pk: &str, sk: &str, now: i64) -> ApiResult<()> {
+        let u = Update::new().set("lockedUntil", now + LOCKOUT_SECS).set("failedLogins", 0).when(Cond::Exists);
+        match state.store.update(pk, sk, u).await {
+            Ok(_) | Err(StoreError::ConditionFailed) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
 /// Devices a user has signed in on before ("device cookies", OWASP's answer to lockout as a denial of
 /// service): the account lockout after failed sign-ins stops strangers, not the owner's own devices. Each
 /// known device has its own failure count and lock instead, so a stolen device cookie still only buys a
@@ -166,7 +218,7 @@ pub mod devices {
     /// Devices remembered per user; the least recently used goes past it.
     pub const MAX_DEVICES: usize = 20;
 
-    fn sk(hash: &str) -> String {
+    pub fn sk(hash: &str) -> String {
         format!("DEVICE#{hash}")
     }
 
@@ -176,43 +228,29 @@ pub mod devices {
         Ok(state.store.get(&user_pk(username), &sk(&sha256_hex(token))).await?)
     }
 
-    /// Records a failed sign-in on a known device; locks it after `MAX_FAILED_LOGINS`.
-    pub async fn failed(state: &AppState, mut device: Item, now: i64) -> ApiResult<()> {
-        let failed = device.get("failedLogins").and_then(Value::as_i64).unwrap_or(0) + 1;
-        if failed >= MAX_FAILED_LOGINS {
-            device.insert("failedLogins".into(), 0.into());
-            device.insert("lockedUntil".into(), (now + LOCKOUT_SECS).into());
-        } else {
-            device.insert("failedLogins".into(), failed.into());
-        }
-        state.store.put(device, PutMode::Overwrite).await?;
-        Ok(())
-    }
-
     /// After a good sign-in: remembers this device for a year (a known one is renewed, same cookie).
     /// Returns the cookie value to set.
     pub async fn remember(state: &AppState, username: &str, known: Option<(Item, String)>, now: i64) -> ApiResult<String> {
         let pk = user_pk(username);
-        let (token, hash) = match known {
-            Some((_, token)) => {
-                let hash = sha256_hex(&token);
-                (token, hash)
+        if let Some((_, token)) = known {
+            // renewed in place, only while it is still known: one forgotten meanwhile (a reset) isn't brought back
+            let u = Update::new().set("lastUsedAt", now).set("ttl", now + DEVICE_SECS).set("failedLogins", 0).set("lockedUntil", 0);
+            match state.store.update(&pk, &sk(&sha256_hex(&token)), u.when(Cond::Exists)).await {
+                Ok(_) => return Ok(token),
+                Err(StoreError::ConditionFailed) => {} // a new one, then
+                Err(e) => return Err(e.into()),
             }
-            None => {
-                let token = random_token(32);
-                let hash = sha256_hex(&token);
-                let mut all = state.store.query(&pk, "DEVICE#").await?;
-                all.sort_by_key(|d| d.get("lastUsedAt").and_then(Value::as_i64).unwrap_or(0));
-                for old in all.iter().take((all.len() + 1).saturating_sub(MAX_DEVICES)) {
-                    if let Some(sk) = old.get("sk").and_then(Value::as_str) {
-                        state.store.delete(&pk, sk).await?;
-                    }
-                }
-                (token, hash)
+        }
+        let token = random_token(32);
+        let mut all = state.store.query(&pk, "DEVICE#").await?;
+        all.sort_by_key(|d| d.get("lastUsedAt").and_then(Value::as_i64).unwrap_or(0));
+        for old in all.iter().take((all.len() + 1).saturating_sub(MAX_DEVICES)) {
+            if let Some(sk) = old.get("sk").and_then(Value::as_str) {
+                state.store.delete(&pk, sk).await?;
             }
-        };
-        let item = obj(json!({ "pk": pk, "sk": sk(&hash), "lastUsedAt": now, "failedLogins": 0, "lockedUntil": 0, "ttl": now + DEVICE_SECS }));
-        state.store.put(item, PutMode::Overwrite).await?;
+        }
+        let item = obj(json!({ "pk": pk, "sk": sk(&sha256_hex(&token)), "lastUsedAt": now, "failedLogins": 0, "lockedUntil": 0, "ttl": now + DEVICE_SECS }));
+        state.store.put(item, PutMode::CreateOnly).await?;
         Ok(token)
     }
 
@@ -258,7 +296,7 @@ impl FromRequestParts<AppState> for CurrentUser {
             .ok_or(ApiError::Unauthorized)?
             .to_owned();
         let hash = sha256_hex(&token);
-        let mut item = state.store.get(&session_pk(&hash), "SESSION").await?.ok_or(ApiError::Unauthorized)?;
+        let item = state.store.get(&session_pk(&hash), "SESSION").await?.ok_or(ApiError::Unauthorized)?;
 
         let now = now_secs();
         let created = item.get("createdAt").and_then(Value::as_i64).unwrap_or(0);
@@ -270,9 +308,12 @@ impl FromRequestParts<AppState> for CurrentUser {
 
         let renewed = item.get("renewedAt").and_then(Value::as_i64).unwrap_or(created);
         if now - renewed > SESSION_RENEW_AFTER_SECS {
-            item.insert("renewedAt".into(), now.into());
-            item.insert("ttl".into(), (now + SESSION_IDLE_SECS).into());
-            state.store.put(item, PutMode::Overwrite).await?;
+            // only while it stands: a session revoked since the read stays revoked (its pointer is gone)
+            let u = Update::new().set("renewedAt", now).set("ttl", now + SESSION_IDLE_SECS).when(Cond::Exists);
+            match state.store.update(&session_pk(&hash), "SESSION", u).await {
+                Err(StoreError::ConditionFailed) => return Err(ApiError::Unauthorized),
+                other => other?,
+            };
         }
 
         Ok(CurrentUser { username, token, token_hash: hash })

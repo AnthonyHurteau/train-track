@@ -10,7 +10,7 @@
 
 use crate::auth::{hash_password, random_token, revoke_other_sessions, user_pk};
 use crate::error::{ApiError, ApiResult};
-use crate::store::{now_secs, Item, PutMode, Store, StoreError};
+use crate::store::{now_secs, Cond, Item, PutMode, Store, StoreError, Update};
 use crate::AppState;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -132,16 +132,27 @@ pub async fn create(state: &AppState, username: &str, admin: bool) -> ApiResult<
     Ok((view(&profile, &state.config.admin_username), password))
 }
 
+/// Changes a profile's fields in place (the others, e.g. a sign-in's, kept); the account gone: not found.
+async fn change(state: &AppState, username: &str, u: Update) -> ApiResult<Item> {
+    match state.store.update(&user_pk(username), PROFILE_SK, u.when(Cond::Exists)).await {
+        Err(StoreError::ConditionFailed) => Err(ApiError::NotFound),
+        other => Ok(other?),
+    }
+}
+
 /// A new generated password (returned, shown once), to change at the next sign-in. Clears a lockout and
-/// signs the account out everywhere.
-pub async fn reset_password(state: &AppState, username: &str) -> ApiResult<(UserView, String)> {
-    let mut p = profile(state, username).await?;
+/// signs the account out everywhere. `by` is the admin doing it: only the built-in admin resets its own.
+pub async fn reset_password(state: &AppState, by: &str, username: &str) -> ApiResult<(UserView, String)> {
+    if username == state.config.admin_username && by != username {
+        return Err(ApiError::BadRequest("only the built-in admin can change its own password".into()));
+    }
     let password = temporary_password();
-    p.insert("passwordHash".into(), hash_password(&password)?.into());
-    p.insert("mustChangePassword".into(), true.into());
-    p.insert("failedLogins".into(), 0.into());
-    p.insert("lockedUntil".into(), 0.into());
-    state.store.put(p.clone(), PutMode::Overwrite).await?;
+    let u = Update::new()
+        .set("passwordHash", hash_password(&password)?)
+        .set("mustChangePassword", true)
+        .set("failedLogins", 0)
+        .set("lockedUntil", 0);
+    let p = change(state, username, u).await?;
     revoke_other_sessions(state, username, None).await?;
     crate::auth::devices::forget_all(state, username).await?;
     Ok((view(&p, &state.config.admin_username), password))
@@ -150,7 +161,6 @@ pub async fn reset_password(state: &AppState, username: &str) -> ApiResult<(User
 /// Change the admin role or the disabled flag. `by` is the admin doing it.
 pub async fn update(state: &AppState, by: &str, username: &str, admin: Option<bool>, disabled: Option<bool>) -> ApiResult<UserView> {
     let builtin = &state.config.admin_username;
-    let mut p = profile(state, username).await?;
     if username == builtin && (admin == Some(false) || disabled == Some(true)) {
         return Err(ApiError::BadRequest("the built-in admin is always an admin and can't be disabled".into()));
     }
@@ -160,13 +170,18 @@ pub async fn update(state: &AppState, by: &str, username: &str, admin: Option<bo
     if username == by && admin == Some(false) {
         return Err(ApiError::BadRequest("you can't remove your own admin role".into()));
     }
+    let mut u = Update::new();
     if let Some(a) = admin {
-        p.insert("admin".into(), a.into());
+        u = u.set("admin", a);
     }
     if let Some(d) = disabled {
-        p.insert("disabled".into(), d.into());
+        u = u.set("disabled", d);
     }
-    state.store.put(p.clone(), PutMode::Overwrite).await?;
+    if disabled == Some(false) {
+        // tries made while it was off counted against the lock: back on with a clean slate
+        u = u.set("failedLogins", 0).set("lockedUntil", 0);
+    }
+    let p = change(state, username, u).await?;
     if disabled == Some(true) {
         revoke_other_sessions(state, username, None).await?;
         crate::auth::devices::forget_all(state, username).await?;

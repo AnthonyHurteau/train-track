@@ -2,8 +2,7 @@
 //! so they follow the user across devices.
 
 use crate::auth::user_pk;
-use crate::library::to_item;
-use crate::store::{PutMode, Store, StoreError};
+use crate::store::{Store, StoreError, Update};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -55,15 +54,6 @@ impl Preferences {
         Ok(())
     }
 
-    /// This PUT over what was stored: its fields replace, the ones it leaves out stay.
-    pub fn over(&self, stored: &Preferences) -> Preferences {
-        Preferences {
-            theme: self.theme.or(stored.theme),
-            accent: self.accent.or(stored.accent),
-            weekly_goal: self.weekly_goal.or(stored.weekly_goal),
-        }
-    }
-
     /// Lenient read of a stored item: each field on its own, anything unknown reads as not set.
     fn from_stored(item: &serde_json::Map<String, Value>) -> Self {
         fn field<T: serde::de::DeserializeOwned>(v: Option<&Value>) -> Option<T> {
@@ -88,15 +78,24 @@ impl<'a> Prefs<'a> {
         Ok(self.store.get(&self.pk, PREFS_SK).await?.map(|i| Preferences::from_stored(&i)).unwrap_or_default())
     }
 
-    pub async fn put(&self, p: &Preferences) -> Result<(), StoreError> {
-        self.store.put(to_item(&self.pk, PREFS_SK, p)?, PutMode::Overwrite).await
+    /// Saves the fields `p` sets, in place: what it leaves out stays as stored, also when another device
+    /// saves another field at the same moment. Returns everything now saved.
+    pub async fn merge(&self, p: &Preferences) -> Result<Preferences, StoreError> {
+        let Value::Object(fields) = serde_json::to_value(p).map_err(anyhow::Error::from)? else {
+            return Err(StoreError::Other(anyhow::anyhow!("expected an object")));
+        };
+        if fields.is_empty() {
+            return self.get().await;
+        }
+        let u = fields.into_iter().fold(Update::new(), |u, (f, v)| u.set(&f, v));
+        Ok(Preferences::from_stored(&self.store.update(&self.pk, PREFS_SK, u).await?))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::memory::MemoryStore;
+    use crate::store::{memory::MemoryStore, PutMode};
     use serde_json::json;
 
     #[test]
@@ -117,10 +116,6 @@ mod tests {
         assert!(serde_json::from_value::<Preferences>(json!({"weeklyGoal": -1})).is_err());
         let goal: Preferences = serde_json::from_value(json!({"weeklyGoal": 4})).unwrap();
         goal.validate().unwrap();
-        // a goal alone keeps the look, and the look alone keeps the goal
-        let look = Preferences { theme: Some(ThemeMode::Light), accent: Some(Accent::Iris), weekly_goal: None };
-        assert_eq!(goal.over(&look), Preferences { weekly_goal: Some(4), ..look });
-        assert_eq!(look.over(&goal), Preferences { weekly_goal: Some(4), ..look });
     }
 
     #[tokio::test]
@@ -136,8 +131,14 @@ mod tests {
         assert_eq!(prefs.get().await.unwrap(), Preferences { theme: None, accent: Some(Accent::Ocean), weekly_goal: None });
 
         let p = Preferences { theme: Some(ThemeMode::System), accent: Some(Accent::Berry), weekly_goal: Some(4) };
-        prefs.put(&p).await.unwrap();
+        assert_eq!(prefs.merge(&p).await.unwrap(), p);
         assert_eq!(prefs.get().await.unwrap(), p);
+        // a goal alone keeps the look, and the look alone keeps the goal
+        let look = Preferences { theme: Some(ThemeMode::Light), accent: Some(Accent::Iris), weekly_goal: None };
+        assert_eq!(prefs.merge(&look).await.unwrap(), Preferences { weekly_goal: Some(4), ..look });
+        let goal = Preferences { weekly_goal: Some(2), ..Default::default() };
+        assert_eq!(prefs.merge(&goal).await.unwrap(), Preferences { weekly_goal: Some(2), ..look });
+        assert_eq!(prefs.get().await.unwrap(), Preferences { weekly_goal: Some(2), ..look });
         // per user
         assert_eq!(Prefs::new(&store, "someone").get().await.unwrap(), Preferences::default());
     }

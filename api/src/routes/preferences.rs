@@ -21,8 +21,5 @@ async fn get_prefs(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Js
 /// Saves what the body sets (the look, the goal, or both) over what is stored; answers with the whole.
 async fn put_prefs(State(s): State<AppState>, user: CurrentUser, Strict(p): Strict<Preferences>) -> ApiResult<Json<Preferences>> {
     p.validate().map_err(ApiError::BadRequest)?;
-    let prefs = Prefs::new(s.store.as_ref(), &user.username);
-    let all = p.over(&prefs.get().await?);
-    prefs.put(&all).await?;
-    Ok(Json(all))
+    Ok(Json(Prefs::new(s.store.as_ref(), &user.username).merge(&p).await?))
 }

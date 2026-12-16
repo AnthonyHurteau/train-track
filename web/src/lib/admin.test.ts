@@ -16,12 +16,14 @@ describe('admin helpers', () => {
   })
 
   it('knows what an admin cannot do to the built-in admin or to themselves', () => {
-    expect(limits(acct(), 'admin')).toEqual({ self: false, demote: null, disable: null, remove: null })
+    expect(limits(acct(), 'admin')).toEqual({ self: false, demote: null, disable: null, remove: null, reset: null })
     const builtin = limits(acct({ username: 'admin', builtin: true, admin: true }), 'sam')
-    expect(builtin.demote && builtin.disable && builtin.remove).toBeTruthy()
+    expect(builtin.demote && builtin.disable && builtin.remove && builtin.reset).toBeTruthy()
+    expect(limits(acct({ username: 'admin', builtin: true, admin: true }), 'admin').reset).toBeNull()
     const self = limits(acct({ admin: true }), 'sam')
     expect(self.self).toBe(true)
     expect(self.demote && self.disable && self.remove).toBeTruthy()
+    expect(self.reset).toBeNull()
   })
 
   it('says when they last signed in', () => {

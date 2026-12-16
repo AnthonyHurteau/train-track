@@ -67,8 +67,8 @@ async fn create(State(state): State<AppState>, _admin: AdminUser, Json(body): Js
     Ok((StatusCode::CREATED, Json(json!({ "user": user, "password": password }))))
 }
 
-async fn reset_password(State(state): State<AppState>, _admin: AdminUser, Path(username): Path<String>) -> ApiResult<Json<Value>> {
-    let (user, password) = users::reset_password(&state, &name(&username)?).await?;
+async fn reset_password(State(state): State<AppState>, AdminUser(me): AdminUser, Path(username): Path<String>) -> ApiResult<Json<Value>> {
+    let (user, password) = users::reset_password(&state, &me.username, &name(&username)?).await?;
     Ok(Json(json!({ "user": user, "password": password })))
 }
 

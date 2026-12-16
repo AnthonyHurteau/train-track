@@ -4,7 +4,7 @@
 
 use crate::auth::user_pk;
 use crate::model::{Exercise, LegacyRotation, Rotations, Workout};
-use crate::store::{now_secs, Item, PutMode, Store, StoreError};
+use crate::store::{now_secs, Cond, Item, PutMode, Store, StoreError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -16,6 +16,8 @@ pub const WO_PREFIX: &str = "WO#";
 /// A user's edits to a built-in exercise: `{ fields: {<editable field>: value}, updatedAt }`.
 pub const EDIT_PREFIX: &str = "EXO#";
 const ROTATION_SK: &str = "ROT";
+/// The rotations item's revision, one up each write (`change_rotations`).
+const REV: &str = "rev";
 const SEED_SK: &str = "SEED";
 
 pub fn to_item<T: Serialize>(pk: &str, sk: &str, value: &T) -> Result<Item, StoreError> {
@@ -135,22 +137,55 @@ impl<'a> Library<'a> {
     /// The user's rotations; none yet (or an empty legacy one) is an empty list with no active one.
     /// An item stored before there could be several reads as one rotation, "Main".
     pub async fn rotations(&self) -> Result<Rotations, StoreError> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Stored {
-            Current(Rotations),
-            Legacy(LegacyRotation),
-        }
-        Ok(match self.get::<Stored>(ROTATION_SK).await? {
-            Some(Stored::Current(r)) => r,
-            Some(Stored::Legacy(r)) if !r.order.is_empty() => r.into(),
-            _ => Rotations { active: String::new(), rotations: vec![] },
-        })
+        parse_rotations(self.store.get(&self.pk, ROTATION_SK).await?)
     }
 
     pub async fn put_rotations(&self, r: &Rotations, mode: PutMode) -> Result<(), StoreError> {
         self.store.put(to_item(&self.pk, ROTATION_SK, r)?, mode).await
     }
+
+    /// Reads the rotations, lets `change` change them (`Ok(false)`: nothing to write) and writes them
+    /// back, as one step: the write lands only if nothing else wrote them since the read (their `rev`),
+    /// else it all runs again on what is stored now. So a log advancing a pointer and a rotation saved at
+    /// the same moment both stay. Returns the rotations as stored after.
+    pub async fn change_rotations<E: From<StoreError>>(
+        &self,
+        mut change: impl FnMut(&mut Rotations) -> Result<bool, E>,
+    ) -> Result<Rotations, E> {
+        for _ in 0..8 {
+            let read = self.store.get(&self.pk, ROTATION_SK).await?;
+            let rev = read.as_ref().and_then(|i| i.get(REV)).and_then(Value::as_i64).unwrap_or(0);
+            let mut set = parse_rotations(read.clone())?;
+            if !change(&mut set)? {
+                return Ok(set);
+            }
+            let mut item = to_item(&self.pk, ROTATION_SK, &set)?;
+            item.insert(REV.into(), (rev + 1).into());
+            let unchanged = if read.is_some() { Cond::unchanged(REV, read.as_ref()) } else { Cond::Missing };
+            match self.store.put_when(item, &[unchanged]).await {
+                Ok(()) => return Ok(set),
+                Err(StoreError::ConditionFailed) => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(StoreError::Other(anyhow::anyhow!("rotations: too many concurrent writes")).into())
+    }
+}
+
+fn parse_rotations(item: Option<Item>) -> Result<Rotations, StoreError> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Current(Rotations),
+        Legacy(LegacyRotation),
+    }
+    let Some(mut item) = item else { return Ok(Rotations { active: String::new(), rotations: vec![] }) };
+    item.remove(REV);
+    Ok(match from_item::<Stored>(item)? {
+        Stored::Current(r) => r,
+        Stored::Legacy(r) if !r.order.is_empty() => r.into(),
+        Stored::Legacy(_) => Rotations { active: String::new(), rotations: vec![] },
+    })
 }
 
 #[derive(Deserialize)]

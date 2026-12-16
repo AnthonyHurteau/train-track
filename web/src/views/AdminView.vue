@@ -252,14 +252,18 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
             <Switch v-model="canSignIn" label="Can sign in" :hint="lim?.disable ?? (current.disabled ? 'Disabled: their data is kept' : 'Turn off to block sign-in and sign them out')" :class="(busy === 'disabled' || lim?.disable) && 'pointer-events-none opacity-60'" />
           </div>
           <div class="divide-y divide-border overflow-hidden rounded-2xl bg-surface ring-1 ring-border">
-            <button class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev disabled:opacity-60" :disabled="busy !== null" @click="resetPassword">
+            <button
+              class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev disabled:text-fg-muted disabled:hover:bg-transparent"
+              :disabled="!!lim?.reset || busy !== null"
+              @click="resetPassword"
+            >
               <KeyRound class="size-5 text-fg-muted" />
               <span class="flex-1">
                 <span class="block font-medium">Reset password</span>
-                <span class="block text-xs text-fg-muted">A new one-time password; signs them out</span>
+                <span class="block text-xs text-fg-muted">{{ lim?.reset ?? 'A new one-time password; signs them out' }}</span>
               </span>
               <span v-if="busy === 'reset'" class="size-5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-              <ChevronRight v-else class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
+              <ChevronRight v-else-if="!lim?.reset" class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
             </button>
             <button
               class="group flex w-full items-center gap-3 px-4 py-3.5 text-left text-danger transition hover:bg-bg-elev disabled:text-fg-muted disabled:hover:bg-transparent"
