@@ -130,6 +130,14 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    region says each set and each rest, the rest takes focus and the set behind is inert (not aria-modal: it
    would hide the live region), focus back to the exercise after. Kept: 32 px editor icon buttons (>= 24 AA).
    Next: motion and haptics.
+8. **Polish, motion: the log-set animation** (session 15, approved by the user: the reference for the rest):
+   haptic `[14, 45, 22]`; the button's label swaps to a self-drawing check + "Logged" (650 ms, one grid
+   cell), a light sweep (`.logged-sweep`/`-b` in main.css) and a glow ring; the set lifts away while the next
+   slides in (AnimatePresence `popLayout`, exit as a variant fed by `custom`: a plain `exit` object is read one
+   render late); skip/back slide sideways; a glint on the progress bar. The content wrapper is `-mx-5 px-5
+   overflow-x-clip` (an entering set at x+40 widened the mobile layout viewport: the fixed footer jumped).
+   WeightPicker centres by `scrollTo` from offsets (scrollIntoView measured mid-transform). Reduced motion:
+   fades only. Next: the same care on the other screens' motion and haptics.
 
 **Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers), then the
 infra security review (roadmap step 1). All pushed by the user at the end of the session (`pnpm test` green;

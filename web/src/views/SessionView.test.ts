@@ -37,6 +37,8 @@ async function mountSession(blocks = [block(['press', 'push'], { rounds: 2, rest
 }
 
 const button = (w: VueWrapper, text: string) => {
+  // the log button says "Logged" for a moment after each set
+  if (text === 'Log set') return w.find('button[data-log]')
   const b = w.findAll('button').find((x) => x.text().trim() === text || x.attributes('aria-label') === text)
   if (!b) throw new Error(`no button "${text}"`)
   return b
@@ -142,6 +144,31 @@ describe('SessionView', () => {
     expect(live()).toBe('Floor press: 10–12 reps, round 2 of 2.')
     expect(wrapper.find('footer').attributes('inert')).toBeUndefined()
     expect(document.activeElement?.textContent).toBe('Floor press')
+  })
+
+  it('logging a set: a double tap, the button says Logged for a moment, then Log set again', async () => {
+    const vibrate = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    try {
+      const { wrapper } = await mountSession()
+      vi.useFakeTimers()
+      await button(wrapper, 'Log set').trigger('click')
+      await flushPromises()
+      expect(vibrate).toHaveBeenCalledWith([14, 45, 22])
+      expect(wrapper.find('button[data-log]').text()).toContain('Logged')
+      expect(wrapper.find('button[data-log]').classes()).toContain('logged-sweep')
+      // a second log within the moment replays the sweep (another animation name)
+      await button(wrapper, 'Log set').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('button[data-log]').classes()).toContain('logged-sweep-b')
+      vi.advanceTimersByTime(700)
+      await flushPromises()
+      expect(wrapper.find('button[data-log]').text()).toContain('Log set')
+      expect(wrapper.find('button[data-log]').text()).not.toContain('Logged')
+    } finally {
+      vi.useRealTimers()
+      delete (navigator as { vibrate?: unknown }).vibrate
+    }
   })
 
   it('shows the next exercise of the superset, and the whole session in a sheet', async () => {

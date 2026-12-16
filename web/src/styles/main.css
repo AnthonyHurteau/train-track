@@ -213,3 +213,26 @@
 body .min-h-dvh {
   min-height: calc(100dvh - env(safe-area-inset-top, 0px));
 }
+
+/* Log set: a light sweep across the button as the set is logged (SessionView). */
+.logged-sweep::after,
+.logged-sweep-b::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, rgb(255 255 255 / 0.45) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: sweep 0.6s cubic-bezier(0.3, 0.7, 0.3, 1) forwards;
+  pointer-events: none;
+}
+/* the same sweep under another name: a second log within the moment restarts it */
+.logged-sweep-b::after { animation-name: sweep-b; }
+@keyframes sweep-b {
+  to { transform: translateX(100%); }
+}
+@keyframes sweep {
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logged-sweep::after, .logged-sweep-b::after { display: none; }
+}

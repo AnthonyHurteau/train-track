@@ -6,6 +6,7 @@
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Hexagon, Settings2 } from 'lucide-vue-next'
+import { usePreferredReducedMotion } from '@vueuse/core'
 import Segmented from '@/components/ui/Segmented.vue'
 import PlateStack from './PlateStack.vue'
 import { formatKg, hasPair, loadOptions, nearestLoad, pairOptions, type Load } from '@/lib/plates'
@@ -54,12 +55,25 @@ watch(
 )
 
 const strip = ref<HTMLElement>()
+/**
+ * Centres the chosen weight in the strip. Scrolls the strip only (never the page), from layout offsets, so
+ * it is right even while the set slides in (a transform); the first moments after mounting jump there.
+ */
+let mountedAt = 0
+const reducedMotion = usePreferredReducedMotion()
 function center(smooth = true) {
-  const el = strip.value?.querySelector<HTMLElement>('[aria-checked="true"]')
-  el?.scrollIntoView?.({ inline: 'center', block: 'nearest', behavior: smooth ? 'smooth' : 'auto' })
+  const s = strip.value
+  const el = s?.querySelector<HTMLElement>('[aria-checked="true"]')
+  if (!s || !el) return
+  const left = el.offsetLeft - (s.clientWidth - el.offsetWidth) / 2
+  const instant = !smooth || performance.now() - mountedAt < 500 || reducedMotion.value === 'reduce'
+  s.scrollTo?.({ left, behavior: instant ? 'instant' : 'smooth' })
 }
 watch(weight, () => nextTick(() => center()))
-onMounted(() => center(false))
+onMounted(() => {
+  mountedAt = performance.now()
+  center(false)
+})
 
 const selected = computed(() => options.value.find((o) => Math.abs(o.kg - (weight.value ?? -1)) < 1e-6))
 const perSideLabel = computed(() => {
@@ -85,7 +99,7 @@ const perSideLabel = computed(() => {
       ref="strip"
       role="radiogroup"
       aria-label="Weight"
-      class="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth px-[calc(50%-2.25rem)] py-2 [scrollbar-width:none]"
+      class="relative flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth px-[calc(50%-2.25rem)] py-2 [scrollbar-width:none]"
     >
       <button
         v-for="o in options"

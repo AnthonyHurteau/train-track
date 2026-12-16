@@ -2,7 +2,7 @@
 /** Session mode: one step at a time through the workout, logging sets, resting in between. */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useElementSize, useEventListener, useWakeLock, useWindowScroll } from '@vueuse/core'
+import { useElementSize, useEventListener, usePreferredReducedMotion, useWakeLock, useWindowScroll } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
 import { Check, ChevronLeft, ChevronRight, Dumbbell, History, ListOrdered, ListPlus, PlayCircle, SkipForward, Timer, TrendingUp, X } from 'lucide-vue-next'
@@ -232,7 +232,39 @@ watch(exerciseTitle, (el) => {
 }, { flush: 'post' })
 
 const timer = ref<InstanceType<typeof TimedSet>>()
+const reduced = usePreferredReducedMotion()
+/**
+ * Logging a set: the button turns to a check that draws itself ("Logged"), a sweep of light and a ring
+ * of glow, a double tap; the set lifts away as the next slides in. It stays tappable (the next set).
+ */
+const LOGGED_MS = 650
+const logged = ref(0)
+/** How the outgoing set leaves: lifted (logged) or sideways (skip, back). */
+const exitKind = ref<'lift' | 'slide'>('slide')
+/** Where the session was when this screen opened: the progress glint is only for moves made here. */
+const shownFrom = t.active?.index ?? 0
+let loggedTimer: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => clearTimeout(loggedTimer))
+/**
+ * The outgoing set's exit is a variant fed by AnimatePresence's `custom`, which motion reads when the exit
+ * starts: a plain `exit` object would be the one from the set's last render, one action late.
+ */
+interface Leave { kind: 'lift' | 'slide'; dir: number; still: boolean }
+const leave = computed<Leave>(() => ({ kind: exitKind.value, dir: direction.value, still: reduced.value === 'reduce' }))
+const sectionVariants = {
+  out: (c: Leave) =>
+    c.still
+      ? { opacity: 0 }
+      : c.kind === 'lift'
+        ? { opacity: 0, y: -16, scale: 0.96, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }
+        : { opacity: 0, x: -40 * c.dir, transition: { duration: 0.18 } },
+}
+const sectionInitial = computed(() => (reduced.value === 'reduce' ? { opacity: 0 } : { opacity: 0, x: 40 * direction.value }))
+/** The timed set's auto-log, cancelled if the set is logged, skipped or left by hand first. */
+let autoLog: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => clearTimeout(autoLog))
 function log() {
+  clearTimeout(autoLog)
   unlockAudio()
   const set: LoggedSet = { round: draft.value.round, difficulty: draft.value.difficulty }
   if (timed.value) {
@@ -244,12 +276,28 @@ function log() {
     set.platesPerSide = draft.value.fixed ? [] : (draft.value.platesPerSide ?? [])
     if (draft.value.fixed) set.fixed = true
   }
-  buzz(25)
+  buzz([14, 45, 22])
+  exitKind.value = 'lift'
+  logged.value++
+  clearTimeout(loggedTimer)
+  // the lift is over by then: a later change not made here (an edit on the go) slides
+  loggedTimer = setTimeout(() => ((logged.value = 0), (exitKind.value = 'slide')), LOGGED_MS)
   t.logSet(set)
+}
+function skipSet() {
+  clearTimeout(autoLog)
+  exitKind.value = 'slide'
+  t.skip()
+}
+function backSet() {
+  clearTimeout(autoLog)
+  exitKind.value = 'slide'
+  t.back()
 }
 function timedDone(sec: number) {
   draft.value.durationSec = sec
-  setTimeout(log, 700)
+  clearTimeout(autoLog)
+  autoLog = setTimeout(log, 700)
 }
 
 async function finish() {
@@ -305,7 +353,7 @@ function close() {
             class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30"
             :disabled="t.active.index === 0"
             aria-label="Previous set"
-            @click="t.back()"
+            @click="backSet()"
           >
             <ChevronLeft class="size-5" />
           </button>
@@ -313,7 +361,18 @@ function close() {
         </header>
 
         <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label="Session progress" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`Set ${Math.min(t.active.index + 1, t.steps.length)} of ${t.steps.length}`">
-          <div class="h-full rounded-full bg-gradient-accent transition-[width] duration-700 ease-[var(--ease-spring)]" :style="{ width: `${progress * 100}%` }" />
+          <div class="relative h-full rounded-full bg-gradient-accent transition-[width] duration-700 ease-[var(--ease-spring)]" :style="{ width: `${progress * 100}%` }">
+            <!-- a glint at the leading edge each time the bar moves on -->
+            <motion.span
+              v-if="t.active.index > shownFrom && reduced !== 'reduce'"
+              :key="`glint-${t.active.index}`"
+              class="absolute inset-y-0 right-0 w-6 rounded-full bg-white/70 blur-[3px]"
+              :initial="{ opacity: 0.9, scaleX: 1 }"
+              :animate="{ opacity: 0, scaleX: 2.4 }"
+              :transition="{ duration: 0.9, delay: 0.15, ease: 'easeOut' }"
+              aria-hidden="true"
+            />
+          </div>
         </div>
         <div v-if="step && block" class="mt-3 flex items-center gap-3 text-xs font-medium">
           <span class="truncate rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">
@@ -349,14 +408,16 @@ function close() {
         </div>
       </div>
 
-      <div v-if="step && exercise && block" class="relative flex-1 pb-36" :inert="resting || undefined">
-        <AnimatePresence mode="wait" :custom="direction">
+      <div v-if="step && exercise && block" class="relative -mx-5 flex-1 overflow-x-clip px-5 pb-36" :inert="resting || undefined">
+        <!-- popLayout: the next set comes in while the last leaves (no empty frame, no height collapse) -->
+        <AnimatePresence mode="popLayout" :custom="leave">
           <motion.section
             :key="step.key"
             class="pt-1"
-            :initial="{ opacity: 0, x: 40 * direction }"
-            :animate="{ opacity: 1, x: 0 }"
-            :exit="{ opacity: 0, x: -40 * direction }"
+            :initial="sectionInitial"
+            :animate="{ opacity: 1, x: 0, y: 0, scale: 1 }"
+            :variants="sectionVariants"
+            exit="out"
             :transition="{ type: 'spring', stiffness: 320, damping: 32 }"
           >
             <h1 class="font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
@@ -425,10 +486,51 @@ function close() {
 
       <footer v-if="step" class="glass fixed inset-x-0 bottom-0 z-30 border-t border-border" :inert="resting || undefined">
         <div class="mx-auto flex max-w-lg gap-3 px-5 pt-3 pb-safe">
-          <Button variant="secondary" size="lg" class="px-4" aria-label="Skip this set" @click="t.skip()"><SkipForward class="size-5" /></Button>
-          <Button size="lg" class="flex-1" @click="log">
-            <Check class="size-5" /> {{ timed && !timer?.running ? 'Log' : timed ? 'Stop & log' : 'Log set' }}
-          </Button>
+          <Button variant="secondary" size="lg" class="px-4" aria-label="Skip this set" @click="skipSet()"><SkipForward class="size-5" /></Button>
+          <div class="relative flex-1">
+            <!-- a ring of glow out of the button as the set is logged -->
+            <motion.span
+              v-if="logged && reduced !== 'reduce'"
+              :key="`ring-${logged}`"
+              class="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-accent"
+              :initial="{ opacity: 0.7, scale: 1 }"
+              :animate="{ opacity: 0, scale: 1.12 }"
+              :transition="{ duration: 0.55, ease: [0.2, 0.7, 0.3, 1] }"
+              aria-hidden="true"
+            />
+            <Button size="lg" :class="logged ? `w-full ${logged % 2 ? 'logged-sweep' : 'logged-sweep-b'}` : 'w-full'" data-log @click="log">
+              <!-- both labels in one grid cell: the button keeps its size and the label its place -->
+              <span class="inline-grid place-items-center">
+                <AnimatePresence :initial="false">
+                  <motion.span
+                    v-if="logged"
+                    :key="`logged-${logged}`"
+                    class="col-start-1 row-start-1 inline-flex items-center gap-2"
+                    :initial="{ opacity: 0, y: reduced === 'reduce' ? 0 : 10 }"
+                    :animate="{ opacity: 1, y: 0 }"
+                    :exit="{ opacity: 0, y: reduced === 'reduce' ? 0 : -10 }"
+                    :transition="{ type: 'spring', stiffness: 500, damping: 30 }"
+                  >
+                    <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <motion.path d="M4.5 12.5l5 5L19.5 7" :initial="{ pathLength: reduced === 'reduce' ? 1 : 0 }" :animate="{ pathLength: 1 }" :transition="{ duration: 0.3, ease: 'easeOut', delay: 0.04 }" />
+                    </svg>
+                    Logged
+                  </motion.span>
+                  <motion.span
+                    v-else
+                    key="log"
+                    class="col-start-1 row-start-1 inline-flex items-center gap-2"
+                    :initial="{ opacity: 0, y: reduced === 'reduce' ? 0 : 10 }"
+                    :animate="{ opacity: 1, y: 0 }"
+                    :exit="{ opacity: 0, y: reduced === 'reduce' ? 0 : -10 }"
+                    :transition="{ type: 'spring', stiffness: 500, damping: 30 }"
+                  >
+                    <Check class="size-5" /> {{ timed && !timer?.running ? 'Log' : timed ? 'Stop & log' : 'Log set' }}
+                  </motion.span>
+                </AnimatePresence>
+              </span>
+            </Button>
+          </div>
         </div>
       </footer>
 
