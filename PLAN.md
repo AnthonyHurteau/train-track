@@ -102,29 +102,37 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-16, session 16)
+## Status (updated 2026-12-16, session 17)
 
-**Start of next session (handoff, end of session 16):**
-1. **Deploy check:** group A (6f3fc4f) was pushed at the end of session 16, after the motion/polish commits. Ask:
-   green? And how the motion feels **on the Android phone** (haptics and the sheet drag were only judged from
-   frame captures): the rest's "Go", the done screen and records, the stepper roll, the sheet dragged down, the
-   "This week" card and Settings → Weekly goal. Worth a look too after group A: sign out on another device mid-use
-   (back to /login?next), the app opened offline (carries on as the cached user, `tt-me`), a paused plank logged.
-2. **Now: roadmap step 4, fixing the full-codebase review's findings** (listed below, "Full-codebase review"),
-   group by group, each a commit, a reviewer on its diff, the full `pnpm test` and a push. **A is done**; next
-   **B** (API concurrency/security, the biggest): start with a store-layer change in `api/src/store` (conditional
-   put / UpdateItem of changed fields / atomic ADD, in both the JSON file store and DynamoDB), then move the
-   read-then-Overwrite callers onto it (B1–B3, B11–B14); B4 (built-in admin reset) is a one-line guard. Include
-   the A1 leftover (a log of a deleted workout). Then C/D, then E. Then phase 5.
-3. **Visual checks:** `web/scripts/ui-check.mjs` (see CLAUDE.md): steps are taps now (press, release, click);
-   `burst:name:button@ms` starts the frames later, `burst:name:js=<code>` starts with a script (a drag). The axe
-   sweep: 44 checks, all clean at the end of session 16 (`--accents` not rerun). For speed: the reviewer subagent
-   in the background while starting the next piece.
-4. Known, still open (minor, for the review): a goal step within 600 ms of leaving the page (sign-out, reload,
-   closing the tab) isn't saved (the debounce dies with it; a flush on `pagehide`/sign-out would fix it). Two
-   devices saving preferences at the same instant can lose one field (the API merges unguarded; one tab's saves are
-   queued: `lib/prefs-queue.ts`; an UpdateItem of only the fields sent would fix it). The "no mock" warning of the
-   offline test fetch isn't shown by vitest's output as configured; the guard works regardless.
+**Start of next session (handoff, end of session 17):**
+1. **Pushes are the user's** (since session 17): commit only, never `git push`; say when it's ready to push.
+   At the end of session 17, `main` was 3 commits ahead of origin, unpushed: `cb8825b` (plan), `9f43341` (group B
+   part 1), `f47bc38` (group B part 2). Ask: pushed? deploy green? The deploy changes the push worker's IAM
+   (UpdateItem instead of PutItem: its code needs it, same deploy). Worth a look once deployed: sign-in, a rest
+   alert (the worker's take is an UpdateItem now), saving a workout (rotation moves on), Settings look + weekly
+   goal, an admin reset → the account must change its password before anything else (API 403
+   `password_change_required` now, not just the UI). Still unasked from session 16: how the motion feels on the
+   Android phone (the rest's "Go", done screen, stepper roll, sheet drag, "This week" card).
+2. **Now: roadmap step 4, the full-codebase review's findings** (below), group by group: a commit, a reviewer
+   subagent on its diff (findings fixed before the commit), the full `pnpm test`. **A done; B mostly done** (B1–B14
+   and the A1 leftover, see the notes under B). **Next: B15–B19** (caps on own exercises/workouts and log size,
+   push 401/403 as gone + sends vs the worker's timeout, dead code), then C (a11y/motion), D (perf, animation
+   validation), E (small/tests/dead code). Then phase 5.
+3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
+   `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
+   = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
+   a `rev` like `Library::change_rotations`. Races are tested by `Interleave` in `api/tests/races.rs` (another
+   write right before a chosen operation). The DynamoDB backend is only compiled (`cargo check --features aws`),
+   not run: no local DynamoDB.
+4. **Visual checks:** `web/scripts/ui-check.mjs` (see CLAUDE.md): steps are taps (press, release, click);
+   `burst:name:button@ms`, `burst:name:js=<code>`. The axe sweep: 44 checks, clean at the end of session 16
+   (`--accents` not rerun; session 17 changed only the admin sheet's reset row: disabled for the built-in admin
+   when you're someone else). For speed: the reviewer in the background while starting the next piece.
+5. Known, still open (minor): a goal step within 600 ms of leaving the page isn't saved (a flush on
+   `pagehide`/sign-out would fix it). With >5 parallel wrong guesses racing the owner's right one, the lane can
+   lock right after the owner signs in (accepted). Other whole-item overwrites left (not in B's findings):
+   `put_inventory`, the `EXO#` edits (`Library::save_edits`), push `subscribe`. The demo counts key/name length in
+   UTF-16 units (Rust: chars). The "no mock" warning of the offline test fetch isn't shown by vitest's output.
 
 **Full-codebase review (session 16, roadmap step 4): findings, fixed group by group (a commit + reviewer each).**
 Checked against the code where marked ✓; the rest as the reviewers reported them.
