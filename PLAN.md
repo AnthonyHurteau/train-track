@@ -105,12 +105,17 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 ## Status (updated 2026-12-16, session 16)
 
 **Start of next session (handoff, end of session 16):**
-1. **Deploy check:** the user pushed session 16's commits (end of rest, finishing a workout, small touches, the
-   weekly goal + fixes). Ask: green? And how the motion feels **on the Android phone** (haptics and the sheet drag
-   were only judged from frame captures): the rest's "Go", the done screen and records, the stepper roll, the
-   sheet dragged down, the "This week" card and Settings → Weekly goal.
-2. **Now: roadmap step 4, the full-codebase review**: done as a review (five reviewers); its findings are listed
-   below ("Full-codebase review"), fixed group by group A→B→C/D→E, a commit, a reviewer and a push each. Then phase 5.
+1. **Deploy check:** group A (6f3fc4f) was pushed at the end of session 16, after the motion/polish commits. Ask:
+   green? And how the motion feels **on the Android phone** (haptics and the sheet drag were only judged from
+   frame captures): the rest's "Go", the done screen and records, the stepper roll, the sheet dragged down, the
+   "This week" card and Settings → Weekly goal. Worth a look too after group A: sign out on another device mid-use
+   (back to /login?next), the app opened offline (carries on as the cached user, `tt-me`), a paused plank logged.
+2. **Now: roadmap step 4, fixing the full-codebase review's findings** (listed below, "Full-codebase review"),
+   group by group, each a commit, a reviewer on its diff, the full `pnpm test` and a push. **A is done**; next
+   **B** (API concurrency/security, the biggest): start with a store-layer change in `api/src/store` (conditional
+   put / UpdateItem of changed fields / atomic ADD, in both the JSON file store and DynamoDB), then move the
+   read-then-Overwrite callers onto it (B1–B3, B11–B14); B4 (built-in admin reset) is a one-line guard. Include
+   the A1 leftover (a log of a deleted workout). Then C/D, then E. Then phase 5.
 3. **Visual checks:** `web/scripts/ui-check.mjs` (see CLAUDE.md): steps are taps now (press, release, click);
    `burst:name:button@ms` starts the frames later, `burst:name:js=<code>` starts with a script (a drag). The axe
    sweep: 44 checks, all clean at the end of session 16 (`--accents` not rerun). For speed: the reviewer subagent
