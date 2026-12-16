@@ -236,3 +236,17 @@ body .min-h-dvh {
 @media (prefers-reduced-motion: reduce) {
   .logged-sweep::after, .logged-sweep-b::after { display: none; }
 }
+
+/* A new record on the done screen: a glint across the badge as it lands (SessionDone sets the delay). */
+.record-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, rgb(255 255 255 / 0.7) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: sweep 0.55s cubic-bezier(0.3, 0.7, 0.3, 1) var(--glint-delay, 0s) forwards;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .record-badge::after { display: none; }
+}

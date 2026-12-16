@@ -492,8 +492,18 @@ function close() {
       </motion.div>
 
       <div v-else-if="t.finished" class="grid flex-1 place-items-center text-center">
+        <!-- in place before the text comes, so screen readers say it -->
+        <p class="sr-only" role="status">{{ saving ? 'Saving your workout' : '' }}</p>
         <div>
-          <span v-if="saving" class="mx-auto block size-10 animate-spin rounded-full border-4 border-accent border-t-transparent" />
+          <!-- only if the save takes a while: a quick one goes straight to the done screen, no flash -->
+          <motion.span
+            v-if="saving"
+            class="mx-auto block size-10 animate-spin rounded-full border-4 border-accent border-t-transparent"
+            :initial="{ opacity: 0 }"
+            :animate="{ opacity: 1 }"
+            :transition="{ delay: 0.3, duration: 0.2 }"
+            aria-hidden="true"
+          />
           <template v-else-if="saveError">
             <p class="text-fg-muted">{{ saveError }}</p>
             <Button class="mt-4" @click="finish">Try again</Button>

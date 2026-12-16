@@ -41,6 +41,10 @@ export const cue = {
   done: () => (tone(988, 160), setTimeout(() => tone(1318, 220), 170), buzz([80, 60, 160])),
   /** Two quick taps as the ring refills, then a long one with the burst (~300 ms in), each with a tone. */
   go: () => (tone(988, 140), setTimeout(() => tone(1318, 240), 300), buzz([24, 60, 24, 190, 150])),
+  /** A workout done: two taps and a long one as the medal lands, a rising three-note chime. */
+  finish: () => (
+    tone(784, 120), setTimeout(() => tone(988, 120), 110), setTimeout(() => tone(1318, 300), 220), buzz([20, 50, 20, 60, 240])
+  ),
   /** A rest skipped: one light tap. */
   skip: () => buzz(12),
   /** ±15 s: the lightest tap. */
