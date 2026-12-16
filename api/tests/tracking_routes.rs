@@ -133,6 +133,70 @@ async fn only_the_active_rotation_advances() {
 }
 
 #[tokio::test]
+async fn a_retry_moves_the_rotation_on_if_the_first_attempt_didnt() {
+    let h = H::new().await;
+    let t = now() - 4000;
+    // saved, but the rotation not moved on (the request died between the two writes)
+    let mut log = session("a", t);
+    log["id"] = json!(format!("{t:012}"));
+    let Value::Object(mut item) = log else { unreachable!() };
+    item.insert("pk".into(), user_pk("admin").into());
+    item.insert("sk".into(), format!("LOG#{t:012}").into());
+    h.state.store.put(item, PutMode::CreateOnly).await.unwrap();
+    assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 0);
+
+    let (s, _) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "still the same log");
+    assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 1, "moved on now");
+    let (s, _) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 1, "once only");
+    let rot = h.state.store.get(&user_pk("admin"), "ROT").await.unwrap().unwrap();
+    assert_eq!(rot["advancedBy"], json!([t]), "kept beside the rotations");
+    assert!(h.get("/api/rotations").await.1.get("advancedBy").is_none(), "not part of the API's");
+}
+
+#[tokio::test]
+async fn another_session_started_the_same_second_doesnt_move_the_rotation() {
+    let h = H::new().await;
+    let t = now() - 4000;
+    // "c" is saved first (off rotation: no move); then "a", due, from another device, same second: 409
+    assert_eq!(h.send(Method::POST, "/api/logs?advance=true", session("c", t)).await.0, StatusCode::CREATED);
+    assert_eq!(h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await.0, StatusCode::CONFLICT);
+    assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 0, "\"a\" was never saved");
+}
+
+#[tokio::test]
+async fn a_workout_deleted_during_the_session_keeps_its_name_in_the_log() {
+    let h = H::new().await;
+    let t = now() - 4000;
+    // an off-rotation workout of the user's own, deleted on another device while this session ran
+    let (s, w) = h.get("/api/workouts/a").await;
+    assert_eq!(s, StatusCode::OK);
+    let mut mine = w.clone();
+    mine["key"] = json!("Z");
+    mine["name"] = json!("Mine");
+    let (s, v) = h.send(Method::POST, "/api/workouts", mine).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let id = v["id"].as_str().unwrap().to_owned();
+    assert_eq!(h.call(Method::DELETE, &format!("/api/workouts/{id}"), None).await.0, StatusCode::NO_CONTENT);
+
+    let (s, v) = h.send(Method::POST, "/api/logs?advance=true", session(&id, t)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "without its name: {v}");
+    let mut named = session(&id, t);
+    named["workoutKey"] = json!("Z");
+    named["workoutName"] = json!("Mine");
+    let (s, v) = h.send(Method::POST, "/api/logs?advance=true", named).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!((v["log"]["workoutKey"].clone(), v["log"]["workoutName"].clone()), (json!("Z"), json!("Mine")));
+    // a workout that is there: its own name, whatever the log says
+    let mut claims = session("a", t + 100);
+    claims["workoutName"] = json!("Something else");
+    let (_, v) = h.send(Method::POST, "/api/logs", claims).await;
+    assert_eq!(v["log"]["workoutKey"], "A");
+}
+
+#[tokio::test]
 async fn bad_sessions_are_rejected() {
     let h = H::new().await;
     let t = now() - 4000;

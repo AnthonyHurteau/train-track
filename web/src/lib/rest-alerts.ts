@@ -36,12 +36,15 @@ function needsInstall() {
   return ios && !standalone
 }
 
-let key: Promise<string | null> | undefined
-/** The server's VAPID public key, null when it has none (alerts off on this server). */
-function serverKey(): Promise<string | null> {
+let key: Promise<string | null | undefined> | undefined
+/**
+ * The server's VAPID public key, null when it has none (alerts off on this server), undefined when it
+ * couldn't be asked (offline, an error: not an answer, asked again next time).
+ */
+function serverKey(): Promise<string | null | undefined> {
   key ??= api.get<{ publicKey: string | null }>('/push').then((r) => r.publicKey).catch(() => {
     key = undefined
-    return null
+    return undefined
   })
   return key
 }
@@ -121,6 +124,8 @@ export async function refreshSubscription(user: string) {
   const sub = await reg?.pushManager.getSubscription()
   if (!sub || Notification.permission !== 'granted') return
   const k = await serverKey()
+  // no answer: keep the subscription as it is (dropping it would end this device's alerts for good)
+  if (k === undefined) return
   if (!k || !sameKey(sub.options.applicationServerKey, bytes(k)) || localStorage.getItem(OWNER_KEY) !== user) {
     localStorage.removeItem(OWNER_KEY)
     alertsOn.value = false

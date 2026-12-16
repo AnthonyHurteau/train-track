@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '@/lib/api'
 import { ACTIVE_KEY, buildEntries } from '@/lib/session'
 import { PlanEditor, planOf, stepsOf, type Live, type PlanBlock } from '@/lib/session-plan'
-import type { LoggedSet, PlateInventory, Rotations, SessionLog } from '@/lib/types'
+import type { LoggedSet, PlateInventory, Rotations, SessionLog, Workout } from '@/lib/types'
 import { useAuth } from './auth'
 import { useLibrary } from './library'
 import { clearAlarm } from '@/lib/rest-alerts'
@@ -28,6 +28,9 @@ export interface ActiveSession {
   plan?: PlanBlock[]
   /** Changed on the go. Absent on older sessions: then a plan means it was edited. */
   edited?: boolean
+  /** The workout's letter and name at the start: the session goes on (and is saved under them) if it is deleted meanwhile. */
+  workoutKey?: string
+  workoutName?: string
 }
 
 export { ACTIVE_KEY }
@@ -57,9 +60,19 @@ export const useTraining = defineStore('training', () => {
     { deep: true },
   )
 
-  const workout = computed(() => (active.value ? lib.workoutById.get(active.value.workoutId) : undefined))
+  const saved = computed(() => (active.value ? lib.workoutById.get(active.value.workoutId) : undefined))
+  /**
+   * The session's workout: the saved one, else (deleted meanwhile, on another device) the letter and name it
+   * started under, with its own plan. Undefined for an older session whose workout is gone: it can't go on.
+   */
+  const workout = computed<Pick<Workout, 'id' | 'key' | 'name'> | undefined>(() => {
+    const a = active.value
+    if (!a) return undefined
+    if (saved.value) return saved.value
+    return a.plan?.length && a.workoutKey && a.workoutName ? { id: a.workoutId, key: a.workoutKey, name: a.workoutName } : undefined
+  })
   /** What this session does: its own (frozen) plan, else (an older session) the saved workout's. */
-  const plan = computed<PlanBlock[]>(() => active.value?.plan ?? (workout.value ? planOf(workout.value.blocks) : []))
+  const plan = computed<PlanBlock[]>(() => active.value?.plan ?? (saved.value ? planOf(saved.value.blocks) : []))
   const steps = computed(() => stepsOf(plan.value))
   const edited = computed(() => active.value?.edited ?? !!active.value?.plan)
   /** Edits for the session in progress (null without one). */
@@ -98,7 +111,7 @@ export const useTraining = defineStore('training', () => {
     const w = lib.workoutById.get(workoutId)
     active.value = {
       workoutId, startedAt: Math.floor(Date.now() / 1000), index: 0, done: {}, restUntil: null, restTotal: 0, user: auth.me?.username,
-      ...(w ? { plan: planOf(w.blocks), edited: false } : {}),
+      ...(w ? { plan: planOf(w.blocks), edited: false, workoutKey: w.key, workoutName: w.name } : {}),
     }
   }
 
@@ -156,6 +169,9 @@ export const useTraining = defineStore('training', () => {
     }
     const body = {
       workoutId: a.workoutId,
+      // used by the server only if the workout is gone
+      workoutKey: workout.value.key,
+      workoutName: workout.value.name,
       startedAt: a.startedAt,
       endedAt: Math.max(a.startedAt, Math.floor(Date.now() / 1000)),
       entries,

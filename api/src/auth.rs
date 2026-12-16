@@ -17,7 +17,6 @@ use base64::Engine;
 use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
 
 pub const SESSION_IDLE_SECS: i64 = 30 * 24 * 3600;
 pub const SESSION_MAX_SECS: i64 = 180 * 24 * 3600;
@@ -47,12 +46,13 @@ pub fn verify_password(password: &str, phc: &str) -> bool {
 }
 
 /// Burn the same CPU as a real verification when the user does not exist,
-/// so response timing does not reveal valid usernames.
+/// so response timing does not reveal valid usernames. A fixed hash (same parameters as `argon2()`,
+/// checked by a test): one made lazily would cost the first unknown name of each Lambda a hash more.
 pub fn verify_dummy(password: &str) {
-    static DUMMY: OnceLock<String> = OnceLock::new();
-    let phc = DUMMY.get_or_init(|| hash_password("dummy-password-for-timing").unwrap_or_default());
-    let _ = verify_password(password, phc);
+    let _ = verify_password(password, DUMMY_HASH);
 }
+
+const DUMMY_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$ZkCsQdeTdALKi07pLhn3jQ$GV1LYlagAMiD86kFvpTWUonSlMEE1GJPDIZhnOSJ8zM";
 
 pub fn random_token(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
@@ -163,11 +163,40 @@ pub mod lockout {
     /// Counts an attempt on the item `pk`/`sk`; refused (and locked) once past the limit. `Ok(n)`: the
     /// attempt's number, for `failed`. The lane gone meanwhile (a device forgotten): `Unauthorized`.
     pub async fn attempt(state: &AppState, pk: &str, sk: &str, now: i64) -> ApiResult<i64> {
+        count(state, pk, sk, now, None).await
+    }
+
+    /// The lane of a name no account has: guesses at it lock like any other, so a 429 doesn't tell
+    /// which names exist (nor does the write each attempt makes). Its item goes a day after the last try.
+    pub fn unknown(username: &str) -> (String, &'static str) {
+        (format!("NOUSER#{username}"), "LOCK")
+    }
+
+    pub async fn attempt_unknown(state: &AppState, username: &str, now: i64) -> ApiResult<i64> {
+        let (pk, sk) = unknown(username);
+        // no read first: a known name's lane costs one write too (its read is the profile's, done already)
+        count(state, &pk, sk, now, Some(now + 24 * 3600)).await
+    }
+
+    /// The lane of the current-password check when changing it (signed in): its own, so a stranger's
+    /// guesses at sign-in can't block the owner's change, nor the owner's typos lock sign-in elsewhere.
+    pub const PASSWORD_CHANGE: &str = "PWCHANGE";
+
+    pub async fn attempt_password_change(state: &AppState, username: &str, now: i64) -> ApiResult<i64> {
+        count(state, &user_pk(username), PASSWORD_CHANGE, now, Some(now + 24 * 3600)).await
+    }
+
+    /// `ttl`: made if missing, kept until then (unknown names); else the lane must exist.
+    async fn count(state: &AppState, pk: &str, sk: &str, now: i64, ttl: Option<i64>) -> ApiResult<i64> {
         // not while locked (checked in the same step: a lock set since the caller's read holds)
         let mut tries = 0;
         let item = loop {
             let now = now.max(now_secs());
-            let u = Update::new().add("failedLogins", 1).when(Cond::Exists).when(Cond::Below("lockedUntil".into(), now + 1));
+            let u = Update::new().add("failedLogins", 1).when(Cond::Below("lockedUntil".into(), now + 1));
+            let u = match ttl {
+                Some(t) => u.set("ttl", t),
+                None => u.when(Cond::Exists),
+            };
             match state.store.update(pk, sk, u).await {
                 Err(StoreError::ConditionFailed) => {
                     let until = state.store.get(pk, sk).await?.and_then(|i| i.get("lockedUntil").and_then(Value::as_i64));
@@ -279,12 +308,22 @@ pub mod devices {
     }
 }
 
-/// An authenticated request. Extracting it validates (and slides) the session.
+/// An authenticated request. Extracting it validates (and slides) the session, and reads the profile:
+/// a session of an account disabled or deleted since is ended here (whatever revoking it may have missed),
+/// and an account whose password must change may only do that (see `allowed_before_password_change`).
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
     pub username: String,
     pub token: String,
     pub token_hash: String,
+    pub profile: Item,
+}
+
+/// What a signed-in account may still do while its password must be changed: the auth routes (who am
+/// I, sign out, change it), the look and whether alerts are on (both asked at sign-in).
+fn allowed_before_password_change(path: &str) -> bool {
+    let path = path.strip_prefix("/api").unwrap_or(path);
+    path.starts_with("/auth/") || path == "/preferences" || path == "/push"
 }
 
 impl FromRequestParts<AppState> for CurrentUser {
@@ -316,7 +355,16 @@ impl FromRequestParts<AppState> for CurrentUser {
             };
         }
 
-        Ok(CurrentUser { username, token, token_hash: hash })
+        let profile = state.store.get(&user_pk(&username), "PROFILE").await?;
+        let Some(profile) = profile.filter(|p| !crate::users::is_disabled(p)) else {
+            delete_session(state, &username, &hash).await?;
+            return Err(ApiError::Unauthorized);
+        };
+        if profile.get("mustChangePassword").and_then(Value::as_bool) == Some(true) && !allowed_before_password_change(parts.uri.path()) {
+            return Err(ApiError::PasswordChangeRequired);
+        }
+
+        Ok(CurrentUser { username, token, token_hash: hash, profile })
     }
 }
 
@@ -354,6 +402,14 @@ mod tests {
         assert!(!verify_password("x", ""));
         assert!(!verify_password("x", "not-a-phc-string"));
         verify_dummy("anything"); // must not panic
+    }
+
+    #[test]
+    fn the_dummy_hash_costs_what_a_real_one_does() {
+        let (dummy, real) = (PasswordHash::new(DUMMY_HASH).unwrap(), hash_password("x").unwrap());
+        let real = PasswordHash::new(&real).unwrap();
+        assert_eq!((dummy.algorithm, dummy.version, dummy.params), (real.algorithm, real.version, real.params.clone()));
+        assert!(verify_password("dummy-password-for-timing", DUMMY_HASH), "a valid hash: verifying runs in full");
     }
 
     #[test]

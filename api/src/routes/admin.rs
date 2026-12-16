@@ -1,6 +1,6 @@
 //! Account management, for admins only.
 
-use crate::auth::{user_pk, CurrentUser};
+use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::users;
 use crate::AppState;
@@ -27,11 +27,7 @@ impl FromRequestParts<AppState> for AdminUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let user = CurrentUser::from_request_parts(parts, state).await?;
-        let profile = state.store.get(&user_pk(&user.username), "PROFILE").await?.ok_or(ApiError::Unauthorized)?;
-        if users::is_disabled(&profile) {
-            return Err(ApiError::Unauthorized);
-        }
-        if !users::is_admin(&profile, &state.config.admin_username) {
+        if !users::is_admin(&user.profile, &state.config.admin_username) {
             return Err(ApiError::Forbidden);
         }
         Ok(AdminUser(user))

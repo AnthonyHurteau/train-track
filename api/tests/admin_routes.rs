@@ -31,6 +31,9 @@ impl H {
         let sink = Sink(Default::default());
         ensure_admin(store.as_ref(), &sink, "admin").await.unwrap();
         let admin_pw = sink.0.lock().unwrap().clone();
+        // as if its generated password had been changed already (to the same, to keep `admin_pw`)
+        let u = train_track_api::store::Update::new().set("mustChangePassword", false);
+        train_track_api::store::Store::update(store.as_ref(), &train_track_api::auth::user_pk("admin"), "PROFILE", u).await.unwrap();
         let state = AppState { store, config: Arc::new(Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None }), push: None };
         H { state, admin_pw }
     }
@@ -62,6 +65,14 @@ impl H {
     async fn admin(&self) -> String {
         self.login("admin", &self.admin_pw).await.2.expect("admin signs in")
     }
+    /// Signs in as a new account and changes its generated password, as the app makes it do first.
+    async fn ready(&self, name: &str, generated: &str) -> String {
+        let token = self.login(name, generated).await.2.expect("signs in");
+        let body = json!({"currentPassword": generated, "newPassword": NEW_PW});
+        let (s, v, _) = self.raw(Method::POST, "/api/auth/password", Some(body), Some(&token)).await;
+        assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+        token
+    }
     /// Create `name` as the admin; returns its generated password.
     async fn create(&self, token: &str, name: &str, admin: bool) -> String {
         let (s, v, _) = self.raw(Method::POST, "/api/admin/users", Some(json!({"username": name, "admin": admin})), Some(token)).await;
@@ -69,6 +80,8 @@ impl H {
         v["password"].as_str().unwrap().to_owned()
     }
 }
+
+const NEW_PW: &str = "a password of their own";
 
 #[tokio::test]
 async fn only_admins_may_manage_accounts() {
@@ -78,7 +91,7 @@ async fn only_admins_may_manage_accounts() {
 
     let admin = h.admin().await;
     let pw = h.create(&admin, "sam", false).await;
-    let sam = h.login("sam", &pw).await.2.unwrap();
+    let sam = h.ready("sam", &pw).await;
     for (m, uri, body) in [
         (Method::GET, "/api/admin/users", None),
         (Method::POST, "/api/admin/users", Some(json!({"username": "eve"}))),
@@ -116,7 +129,7 @@ async fn a_new_account_gets_a_one_time_password_and_its_own_program() {
     let profile = h.state.store.get(&user_pk("sam.b"), "PROFILE").await.unwrap().unwrap();
     assert!(!profile.values().any(|x| x == pw));
 
-    let sam = h.login("sam.b", pw).await.2.unwrap();
+    let sam = h.ready("sam.b", pw).await;
     let (s, lib, _) = h.raw(Method::GET, "/api/library", None, Some(&sam)).await;
     assert_eq!(s, StatusCode::OK);
     assert!(lib["exercises"].as_array().unwrap().len() > 20, "seeded with the program");
@@ -163,11 +176,48 @@ async fn reset_password_signs_out_and_must_be_changed() {
 }
 
 #[tokio::test]
+async fn a_password_to_change_comes_first() {
+    let h = H::new().await;
+    let admin = h.admin().await;
+    let pw = h.create(&admin, "sam", false).await;
+    let sam = h.login("sam", &pw).await.2.unwrap();
+    for (m, uri) in [(Method::GET, "/api/library"), (Method::GET, "/api/logs"), (Method::POST, "/api/logs"), (Method::PUT, "/api/push/alarm")] {
+        let (s, v, _) = h.raw(m.clone(), uri, Some(json!({})), Some(&sam)).await;
+        assert_eq!((s, v["error"].as_str()), (StatusCode::FORBIDDEN, Some("password_change_required")), "{m} {uri}");
+    }
+    // who they are, their look, whether alerts are on and the change itself: allowed
+    assert_eq!(h.raw(Method::GET, "/api/auth/me", None, Some(&sam)).await.0, StatusCode::OK);
+    assert_eq!(h.raw(Method::GET, "/api/push", None, Some(&sam)).await.0, StatusCode::OK);
+    assert_eq!(h.raw(Method::GET, "/api/preferences", None, Some(&sam)).await.0, StatusCode::OK);
+    let body = json!({"currentPassword": pw, "newPassword": NEW_PW});
+    assert_eq!(h.raw(Method::POST, "/api/auth/password", Some(body), Some(&sam)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(h.raw(Method::GET, "/api/library", None, Some(&sam)).await.0, StatusCode::OK, "then the rest");
+}
+
+#[tokio::test]
+async fn a_disabled_or_deleted_account_is_signed_out_on_its_next_call() {
+    let h = H::new().await;
+    let admin = h.admin().await;
+    let pw = h.create(&admin, "sam", false).await;
+    let sam = h.ready("sam", &pw).await;
+    // the flag set without the revoke that goes with it (a revoke that failed half way): the session ends anyway
+    let u = train_track_api::store::Update::new().set("disabled", true);
+    h.state.store.update(&user_pk("sam"), "PROFILE", u).await.unwrap();
+    assert_eq!(h.raw(Method::GET, "/api/library", None, Some(&sam)).await.0, StatusCode::UNAUTHORIZED);
+    assert!(h.state.store.query(&user_pk("sam"), "SESS#").await.unwrap().is_empty(), "and is removed");
+
+    let pw = h.create(&admin, "eve", false).await;
+    let eve = h.ready("eve", &pw).await;
+    h.state.store.delete(&user_pk("eve"), "PROFILE").await.unwrap();
+    assert_eq!(h.raw(Method::GET, "/api/auth/me", None, Some(&eve)).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn only_the_builtin_admin_resets_its_own_password() {
     let h = H::new().await;
     let admin = h.admin().await;
     let pw = h.create(&admin, "sam", true).await;
-    let sam = h.login("sam", &pw).await.2.unwrap();
+    let sam = h.ready("sam", &pw).await;
     let (s, v, _) = h.raw(Method::POST, "/api/admin/users/admin/password", None, Some(&sam)).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "another admin can't take the built-in one over: {v}");
     assert_eq!(h.login("admin", &h.admin_pw).await.0, StatusCode::OK, "its password is unchanged");
@@ -202,7 +252,7 @@ async fn admins_can_be_made_and_unmade_but_not_the_builtin_one_or_yourself() {
     let pw = h.create(&admin, "sam", false).await;
     let (_, v, _) = h.raw(Method::PATCH, "/api/admin/users/sam", Some(json!({"admin": true})), Some(&admin)).await;
     assert_eq!(v["admin"], true);
-    let sam = h.login("sam", &pw).await.2.unwrap();
+    let sam = h.ready("sam", &pw).await;
     assert_eq!(h.raw(Method::GET, "/api/admin/users", None, Some(&sam)).await.0, StatusCode::OK, "sam is an admin now");
 
     for (who, body) in [
@@ -247,6 +297,6 @@ async fn admins_cannot_delete_themselves() {
     let h = H::new().await;
     let admin = h.admin().await;
     let pw = h.create(&admin, "sam", true).await;
-    let sam = h.login("sam", &pw).await.2.unwrap();
+    let sam = h.ready("sam", &pw).await;
     assert_eq!(h.raw(Method::DELETE, "/api/admin/users/sam", None, Some(&sam)).await.0, StatusCode::BAD_REQUEST);
 }

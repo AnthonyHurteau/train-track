@@ -140,7 +140,7 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   [x] A8 ✓ `ExerciseAnimation` `start = performance.now()` vs `useClock` `Date.now()`: the rep starts anywhere.
   [x] A9 History tab change scrolls to top (`scrollBehavior` on a query-only change).
   [x] A10 Equipment: a cleared number is `''` (pair weights concatenate, Save rejected).
-  Left from A1: a workout deleted on *another* device mid-session still discards the session here (`SessionView`
+  Left from A1 (done in group B): a workout deleted on *another* device mid-session still discards the session here (`SessionView`
   mount check, `finish()` needs the workout, and the API refuses a log of an unknown workout): a server change
   (accept a log with its own key/name) — with group B.
 - **B. API concurrency / security** (most: read then whole-item Overwrite; fix in the store: conditional puts,
@@ -149,10 +149,10 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   [x] B2 lockout counters (user + device) read-increment-overwrite: ~20× the guesses with 20 Lambdas.
   [x] B3 session renewal re-creates a revoked `SESSION#` (its pointer gone: unrevocable) → condition exists.
   [x] B4 ✓ any admin can reset the built-in admin's password (`users::reset_password`): take-over.
-  [ ] B5 wrong current password on change: not counted (online brute force with a session).
-  [ ] B6 `mustChangePassword` only enforced by the UI. B7 `disabled` not checked by `CurrentUser`.
-  [ ] B8 unknown users never lock (enumeration by 429; an extra PutItem's timing). B9 `verify_dummy` lazy hash.
-  [ ] B10 a log saved but the rotation not advanced (lost response → 409 → never advances) → idempotent advance.
+  [x] B5 wrong current password on change: not counted (online brute force with a session).
+  [x] B6 `mustChangePassword` only enforced by the UI. B7 `disabled` not checked by `CurrentUser`.
+  [x] B8 unknown users never lock (enumeration by 429; an extra PutItem's timing). B9 `verify_dummy` lazy hash (both done).
+  [x] B10 a log saved but the rotation not advanced (lost response → 409 → never advances) → idempotent advance.
   [x] B11 the worker's alarm take and `clear_alarm` overwrite a newer alarm (+15 s at the very end).
   [x] B12 the 6 starts/min limit isn't atomic (parallel PUTs fill the 20 worker slots).
   [x] B13 preferences merge unguarded across devices; B14 a rotation PUT puts back a stale pointer (both done).
@@ -169,7 +169,16 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   update of the fields sent; rotations `Library::change_rotations` (a `rev`, retried). B14 done too. Races played out
   exactly in `api/tests/races.rs` (`Interleave`: a write of someone else's right before a chosen operation). The
   worker's IAM: UpdateItem instead of PutItem. Known, accepted: with >5 parallel tries racing the owner's right one,
-  the lane can lock right after the owner signs in. Next in B: the A1 leftover, B5–B10, B15–B19.
+  the lane can lock right after the owner signs in.
+  **Second B commit (session 17): A1 leftover, B5–B10.** A session keeps its workout's letter and name
+  (`workoutKey`/`workoutName`): deleted meanwhile, it goes on and is logged under them (the API and the demo accept a
+  log of a missing workout with a valid key/name). A wrong current password on change counts on a lock of its own
+  (`PWCHANGE`, not the sign-in's: strangers can't block it, typos don't lock sign-in).
+  `CurrentUser` reads the profile: gone/disabled = the session ends (401); `mustChangePassword` = 403
+  `password_change_required` but for `/auth/*`, `/preferences` and `GET /push` (and the web never unsubscribes on a
+  failed key fetch). Unknown names lock too (`NOUSER#<name>`/`LOCK`,
+  1-day ttl). A fixed dummy hash. A retried log moves the rotation on if the first didn't, once (`advancedBy` on the
+  ROT item, the last 20), only if the stored log is that workout's. Next in B: B15–B19.
 - **C. A11y / motion:**
   [ ] C1 a wrong sign-in remounts the form (`:key="shake"`): focus lost, keyboard closes.
   [ ] C2 finishing: the status region mounts filled (not said), focus falls to body; focus SessionDone's h1.

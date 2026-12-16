@@ -42,12 +42,15 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(body): Js
             profile = crate::seed::admin_from_hash(state.store.as_ref(), &username, hash).await?;
         }
     }
+    let now = now_secs();
     let Some(profile) = profile else {
+        let attempt = lockout::attempt_unknown(&state, &username, now).await?;
         verify_dummy(&body.password);
+        let (pk, sk) = lockout::unknown(&username);
+        lockout::failed(&state, &pk, sk, attempt, now).await?;
         return Err(ApiError::Unauthorized);
     };
 
-    let now = now_secs();
     let pk = user_pk(&username);
     // A device this user signed in on before has its own count and lock; strangers share the account's.
     // So guessing from elsewhere can't lock the owner out of their own devices (see `auth::devices`).
@@ -121,12 +124,8 @@ async fn logout(State(state): State<AppState>, user: CurrentUser) -> ApiResult<R
 }
 
 async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Response> {
-    let profile = state.store.get(&user_pk(&user.username), "PROFILE").await?.ok_or(ApiError::Unauthorized)?;
-    if users::is_disabled(&profile) {
-        return Err(ApiError::Unauthorized);
-    }
     // Re-issue the cookie so the browser-side expiry slides with the server-side one.
-    Ok(([(header::SET_COOKIE, session_cookie(&state, &user.token))], Json(profile_view(&state, &profile))).into_response())
+    Ok(([(header::SET_COOKIE, session_cookie(&state, &user.token))], Json(profile_view(&state, &user.profile))).into_response())
 }
 
 #[derive(Deserialize)]
@@ -145,20 +144,25 @@ async fn change_password(
     if !(12..=256).contains(&n) {
         return Err(ApiError::BadRequest("new password must be 12 to 256 characters".into()));
     }
-    let profile = state.store.get(&user_pk(&user.username), "PROFILE").await?.ok_or(ApiError::Unauthorized)?;
+    let profile = &user.profile;
+    let (pk, now) = (user_pk(&user.username), now_secs());
+    // a guess like any other: a stolen session doesn't buy unlimited tries at the password (a lock of its own)
+    let attempt = lockout::attempt_password_change(&state, &user.username, now).await?;
     let hash = profile.get("passwordHash").and_then(Value::as_str).unwrap_or_default();
     if body.current_password.len() > 256 || !verify_password(&body.current_password, hash) {
+        lockout::failed(&state, &pk, lockout::PASSWORD_CHANGE, attempt, now).await?;
         return Err(ApiError::BadRequest("current password is wrong".into()));
     }
     // over the password just checked only: a reset (or another change) since then wins
     let u = Update::new()
         .set("passwordHash", hash_password(&body.new_password)?)
         .set("mustChangePassword", false)
-        .when(Cond::unchanged("passwordHash", Some(&profile)));
-    match state.store.update(&user_pk(&user.username), "PROFILE", u).await {
+        .when(Cond::unchanged("passwordHash", Some(profile)));
+    match state.store.update(&pk, "PROFILE", u).await {
         Err(StoreError::ConditionFailed) => return Err(ApiError::BadRequest("current password is wrong".into())),
         other => other?,
     };
+    state.store.delete(&pk, lockout::PASSWORD_CHANGE).await?; // changed: the next change's count starts over
     revoke_other_sessions(&state, &user.username, Some(&user.token_hash)).await?;
     // this device too (its cookie isn't sent here): its next sign-in makes it known again
     devices::forget_all(&state, &user.username).await?;

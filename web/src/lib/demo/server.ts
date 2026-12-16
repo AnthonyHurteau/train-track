@@ -304,11 +304,14 @@ on('POST', '/rotations/:id/activate', (s, [, id]) => {
 
 on('GET', '/logs', (s, _, __, q) => s.logs.slice(0, Math.min(Math.max(q.has('limit') ? Number(q.get('limit')) || 1 : 100, 1), 500)))
 on('POST', '/logs', (s, _, b: SessionLog, q) => {
-  const w = s.workouts.find((x) => x.id === b.workoutId)
+  // a workout deleted during the session: the log keeps the name it was started under
+  const named = (k: unknown, n: unknown) => typeof k === 'string' && typeof n === 'string' && k.trim().length >= 1 && k.length <= 3 && n.trim().length >= 1 && n.length <= 80
+  const w = s.workouts.find((x) => x.id === b.workoutId) ?? (named(b.workoutKey, b.workoutName) ? { id: b.workoutId, key: b.workoutKey, name: b.workoutName } : null)
   if (!w) throw badRequest('unknown workout')
   if (!Array.isArray(b.entries) || !b.entries.length) throw badRequest('a log has 1 to 64 entries')
   for (const e of b.entries) if (!exerciseOf(s, e.exerciseId)) throw badRequest(`unknown exercise '${e.exerciseId}'`)
   const id = String(b.startedAt).padStart(12, '0')
+  // (the server moves the rotation on at a retry if the first attempt didn't: here both are one step)
   if (s.logs.some((l) => l.id === id)) throw new ApiError(409, 'conflict', 'already exists')
   const log: SessionLog = { id, workoutId: w.id, workoutKey: w.key, workoutName: w.name, startedAt: b.startedAt, endedAt: b.endedAt, entries: b.entries }
   s.logs = [...s.logs, log].sort((x, y) => y.startedAt - x.startedAt)

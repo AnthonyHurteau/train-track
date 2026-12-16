@@ -151,4 +151,19 @@ describe('the device subscription', () => {
     expect(calls).toHaveLength(3) // nothing registered for ben
     expect(alertsOn.value).toBe(false)
   })
+
+  it("keeps the subscription when the server can't be asked (offline, an error), and tries again later", async () => {
+    const { enableAlerts } = await import('./rest-alerts')
+    const sub = device()
+    mockFetch({ status: 200, body: { publicKey: KEY } }, { status: 204 })
+    expect(await enableAlerts('ana')).toBe('on')
+    vi.resetModules()
+    const fresh = await import('./rest-alerts') // a new page load: the key not known yet
+    const calls = mockFetch({ status: 403, body: { error: 'password_change_required' } }, { status: 200, body: { publicKey: KEY } }, { status: 204 })
+    await fresh.refreshSubscription('ana')
+    expect(sub.unsubscribe).not.toHaveBeenCalled()
+    await fresh.refreshSubscription('ana')
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['GET /api/push', 'GET /api/push', 'PUT /api/push/subscription'])
+    expect(fresh.alertsOn.value).toBe(true)
+  })
 })

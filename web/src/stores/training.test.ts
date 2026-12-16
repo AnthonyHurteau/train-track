@@ -174,6 +174,29 @@ describe('training store', () => {
     expect([t.edited, t.steps.length]).toEqual([false, before])
   })
 
+  it('a workout deleted during its session (on another device): the session goes on and is saved under its name', async () => {
+    const { t, lib } = setup()
+    const { key, name } = lib.workouts[0]!
+    t.start('w1')
+    t.logSet({ round: 0, reps: 10 })
+    lib.workouts = []
+    expect(t.workout).toEqual({ id: 'w1', key, name })
+    expect(t.steps.length).toBe(4)
+    const log = { id: '1', workoutId: 'w1', workoutKey: key, workoutName: name, startedAt: 1, endedAt: 2, entries: [] }
+    const calls = mockFetch({ status: 201, body: { log, rotations: rotations([]) } })
+    expect(await t.finish()).toEqual(log)
+    expect(JSON.parse(calls[0]!.init.body as string)).toMatchObject({ workoutId: 'w1', workoutKey: key, workoutName: name })
+  })
+
+  it('an older session (no name kept) whose workout is gone has none to go on with', () => {
+    const { t, lib } = setup()
+    t.start('w1')
+    delete t.active!.workoutKey
+    delete t.active!.workoutName
+    lib.workouts = []
+    expect(t.workout).toBeUndefined()
+  })
+
   it('a session saved before plans were frozen still follows the saved workout', () => {
     const { t, lib } = setup()
     t.start('w1')

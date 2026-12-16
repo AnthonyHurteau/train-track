@@ -227,7 +227,7 @@ pub fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn text(field: &str, value: &str, min: usize, max: usize) -> Result<(), String> {
+pub fn text(field: &str, value: &str, min: usize, max: usize) -> Result<(), String> {
     let n = value.trim().chars().count();
     if n < min || value.chars().count() > max {
         return Err(if min > 0 { format!("{field} must be {min} to {max} characters") } else { format!("{field} must be at most {max} characters") });

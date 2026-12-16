@@ -4,7 +4,8 @@ use super::library::Strict;
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::Library;
-use crate::store::now_secs;
+use crate::model::text;
+use crate::store::{now_secs, StoreError};
 use crate::tracking::{PlateInventory, SessionLog, Tracking};
 use crate::AppState;
 use axum::extract::{Path, Query, State};
@@ -38,7 +39,8 @@ struct CreateQuery {
     advance: bool,
 }
 
-/// Saves a finished session. A retry of the same session (same `startedAt`) gets 409.
+/// Saves a finished session. A retry of the same session (same `startedAt`) gets 409, after moving the
+/// rotation on if the first attempt's didn't (`advance_for_log`: once only).
 async fn create_log(
     State(s): State<AppState>,
     user: CurrentUser,
@@ -47,7 +49,14 @@ async fn create_log(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     log.validate(now_secs()).map_err(ApiError::BadRequest)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
-    let w = lib.workout(&log.workout_id).await?.ok_or_else(|| ApiError::BadRequest("unknown workout".into()))?;
+    match lib.workout(&log.workout_id).await? {
+        Some(w) => (log.workout_key, log.workout_name) = (w.key, w.name),
+        // deleted (on another device) during the session: the log keeps the name it was started under
+        None => {
+            let named = text("workoutKey", &log.workout_key, 1, 3).and(text("workoutName", &log.workout_name, 1, 80));
+            named.map_err(|_| ApiError::BadRequest("unknown workout".into()))?;
+        }
+    }
     // built-ins are known without a read; only the user's own exercises are looked up, once each
     let mut checked: Vec<&str> = Vec::new();
     for id in log.entries.iter().map(|e| e.exercise_id.as_str()) {
@@ -60,12 +69,18 @@ async fn create_log(
         checked.push(id);
     }
     log.id = format!("{:012}", log.started_at);
-    (log.workout_key, log.workout_name) = (w.key, w.name);
-    Tracking::new(s.store.as_ref(), &user.username).put_log(&log).await?;
-
-    let rotations = lib
-        .change_rotations(|set| Ok::<_, ApiError>(q.advance && set.active_mut().is_some_and(|r| r.advance_past(&log.workout_id))))
-        .await?;
+    let tracking = Tracking::new(s.store.as_ref(), &user.username);
+    let saved = match tracking.put_log(&log).await {
+        Ok(()) => true,
+        Err(StoreError::ConditionFailed) => false,
+        Err(e) => return Err(e.into()),
+    };
+    // a retry: only for the log already there (another session started the same second isn't this one)
+    let same = saved || tracking.log(&log.id).await?.is_some_and(|l| l.workout_id == log.workout_id);
+    let rotations = if q.advance && same { lib.advance_for_log(&log.workout_id, log.started_at).await? } else { lib.rotations().await? };
+    if !saved {
+        return Err(ApiError::Conflict);
+    }
     // `rotation` (the active one) for a page loaded before there could be several, still open over a deploy.
     let rotation = rotations.active().map(|r| json!({ "order": r.order, "pointer": r.pointer }));
     Ok((StatusCode::CREATED, Json(json!({ "log": log, "rotations": rotations, "rotation": rotation }))))

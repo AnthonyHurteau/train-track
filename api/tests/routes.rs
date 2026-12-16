@@ -234,6 +234,45 @@ async fn lockout_after_repeated_failures() {
     assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::OK);
 }
 
+#[tokio::test]
+async fn unknown_names_lock_like_real_ones() {
+    let h = Harness::new().await;
+    for _ in 0..MAX_FAILED_LOGINS {
+        assert_eq!(h.login("mallory", "wrong").await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(h.login("admin", "wrong").await.status(), StatusCode::UNAUTHORIZED);
+    }
+    // the same answer either way: a 429 doesn't tell that "admin" exists
+    let (unknown, known) = (h.login("mallory", "wrong").await, h.login("admin", "wrong").await);
+    assert_eq!((unknown.status(), known.status()), (StatusCode::TOO_MANY_REQUESTS, StatusCode::TOO_MANY_REQUESTS));
+    assert_eq!(json_body(unknown).await, json_body(known).await);
+    let lane = h.store.get("NOUSER#mallory", "LOCK").await.unwrap().unwrap();
+    assert!(lane["ttl"].as_i64().unwrap() > now_secs() + LOCKOUT_SECS, "kept past its lock, then reaped");
+    assert!(h.store.get(&user_pk("mallory"), "PROFILE").await.unwrap().is_none(), "no account made");
+}
+
+#[tokio::test]
+async fn wrong_current_passwords_count_against_the_lock() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+    let change = |current: &'static str| {
+        req(Method::POST, "/api/auth/password", Some(&token), Some(json!({"currentPassword": current, "newPassword": "a brand new password"})))
+    };
+    for _ in 0..MAX_FAILED_LOGINS {
+        assert_eq!(h.send(change("guess")).await.status(), StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(h.send(change(PASSWORD)).await.status(), StatusCode::TOO_MANY_REQUESTS, "locked, even the right one");
+    // a lock of its own: sign-in isn't locked by the owner's typos, nor the change by strangers' guesses
+    assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::OK);
+    let h = Harness::new().await;
+    let token = h.token().await;
+    for _ in 0..MAX_FAILED_LOGINS {
+        h.login("admin", "a stranger's guess").await;
+    }
+    assert_eq!(h.login("admin", PASSWORD).await.status(), StatusCode::TOO_MANY_REQUESTS, "sign-in locked");
+    let body = json!({"currentPassword": PASSWORD, "newPassword": "a brand new password"});
+    assert_eq!(h.send(req(Method::POST, "/api/auth/password", Some(&token), Some(body))).await.status(), StatusCode::NO_CONTENT);
+}
+
 fn device_cookie(res: &Response<Body>) -> Option<String> {
     res.headers().get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok()).find_map(|v| {
         let rest = v.strip_prefix("tt_device=")?;

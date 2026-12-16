@@ -18,6 +18,9 @@ pub const EDIT_PREFIX: &str = "EXO#";
 const ROTATION_SK: &str = "ROT";
 /// The rotations item's revision, one up each write (`change_rotations`).
 const REV: &str = "rev";
+/// The start times of the last logs that moved the rotation on (`advance_for_log`).
+const ADVANCED_BY: &str = "advancedBy";
+const ADVANCED_KEPT: usize = 20;
 const SEED_SK: &str = "SEED";
 
 pub fn to_item<T: Serialize>(pk: &str, sk: &str, value: &T) -> Result<Item, StoreError> {
@@ -152,15 +155,48 @@ impl<'a> Library<'a> {
         &self,
         mut change: impl FnMut(&mut Rotations) -> Result<bool, E>,
     ) -> Result<Rotations, E> {
+        self.change_rotations_with(|set, _| change(set)).await
+    }
+
+    /// Moves the active rotation on if `workout_id` was due, for the log started at `started_at`: once
+    /// only, however often it is asked (a retry whose first answer was lost asks again). The item keeps
+    /// the last logs that moved it on (`ADVANCED_BY`), in the same write as the move.
+    pub async fn advance_for_log(&self, workout_id: &str, started_at: i64) -> Result<Rotations, StoreError> {
+        self.change_rotations_with(|set, by| {
+            if by.contains(&started_at) || !set.active_mut().is_some_and(|r| r.advance_past(workout_id)) {
+                return Ok(false);
+            }
+            by.push(started_at);
+            let n = by.len();
+            by.drain(..n.saturating_sub(ADVANCED_KEPT));
+            Ok(true)
+        })
+        .await
+    }
+
+    /// `change_rotations`, with the logs that advanced them (stored beside them, not part of the API's).
+    async fn change_rotations_with<E: From<StoreError>>(
+        &self,
+        mut change: impl FnMut(&mut Rotations, &mut Vec<i64>) -> Result<bool, E>,
+    ) -> Result<Rotations, E> {
         for _ in 0..8 {
             let read = self.store.get(&self.pk, ROTATION_SK).await?;
             let rev = read.as_ref().and_then(|i| i.get(REV)).and_then(Value::as_i64).unwrap_or(0);
+            let mut by: Vec<i64> = read
+                .as_ref()
+                .and_then(|i| i.get(ADVANCED_BY))
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_i64).collect())
+                .unwrap_or_default();
             let mut set = parse_rotations(read.clone())?;
-            if !change(&mut set)? {
+            if !change(&mut set, &mut by)? {
                 return Ok(set);
             }
             let mut item = to_item(&self.pk, ROTATION_SK, &set)?;
             item.insert(REV.into(), (rev + 1).into());
+            if !by.is_empty() {
+                item.insert(ADVANCED_BY.into(), by.into());
+            }
             let unchanged = if read.is_some() { Cond::unchanged(REV, read.as_ref()) } else { Cond::Missing };
             match self.store.put_when(item, &[unchanged]).await {
                 Ok(()) => return Ok(set),
@@ -181,6 +217,7 @@ fn parse_rotations(item: Option<Item>) -> Result<Rotations, StoreError> {
     }
     let Some(mut item) = item else { return Ok(Rotations { active: String::new(), rotations: vec![] }) };
     item.remove(REV);
+    item.remove(ADVANCED_BY);
     Ok(match from_item::<Stored>(item)? {
         Stored::Current(r) => r,
         Stored::Legacy(r) if !r.order.is_empty() => r.into(),

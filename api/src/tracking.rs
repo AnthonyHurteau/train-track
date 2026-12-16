@@ -225,6 +225,10 @@ impl<'a> Tracking<'a> {
         self.store.put(to_item(&self.pk, &log.sk(), log)?, PutMode::CreateOnly).await
     }
 
+    pub async fn log(&self, id: &str) -> Result<Option<SessionLog>, StoreError> {
+        self.store.get(&self.pk, &format!("{LOG_PREFIX}{id}")).await?.map(from_item).transpose()
+    }
+
     pub async fn delete_log(&self, id: &str) -> Result<bool, StoreError> {
         let sk = format!("{LOG_PREFIX}{id}");
         if self.store.get(&self.pk, &sk).await?.is_none() {
