@@ -91,13 +91,7 @@ async function submit() {
       <Button variant="secondary" size="lg" class="mt-4 w-full" @click="startDemo()">
         <Sparkles class="size-5 text-accent" /> Try the demo
       </Button>
-      <p class="mt-2 text-center text-xs text-fg-muted">
-        No account needed. Nothing leaves your browser.
-        <button type="button" class="font-medium text-fg underline decoration-border underline-offset-4 transition hover:decoration-accent" @click="startDemo({ empty: true })">
-          Start empty
-        </button>
-        to see it as a new account.
-      </p>
+      <p class="mt-2 text-center text-xs text-fg-muted">No account needed. Nothing leaves your browser.</p>
     </motion.div>
   </main>
 </template>

@@ -137,7 +137,7 @@ describe('demo backend', () => {
     expect(a.rotations.rotations[0]!.pointer).toBe(ran % a.rotations.rotations[0]!.order.length)
   })
 
-  it('"Start empty" is the same program with no history, as a new account', async () => {
+  it('the empty demo is the same program with no history, as a new account', async () => {
     sessionStorage.setItem(DEMO_KEY, 'empty')
     resetDemoServer()
     expect(await call('GET', '/auth/me')).toEqual({ username: 'Demo', mustChangePassword: false })

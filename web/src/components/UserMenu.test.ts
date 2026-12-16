@@ -146,4 +146,20 @@ describe('UserMenu', () => {
     expect(replace).toHaveBeenCalledWith('/')
     sessionStorage.clear()
   })
+
+  it('admins can also start the demo empty (no history); others don’t see it', async () => {
+    const { dialog } = await mountMenu()
+    expect(buttonWith(dialog()!, 'Try the demo, empty')).toBeUndefined()
+    wrapper!.unmount()
+    document.body.innerHTML = ''
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
+    vi.useFakeTimers()
+    const admin = await mountMenu(true)
+    buttonWith(admin.dialog()!, 'Try the demo, empty')!.click()
+    await vi.runAllTimersAsync()
+    expect(sessionStorage.getItem('tt.demo')).toBe('empty')
+    expect(replace).toHaveBeenCalledWith('/')
+    sessionStorage.clear()
+  })
 })

@@ -7,7 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { motion } from 'motion-v'
-import { BellRing, Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sparkles, Sun, Users } from 'lucide-vue-next'
+import { BellRing, Check, ChevronRight, Dumbbell, KeyRound, LogOut, Monitor, Moon, Sparkles, SquareDashed, Sun, Users } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import EquipmentSheet from '@/components/EquipmentSheet.vue'
@@ -93,7 +93,9 @@ const manageUsers = () => then(() => router.push('/admin'))
  * Admins (handy for local testing): the demo in this tab, over the real sign-in, which it leaves alone.
  * Leave demo comes back here: still signed in, /login sends on to Today.
  */
-const tryDemo = () => then(startDemo)
+const tryDemo = () => then(() => startDemo())
+/** The demo with no history: how the app looks to a new account (its empty states). */
+const tryEmptyDemo = () => then(() => startDemo({ empty: true }))
 
 async function logout() {
   open.value = false
@@ -201,6 +203,14 @@ async function logout() {
           <button v-if="auth.me?.admin && !demo" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="tryDemo">
             <Sparkles class="size-5 text-fg-muted" />
             <span class="flex-1 font-medium">Try the demo</span>
+            <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
+          </button>
+          <button v-if="auth.me?.admin && !demo" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="tryEmptyDemo">
+            <SquareDashed class="size-5 text-fg-muted" />
+            <span class="flex-1">
+              <span class="block font-medium">Try the demo, empty</span>
+              <span class="block text-xs text-fg-muted">No history, as a new account sees it</span>
+            </span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
           </button>
           <button v-if="auth.me?.admin" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="manageUsers">
