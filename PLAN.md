@@ -102,20 +102,22 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-15, session 14)
+## Status (updated 2026-12-15, session 15)
 
 **Start of next session (handoff, end of session 13):**
 1. ~~Lambda quota~~: raised to 1000 (us-east-1); caps in (session 14: `apiConcurrency` / `pushConcurrency`, 20 each,
    `-c` overrides). The budget now counts usage before credits (`IncludeCredit: false`); checked live
    (session 14): $1/month, actual + forecast alerts, emailed to the user. Both deploy with the next push.
-2. **Deploy check:** the user was deploying the security commits (1f2494c, cd34df5, 08bb354) at the end of the
-   session, with the new secrets `ADMIN_USERNAME` (= `anthony`, the existing admin) and optional `BUDGET_EMAIL`.
-   Ask: green? The pinned actions were first exercised by this run. Then the iPhone rest-alerts check (step 0).
+2. ~~Deploy check~~: green (session 15). The iPhone rest-alerts check is dropped: the user doesn't care about iPhones.
 3. ~~Protect `main`~~ (3a): GitHub ruleset "Protect main" blocks deleting the default branch (session 14; force
    push allowed: the user is the only contributor). Narrowed CDK execution policy (3b): skipped
    (session 14, agreed): little gain without a permissions boundary; revisit in the phase 5 security pass.
 4. ~~Demo mode~~ (roadmap step 2): built in session 14 (answers: survives a reload, ~8 weeks of history). Next: roadmap
    step 3, the rest of polish, through the demo.
+5. **Session 15 (the user's UX ask):** the rest screen says which round comes ("Round 2 of 3" + pips, under
+   "Up next · Superset"); the session header (top bar, progress, block/round row) is sticky, the Set / How to
+   tabs stick under it (`SwipeTabs` `stickyTop`). The user likes it. If it ever feels tall: fold the clock line
+   into the title row when scrolled, or let only the header stick.
 
 **Session 13** (the user logged their first real session; asks 1–5 + session 12's two open offers), then the
 infra security review (roadmap step 1). All pushed by the user at the end of the session (`pnpm test` green;
@@ -138,8 +140,7 @@ each task reviewed by a subagent, fixes in):
   twice; two devices racing set/clear can drop one; the private key sits in the worker's env (no SSM rule).
 
 **Roadmap (agreed 2026-12-14, in this order):**
-0. ~~Deploy check~~ (session 13 deployed fine) + rest alerts on the iPhone (locked, other app, on time): still
-   to try.
+0. ~~Deploy check~~ (sessions 13 and 15 deployed fine); the iPhone rest-alerts check is dropped (the user's call).
 1. **Infra security review** (now: a new Lambda, secret and IAM came in): CloudFront headers, IAM scope, Lambda
    / Function URL settings, logs and data exposure, cost under abuse, GitHub OIDC role, the API's auth / CSRF /
    rate limits at the edge, the push worker. AWS-authenticated commands: the user runs them (read-only ones,

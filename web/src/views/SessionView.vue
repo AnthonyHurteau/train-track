@@ -2,7 +2,7 @@
 /** Session mode: one step at a time through the workout, logging sets, resting in between. */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useEventListener, useWakeLock } from '@vueuse/core'
+import { useElementSize, useEventListener, useWakeLock, useWindowScroll } from '@vueuse/core'
 import { useClock } from '@/lib/clock'
 import { AnimatePresence, motion } from 'motion-v'
 import { Check, ChevronLeft, ChevronRight, Dumbbell, History, ListOrdered, ListPlus, PlayCircle, SkipForward, Timer, TrendingUp, X } from 'lucide-vue-next'
@@ -45,6 +45,16 @@ const saving = ref(false)
 const saveError = ref('')
 const saved = ref<SessionLog | null>(null)
 const direction = ref(1)
+
+/** The header (workout, progress, block and round) stays on top; it gets a backdrop once the page scrolls under it. */
+const sticky = ref<HTMLElement>()
+const { height: stickyHeight } = useElementSize(sticky, undefined, { box: 'border-box' })
+const { y: scrollY } = useWindowScroll()
+const scrolled = computed(() => scrollY.value > 4)
+// Keyboard focus scrolled into view lands below the header (and the tabs stuck under it), not behind it.
+const TABS_PX = 64
+watch(stickyHeight, (h) => (document.documentElement.style.scrollPaddingTop = h ? `${Math.ceil(h) + TABS_PX}px` : ''))
+onUnmounted(() => (document.documentElement.style.scrollPaddingTop = ''))
 
 const wake = useWakeLock()
 onMounted(async () => {
@@ -234,79 +244,84 @@ function close() {
 </script>
 
 <template>
-  <div class="mx-auto flex min-h-dvh max-w-lg flex-col px-5 pt-4">
-    <SessionDone v-if="saved" :log="saved" @addon="startAddon" @close="close" />
+  <div class="mx-auto flex min-h-dvh max-w-lg flex-col px-5">
+    <div v-if="saved" class="flex flex-1 flex-col pt-4"><SessionDone :log="saved" @addon="startAddon" @close="close" /></div>
 
     <template v-else-if="t.active && t.workout">
-      <header class="flex items-center gap-3">
-        <button class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg" aria-label="Leave session" @click="leaving = true">
-          <X class="size-5" />
-        </button>
-        <div class="min-w-0 flex-1">
-          <p class="flex items-center gap-2 truncate font-display font-semibold">
-            <KeyBadge :letter="t.workout.key" size="sm" /> {{ t.workout.name }}
-          </p>
-          <p class="tabular text-xs text-fg-muted">{{ formatClock(elapsed) }} · {{ Math.min(t.active.index + 1, t.steps.length) }}/{{ t.steps.length }}</p>
-        </div>
-        <button
-          class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30"
-          :disabled="t.active.index === 0"
-          aria-label="Previous set"
-          @click="t.back()"
-        >
-          <ChevronLeft class="size-5" />
-        </button>
-        <UserMenu />
-      </header>
+      <div
+        ref="sticky"
+        class="sticky top-[env(safe-area-inset-top,0px)] z-30 -mx-5 px-5 pt-4 pb-3 transition-[background-color,backdrop-filter,box-shadow] duration-300"
+        :class="scrolled ? 'bg-bg/85 shadow-[0_1px_0_var(--border)] backdrop-blur-md' : 'bg-transparent'"
+      >
+        <header class="flex items-center gap-3">
+          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg" aria-label="Leave session" @click="leaving = true">
+            <X class="size-5" />
+          </button>
+          <div class="min-w-0 flex-1">
+            <p class="flex items-center gap-2 truncate font-display font-semibold">
+              <KeyBadge :letter="t.workout.key" size="sm" /> {{ t.workout.name }}
+            </p>
+            <p class="tabular text-xs text-fg-muted">{{ formatClock(elapsed) }} · {{ Math.min(t.active.index + 1, t.steps.length) }}/{{ t.steps.length }}</p>
+          </div>
+          <button
+            class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30"
+            :disabled="t.active.index === 0"
+            aria-label="Previous set"
+            @click="t.back()"
+          >
+            <ChevronLeft class="size-5" />
+          </button>
+          <UserMenu />
+        </header>
 
-      <div class="mt-4 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
-        <div class="h-full rounded-full bg-gradient-accent transition-[width] duration-700 ease-[var(--ease-spring)]" :style="{ width: `${progress * 100}%` }" />
+        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
+          <div class="h-full rounded-full bg-gradient-accent transition-[width] duration-700 ease-[var(--ease-spring)]" :style="{ width: `${progress * 100}%` }" />
+        </div>
+        <div v-if="step && block" class="mt-3 flex items-center gap-3 text-xs font-medium">
+          <span class="truncate rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">
+            {{ blockLabel({ ...block, items: round }) }}<template v-if="block.rounds > 1"> · Round {{ step.round }} of {{ block.rounds }}</template>
+          </span>
+          <span class="flex flex-1 justify-end gap-1">
+            <template v-if="roundItems.length > 1">
+              <span
+                v-for="r in roundItems"
+                :key="r.i"
+                class="h-1.5 rounded-full transition-all duration-300"
+                :class="r.i === step.item ? 'w-6 bg-accent' : r.i < step.item ? 'w-1.5 bg-accent/50' : 'w-1.5 bg-border'"
+                :title="r.name"
+              />
+            </template>
+          </span>
+          <button
+            class="grid size-[26px] shrink-0 place-items-center rounded-full bg-surface text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
+            aria-label="Plan of this session"
+            title="Plan of this session"
+            @click="planOpen = true"
+          >
+            <ListOrdered class="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            class="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
+            aria-label="Edit this session"
+            @click="editOpen = true"
+          >
+            <ListPlus class="size-3.5" aria-hidden="true" /> Edit
+            <span v-if="t.edited" class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div v-if="step && exercise && block" class="relative flex-1 pb-36">
         <AnimatePresence mode="wait" :custom="direction">
           <motion.section
             :key="step.key"
-            class="pt-6"
+            class="pt-1"
             :initial="{ opacity: 0, x: 40 * direction }"
             :animate="{ opacity: 1, x: 0 }"
             :exit="{ opacity: 0, x: -40 * direction }"
             :transition="{ type: 'spring', stiffness: 320, damping: 32 }"
           >
-            <div class="flex items-center gap-3 text-xs font-medium">
-              <span class="truncate rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">
-                {{ blockLabel({ ...block, items: round }) }}<template v-if="block.rounds > 1"> · Round {{ step.round }} of {{ block.rounds }}</template>
-              </span>
-              <span class="flex flex-1 justify-end gap-1">
-                <template v-if="roundItems.length > 1">
-                  <span
-                    v-for="r in roundItems"
-                    :key="r.i"
-                    class="h-1.5 rounded-full transition-all duration-300"
-                    :class="r.i === step.item ? 'w-6 bg-accent' : r.i < step.item ? 'w-1.5 bg-accent/50' : 'w-1.5 bg-border'"
-                    :title="r.name"
-                  />
-                </template>
-              </span>
-              <button
-                class="grid size-[26px] shrink-0 place-items-center rounded-full bg-surface text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
-                aria-label="Plan of this session"
-                title="Plan of this session"
-                @click="planOpen = true"
-              >
-                <ListOrdered class="size-3.5" aria-hidden="true" />
-              </button>
-              <button
-                class="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
-                aria-label="Edit this session"
-                @click="editOpen = true"
-              >
-                <ListPlus class="size-3.5" aria-hidden="true" /> Edit
-                <span v-if="t.edited" class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent" aria-hidden="true" />
-              </button>
-            </div>
-
-            <h1 class="mt-4 font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
+            <h1 class="font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
               <button ref="exerciseTitle" class="text-left transition active:opacity-70" @click="tab = 'howto'">{{ exercise.name }}</button>
             </h1>
             <div class="mt-3 flex flex-wrap gap-2 text-sm">
@@ -327,7 +342,7 @@ function close() {
               <ChevronRight class="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
             </button>
 
-            <SwipeTabs v-model="tab" :tabs="TABS" label="Set or how to" class="mt-3">
+            <SwipeTabs v-model="tab" :tabs="TABS" label="Set or how to" :sticky-top="stickyHeight" class="mt-3">
               <template #set>
                 <div class="space-y-3">
                   <p v-if="lastText" class="flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
@@ -387,6 +402,9 @@ function close() {
           :total="t.active.restTotal"
           :next="nextUp"
           :new-block="newBlock"
+          :kind="block && blockLabel({ ...block, items: round })"
+          :round="step?.round"
+          :rounds="block?.rounds"
           @add="t.addRest"
           @skip="t.endRest()"
           @end="t.endRest()"

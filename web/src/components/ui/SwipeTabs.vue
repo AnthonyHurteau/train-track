@@ -8,7 +8,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 
-const props = defineProps<{ tabs: { value: T; label: string; icon?: Component }[]; label: string }>()
+const props = defineProps<{
+  tabs: { value: T; label: string; icon?: Component }[]
+  label: string
+  /** Height (px) of a sticky header above: the tabs stick just under it. */
+  stickyTop?: number
+}>()
 const model = defineModel<T>({ required: true })
 const uid = useId()
 const reduced = usePreferredReducedMotion()
@@ -74,11 +79,19 @@ function onKey(e: KeyboardEvent) {
 
 let ro: ResizeObserver | undefined
 let io: IntersectionObserver | undefined
+/** Watches the line just above the tabs cross the bottom of the header above (or the top of the screen). */
+function observeStuck() {
+  io?.disconnect()
+  if (typeof IntersectionObserver === 'undefined' || !sentinel.value) return
+  const top = props.stickyTop ?? 0
+  io = new IntersectionObserver(([e]) => (stuck.value = !!e && !e.isIntersecting && e.boundingClientRect.top < top + 1), {
+    rootMargin: `${-top}px 0px 0px 0px`,
+  })
+  io.observe(sentinel.value)
+}
+watch(() => props.stickyTop, observeStuck)
 onMounted(() => {
-  if (typeof IntersectionObserver !== 'undefined' && sentinel.value) {
-    io = new IntersectionObserver(([e]) => (stuck.value = !!e && !e.isIntersecting && e.boundingClientRect.top < 0))
-    io.observe(sentinel.value)
-  }
+  observeStuck()
   const measure = () => (heights.value = panes.value.map((p) => p.offsetHeight))
   measure()
   if (typeof ResizeObserver !== 'undefined') {
@@ -110,7 +123,8 @@ const height = computed(() => {
     <div
       role="tablist"
       :aria-label="label"
-      class="sticky top-[env(safe-area-inset-top,0px)] z-20 -mx-5 px-5 py-2 transition-[background-color,backdrop-filter,box-shadow] duration-300"
+      class="sticky z-20 -mx-5 px-5 py-2 transition-[background-color,backdrop-filter,box-shadow] duration-300"
+      :style="{ top: `calc(env(safe-area-inset-top, 0px) + ${stickyTop ?? 0}px)` }"
       :class="stuck ? 'bg-bg/85 shadow-[0_1px_0_var(--border)] backdrop-blur-md' : 'bg-transparent'"
       @keydown="onKey"
     >

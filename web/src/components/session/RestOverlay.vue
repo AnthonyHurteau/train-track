@@ -17,7 +17,17 @@ export interface UpNext {
   name: string
   detail: string
 }
-const props = defineProps<{ until: number; total: number; next: UpNext[]; newBlock?: boolean }>()
+const props = defineProps<{
+  until: number
+  total: number
+  next: UpNext[]
+  newBlock?: boolean
+  /** The coming block's kind ("Superset", "Circuit"…). */
+  kind?: string
+  /** The coming round and the block's rounds (shown when there are several). */
+  round?: number
+  rounds?: number
+}>()
 const emit = defineEmits<{ add: [sec: number]; skip: []; end: []; info: [index: number] }>()
 
 const { now } = useClock()
@@ -70,8 +80,19 @@ watch(leftMs, (ms) => {
       aria-labelledby="up-next-title"
     >
       <p id="up-next-title" class="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-accent uppercase">
-        {{ newBlock ? 'Next block' : 'Up next' }}{{ next.length > 1 ? ` · superset of ${next.length}` : '' }}
+        {{ newBlock ? 'Next block' : 'Up next' }}<template v-if="kind"> · {{ kind }}</template>
       </p>
+      <div v-if="round && rounds && rounds > 1" class="flex items-center gap-2 px-3 pb-1" data-round>
+        <span class="tabular shrink-0 font-display text-2xl font-bold whitespace-nowrap">Round {{ round }} <span class="text-fg-muted">of {{ rounds }}</span></span>
+        <span class="flex min-w-0 flex-1 flex-wrap justify-end gap-1" aria-hidden="true">
+          <span
+            v-for="r in rounds"
+            :key="r"
+            class="h-1.5 rounded-full"
+            :class="r === round ? 'w-6 bg-accent' : r < round ? 'w-1.5 bg-accent/50' : 'w-1.5 bg-border'"
+          />
+        </span>
+      </div>
       <ul>
         <li v-for="(n, i) in next" :key="n.index">
           <button

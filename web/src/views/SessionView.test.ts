@@ -114,7 +114,9 @@ describe('SessionView', () => {
     await button(wrapper, 'Log set').trigger('click')
     await flushPromises()
     const rest = document.querySelector('[aria-label="Rest"]')
-    expect(rest?.textContent).toContain('Up next · superset of 2')
+    expect(rest?.querySelector('#up-next-title')?.textContent?.trim()).toBe('Up next · Superset')
+    // which round of the superset comes after the rest
+    expect(rest?.querySelector('[data-round]')?.textContent).toContain('Round 2 of 2')
     const rows = [...rest!.querySelectorAll('button[data-step]')].map((b) => b.textContent?.trim())
     expect(rows).toEqual(['1How to: Floor press10–12 reps · 8 kg last time', '2How to: Push-ups10–12 reps'])
     ;(document.querySelectorAll('[aria-label="Rest"] button')[2] as HTMLButtonElement).click()
@@ -155,7 +157,9 @@ describe('SessionView', () => {
     await flushPromises()
     expect(t.active!.restTotal).toBe(45)
     const rest = document.querySelector('[aria-label="Rest"]')
-    expect(rest?.querySelector('#up-next-title')?.textContent?.trim()).toBe('Next block')
+    expect(rest?.querySelector('#up-next-title')?.textContent?.trim()).toBe('Next block · Straight sets')
+    // one round: no round line
+    expect(rest?.querySelector('[data-round]')).toBeNull()
   })
 
   it('during the rest, each coming exercise opens its how-to while the clock keeps going', async () => {
