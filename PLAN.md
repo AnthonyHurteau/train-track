@@ -336,11 +336,12 @@ each task reviewed by a subagent, fixes in):
    haptics, "this week: 3 of 4 days" (a weekly goal in the account's preferences).
 4. **Full-codebase review** (not `/code-review ultra`), lighter for step 1.
 5. **French translation** (the user's ask, session 18; before phase 5, so its new screens and messages are
-   written translatable from the start). Scope to settle at the start: the language from the device or a
-   Settings choice (stored with the look in preferences?). Parts: ~56 Vue files' text (vue-i18n or a small
+   written translatable from the start). Decided (session 18): the language follows the device until the user picks
+   one in Settings (then stored in the account's preferences, like the look, so it follows the account across
+   devices); the API sends codes (+ values) for its messages and the web words them in the chosen language. Parts: ~56 Vue files' text (vue-i18n or a small
    `t()` of our own; plurals: "1 set" / "2 sets"); numbers and dates (`Intl`, "12,5 kg" in French); the
    screen-reader text and `aria-label`s; the API's messages shown as-is (~40 `BadRequest`/`format!`
-   texts: give them codes, or translate in the web); the built-in catalog (26 exercises' names, descriptions,
+   texts: each gets a code and its values, the web has the words; the demo twin the same); the built-in catalog (26 exercises' names, descriptions,
    cues: French fields in `seed/program.json`, and users' own edits stay as typed); the demo's data; the
    PWA manifest. Tests: every key has both languages; ui:check screens in French (lengths: French runs longer).
 6. **Phase 5**: agent, MCP, API keys, drafts review (+ demo fake routes for drafts).
