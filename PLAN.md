@@ -104,20 +104,17 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-16, session 18)
 
-**Start of next session (handoff, end of session 17):**
-1. **Pushes are the user's** (since session 17): commit only, never `git push`; say when it's ready to push.
-   At the end of session 17, `main` was 3 commits ahead of origin, unpushed: `cb8825b` (plan), `9f43341` (group B
-   part 1), `f47bc38` (group B part 2). Ask: pushed? deploy green? The deploy changes the push worker's IAM
-   (UpdateItem instead of PutItem: its code needs it, same deploy). Worth a look once deployed: sign-in, a rest
-   alert (the worker's take is an UpdateItem now), saving a workout (rotation moves on), Settings look + weekly
-   goal, an admin reset → the account must change its password before anything else (API 403
-   `password_change_required` now, not just the UI). Still unasked from session 16: how the motion feels on the
-   Android phone (the rest's "Go", done screen, stepper roll, sheet drag, "This week" card).
-2. **Now: roadmap step 4, the full-codebase review's findings** (below), group by group: a commit, a reviewer
-   subagent on its diff (findings fixed before the commit), the full `pnpm test`. **A done; B mostly done** (B1–B14
-   and the A1 leftover, see the notes under B). **Next: B15–B19** (caps on own exercises/workouts and log size,
-   push 401/403 as gone + sends vs the worker's timeout, dead code), then C (a11y/motion), D (perf, animation
-   validation), E (small/tests/dead code). Then phase 5. (Session 18: B15–B19, C and D done; next: E.)
+**Start of next session (handoff, end of session 18):**
+1. **Pushes are the user's**: commit only, never `git push`; say when it's ready to push. The user pushed all of
+   session 18 at its end (`d844c97`, `3270310`, `b0b2976`, `8e62973` + this plan commit): ask if the deploy went
+   green. No infra change in session 18. Worth a look once deployed, on the Android phone: a side plank (the
+   timer waits after the first side: "Switch sides, then tap start"), the weekly goal stepped right before
+   leaving, an equipment/workout save from a second device (409 "Changed on another device…"), reduced motion if
+   it's on. Still unasked (sessions 16–17): how the motion feels (the rest's "Go", done screen, stepper roll,
+   sheet drag, "This week" card).
+2. **Now: roadmap step 4, the full-codebase review, group E** (the last one; below): E1–E10 (E9's "doesn't
+   assert the POST" done in session 18). Same way: a commit, a reviewer subagent on its diff (findings fixed
+   before the commit), the full `pnpm test`. A–D are done. Then step 5 (French, see the roadmap), then phase 5.
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
@@ -338,8 +335,16 @@ each task reviewed by a subagent, fixes in):
 3. ~~**Rest of polish, through demo mode**~~ (done, sessions 15–16): empty states, a11y screen by screen, motion,
    haptics, "this week: 3 of 4 days" (a weekly goal in the account's preferences).
 4. **Full-codebase review** (not `/code-review ultra`), lighter for step 1.
-5. **Phase 5**: agent, MCP, API keys, drafts review (+ demo fake routes for drafts).
-6. **Security pass on phase 5's new surface** (API keys, MCP endpoint).
+5. **French translation** (the user's ask, session 18; before phase 5, so its new screens and messages are
+   written translatable from the start). Scope to settle at the start: the language from the device or a
+   Settings choice (stored with the look in preferences?). Parts: ~56 Vue files' text (vue-i18n or a small
+   `t()` of our own; plurals: "1 set" / "2 sets"); numbers and dates (`Intl`, "12,5 kg" in French); the
+   screen-reader text and `aria-label`s; the API's messages shown as-is (~40 `BadRequest`/`format!`
+   texts: give them codes, or translate in the web); the built-in catalog (26 exercises' names, descriptions,
+   cues: French fields in `seed/program.json`, and users' own edits stay as typed); the demo's data; the
+   PWA manifest. Tests: every key has both languages; ui:check screens in French (lengths: French runs longer).
+6. **Phase 5**: agent, MCP, API keys, drafts review (+ demo fake routes for drafts).
+7. **Security pass on phase 5's new surface** (API keys, MCP endpoint).
 After each task: a reviewer subagent on its diff, fix what it confirms, then report (the user's rule).
 
 **Session 12 (the user's four asks; each task reviewed by a subagent, findings fixed):**
