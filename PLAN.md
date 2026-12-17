@@ -117,7 +117,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    subagent on its diff (findings fixed before the commit), the full `pnpm test`. **A done; B mostly done** (B1–B14
    and the A1 leftover, see the notes under B). **Next: B15–B19** (caps on own exercises/workouts and log size,
    push 401/403 as gone + sends vs the worker's timeout, dead code), then C (a11y/motion), D (perf, animation
-   validation), E (small/tests/dead code). Then phase 5.
+   validation), E (small/tests/dead code). Then phase 5. (Session 18: B15–B19 done, group B finished; next: C.)
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
@@ -176,9 +176,15 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   [x] B11 the worker's alarm take and `clear_alarm` overwrite a newer alarm (+15 s at the very end).
   [x] B12 the 6 starts/min limit isn't atomic (parallel PUTs fill the 20 worker slots).
   [x] B13 preferences merge unguarded across devices; B14 a rotation PUT puts back a stale pointer (both done).
-  [ ] B15 no caps on own exercises/workouts (/library past Lambda's 6 MB), B16 a log can pass 400 KB (500).
-  [ ] B17 push 401/403 (old VAPID key) not treated as gone; B18 sends can overrun the worker's timeout.
-  [ ] B19 dead: `Rotations::uses` (tests only), `Waker::wake` `at` unused.
+  [x] B15 no caps on own exercises/workouts (/library past Lambda's 6 MB), B16 a log can pass 400 KB (500).
+  [x] B17 push 401/403 (old VAPID key) not treated as gone; B18 sends can overrun the worker's timeout.
+  [x] B19 dead: `Rotations::uses` (tests only), `Waker::wake` `at` unused.
+  **Third B commit (session 18): B15–B19.** Caps (`model.rs`): 200 own exercises, 60 workouts, and the library
+  (exercises + workouts as JSON, quotes/backslashes counted twice: the Lambda response escapes them again) at most
+  4 MiB (`within_budget` on every exercise/workout save; a save that doesn't grow it passes even over it). A log:
+  at most 600 sets and 256 KiB of JSON. Push: 401/403 = gone (a broken key of ours would drop every device: the
+  app re-sends its subscription at its next start); every device is sent to at once, each within min(10 s, the
+  invocation's deadline − 1 s). Demo twin for the caps. Group B is done.
   **Done so far (session 17, first B commit):** the store has `put_when(item, &[Cond])` and `update(pk, sk, Update)`
   (UpdateItem: SET/REMOVE/ADD + conditions `Exists`/`Missing`/`Is`/`Below`, ALL_NEW; an expired item is missing), in
   the memory, file and DynamoDB stores (conformance tests). Login: the attempt is counted *before* the password check

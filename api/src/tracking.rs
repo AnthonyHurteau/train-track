@@ -95,6 +95,13 @@ impl SessionLog {
                 s.validate()?;
             }
         }
+        if self.entries.iter().map(|e| e.sets.len()).sum::<usize>() > MAX_LOG_SETS {
+            return Err(format!("a log has at most {MAX_LOG_SETS} sets"));
+        }
+        // a DynamoDB item is at most 400 KB (names included): well under it
+        if serde_json::to_vec(self).map_or(true, |b| b.len() > MAX_LOG_BYTES) {
+            return Err("this log is too large".into());
+        }
         Ok(())
     }
 
@@ -139,6 +146,12 @@ pub struct PlateCount {
     pub kg: f64,
     pub count: u16,
 }
+
+
+/// Sets in one log, all entries together (a long session is ~60).
+pub const MAX_LOG_SETS: usize = 600;
+/// One log's JSON (a DynamoDB item is at most 400 KB).
+pub const MAX_LOG_BYTES: usize = 256 * 1024;
 
 /// What the user owns to build dumbbells with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -308,6 +321,13 @@ mod tests {
         ] {
             assert!(with_set(set.clone()).validate(NOW).is_err(), "{set}");
         }
+        // the sets cap, with the largest sets: the most it allows is well under a DynamoDB item
+        let entry = |n: usize| json!({"exerciseId": "x", "block": 0, "sets": vec![json!({"round": 1, "reps": 5, "weightKg": 50.0,
+            "platesPerSide": vec![50.0; 20], "difficulty": 3}); n]});
+        let at_cap = log(json!({"entries": vec![entry(40); MAX_LOG_SETS / 40]}));
+        at_cap.validate(NOW).unwrap();
+        assert!(serde_json::to_vec(&at_cap).unwrap().len() < MAX_LOG_BYTES, "the largest allowed log fits");
+        assert!(log(json!({"entries": vec![entry(40); MAX_LOG_SETS / 40 + 1]})).validate(NOW).is_err());
         assert!(with_set(json!({"round": 2, "skipped": true})).validate(NOW).is_ok());
         assert!(with_set(json!({"round": 1, "durationSec": 30, "side": "left"})).validate(NOW).is_ok());
         assert!(serde_json::from_value::<LoggedSet>(json!({"round": 1, "reps": 1, "rpe": 8})).is_err());

@@ -2776,6 +2776,7 @@ dependencies = [
  "aws-sdk-lambda",
  "axum",
  "base64 0.22.1",
+ "futures-util",
  "hex",
  "hkdf",
  "http-body-util",

@@ -19,7 +19,7 @@ use train_track_api::{app, AppState, Config, PushState};
 struct Wakes(Mutex<Vec<String>>);
 #[async_trait]
 impl Waker for Wakes {
-    async fn wake(&self, user: &str, _token: &str, _at: i64) -> anyhow::Result<()> {
+    async fn wake(&self, user: &str, _token: &str) -> anyhow::Result<()> {
         self.0.lock().unwrap().push(user.into());
         Ok(())
     }

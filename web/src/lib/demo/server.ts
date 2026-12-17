@@ -97,6 +97,33 @@ function checkBase(b: { updatedAt?: unknown } | undefined, read: number) {
   if (!Number.isInteger(base)) throw badRequest('updatedAt must be a whole number')
   if (base !== read) throw stale()
 }
+/** As the API (`model.rs`): the library's caps, so it always fits one response. */
+const MAX_OWN_EXERCISES = 200
+const MAX_WORKOUTS = 60
+const LIBRARY_BUDGET = 4 * 1024 * 1024
+const MAX_LOG_SETS = 600
+const MAX_LOG_BYTES = 256 * 1024
+const utf8 = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length
+/** As the API: the JSON, its quotes and backslashes once more (the Lambda response escapes them again). */
+const bytes = (v: unknown) => {
+  const json = JSON.stringify(v)
+  return utf8(v) + (json.match(/["\\]/g)?.length ?? 0)
+}
+function withinBudget(s: DemoState, saving: { exercise?: Exercise; workout?: Workout; replacing?: string }) {
+  const ex = exercises(s)
+  if (!saving.replacing && saving.exercise && ex.filter((e) => !e.builtIn).length >= MAX_OWN_EXERCISES) {
+    throw badRequest(`at most ${MAX_OWN_EXERCISES} exercises of your own`)
+  }
+  if (!saving.replacing && saving.workout && s.workouts.length >= MAX_WORKOUTS) throw badRequest(`at most ${MAX_WORKOUTS} workouts`)
+  const skip = (kind: 'exercise' | 'workout', id: string) => saving[kind] !== undefined && saving.replacing === id
+  const others =
+    ex.filter((e) => !skip('exercise', e.id)).reduce((n, e) => n + bytes(e), 0) +
+    s.workouts.filter((w) => !skip('workout', w.id)).reduce((n, w) => n + bytes(w), 0)
+  const replaced = [...ex.filter((e) => skip('exercise', e.id)), ...s.workouts.filter((w) => skip('workout', w.id))].reduce((n, x) => n + bytes(x), 0)
+  const add = bytes(saving.exercise ?? saving.workout)
+  // over it (two tabs at once): a save that doesn't grow it still goes
+  if (others + add > LIBRARY_BUDGET && (!replaced || add > replaced)) throw badRequest("your library is full: remove an exercise's custom animation, or an exercise or workout")
+}
 /** The version after `read`: now, but always past it. */
 const nextVersion = (read: number) => Math.max(now(), read + 1)
 function must<T>(v: T | undefined): T {
@@ -233,6 +260,7 @@ on('POST', '/exercises', (s, _, b) => {
   const e = exerciseBody(b)
   const t = now()
   Object.assign(e, { id: newId(), createdAt: t, updatedAt: t })
+  withinBudget(s, { exercise: e })
   s.own.push(e)
   return e
 })
@@ -242,6 +270,7 @@ on('PUT', '/exercises/:id', (s, [, id], b) => {
   checkBase(b, old.updatedAt)
   const e = { ...exerciseBody(b), id: id! }
   if (old.tracking !== e.tracking) checkTargets(s, id!, e.tracking)
+  withinBudget(s, { exercise: e, replacing: id! })
   const base = builtIn(id!)
   if (base) {
     const fields = Object.fromEntries(EDITABLE.filter((k) => !same(base[k], e[k])).map((k) => [k, e[k]])) as Partial<Exercise>
@@ -277,6 +306,7 @@ on('GET', '/workouts/:id', (s, [, id]) => must(s.workouts.find((w) => w.id === i
 on('POST', '/workouts', (s, _, b) => {
   const t = now()
   const w: Workout = { id: newId(), ...workoutBody(s, b), createdAt: t, updatedAt: t }
+  withinBudget(s, { workout: w })
   s.workouts = sortWorkouts([...s.workouts, w])
   return w
 })
@@ -285,6 +315,7 @@ on('PUT', '/workouts/:id', (s, [, id], b) => {
   if (!old) throw notFound()
   checkBase(b, old.updatedAt)
   const w: Workout = { id: id!, ...workoutBody(s, b), createdAt: old.createdAt, updatedAt: nextVersion(old.updatedAt) }
+  withinBudget(s, { workout: w, replacing: id! })
   s.workouts = sortWorkouts(s.workouts.map((x) => (x.id === id ? w : x)))
   return w
 })
@@ -322,6 +353,8 @@ on('POST', '/logs', (s, _, b: SessionLog, q) => {
   if (!w) throw badRequest('unknown workout')
   if (!Array.isArray(b.entries) || !b.entries.length) throw badRequest('a log has 1 to 64 entries')
   for (const e of b.entries) if (!exerciseOf(s, e.exerciseId)) throw badRequest(`unknown exercise '${e.exerciseId}'`)
+  if (b.entries.reduce((n, e) => n + (Array.isArray(e.sets) ? e.sets.length : 0), 0) > MAX_LOG_SETS) throw badRequest(`a log has at most ${MAX_LOG_SETS} sets`)
+  if (utf8(b) > MAX_LOG_BYTES) throw badRequest('this log is too large')
   const id = String(b.startedAt).padStart(12, '0')
   // (the server moves the rotation on at a retry if the first attempt didn't: here both are one step)
   if (s.logs.some((l) => l.id === id)) throw new ApiError(409, 'conflict', 'already exists')

@@ -408,3 +408,61 @@ async fn a_save_from_an_older_version_is_refused_as_stale() {
     })).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn the_library_is_capped_so_it_always_fits_one_response() {
+    use train_track_api::model::{LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_WORKOUTS};
+    // the size: exercises with the largest custom animation, until the library would pass the budget
+    let h = H::new().await;
+    let mut big = new_exercise();
+    big["animation"] = json!({"blob": "x".repeat(60 * 1024)});
+    let mut made = 0;
+    let refused = loop {
+        let (s, v) = h.call(Method::POST, "/api/exercises", Some(big.clone())).await;
+        if s != StatusCode::CREATED {
+            break v;
+        }
+        made += 1;
+        assert!(made < 200, "never refused");
+    };
+    assert!(refused["message"].as_str().unwrap().contains("library is full"), "{refused}");
+    let (_, lib) = h.get("/api/library").await;
+    let size = lib["exercises"].to_string().len() + lib["workouts"].to_string().len();
+    assert!(size <= LIBRARY_BUDGET && size > LIBRARY_BUDGET - 64 * 1024, "{size}");
+    // a bigger edit of a built-in is refused; replacing one with a smaller version still goes through
+    let (_, mut curl) = h.get("/api/exercises/hammer-curl").await;
+    curl["animation"] = json!({"blob": "y".repeat(63 * 1024)});
+    assert_eq!(h.call(Method::PUT, "/api/exercises/hammer-curl", Some(curl)).await.0, StatusCode::BAD_REQUEST);
+    let (_, ex) = h.get("/api/exercises").await;
+    let own = ex.as_array().unwrap().iter().find(|e| e.get("builtIn").is_none()).unwrap().clone();
+    // past the budget (saved before the cap, or two saves at once): a save that doesn't grow it still goes
+    let mut extra = own.clone();
+    extra["id"] = json!("overbudget01");
+    let Value::Object(mut item) = extra else { unreachable!() };
+    item.insert("pk".into(), json!(user_pk("admin")));
+    item.insert("sk".into(), json!("EX#overbudget01"));
+    h.state.store.put(item, PutMode::Overwrite).await.unwrap();
+    let own_uri = format!("/api/exercises/{}", own["id"].as_str().unwrap());
+    let mut bigger = own.clone();
+    bigger["animation"] = json!({"blob": "z".repeat(61 * 1024)});
+    assert_eq!(h.call(Method::PUT, &own_uri, Some(bigger)).await.0, StatusCode::BAD_REQUEST, "growing: refused");
+    let mut small = own.clone();
+    small["animation"] = json!({"blob": "s".repeat(20 * 1024)});
+    assert_eq!(h.call(Method::PUT, &own_uri, Some(small)).await.0, StatusCode::OK, "shrinking: allowed");
+
+    // the counts
+    let h = H::new().await;
+    let (_, ex) = h.get("/api/exercises").await;
+    let own = ex.as_array().unwrap().iter().filter(|e| e.get("builtIn").is_none()).count();
+    for _ in own..MAX_OWN_EXERCISES {
+        assert_eq!(h.call(Method::POST, "/api/exercises", Some(new_exercise())).await.0, StatusCode::CREATED);
+    }
+    let (s, v) = h.call(Method::POST, "/api/exercises", Some(new_exercise())).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    let (_, wo) = h.get("/api/workouts").await;
+    for _ in wo.as_array().unwrap().len()..MAX_WORKOUTS {
+        assert_eq!(h.call(Method::POST, "/api/workouts", Some(simple_workout())).await.0, StatusCode::CREATED);
+    }
+    let (s, v) = h.call(Method::POST, "/api/workouts", Some(simple_workout())).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+}

@@ -42,6 +42,8 @@ pub const START_WINDOW_MS: i64 = 60 * 1000;
 pub const POLL_MS: i64 = 10 * 1000;
 /// Sent this much early: the push service and the phone take a moment.
 const LEAD_MS: i64 = 400;
+/// One push request, at most (the HTTP client's own timeout too).
+const SEND_TIMEOUT_MS: i64 = 10_000;
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -232,7 +234,7 @@ impl AlarmRequest {
 /// What starts a worker for an alarm (AWS: invoke the push Lambda; local: a task).
 #[async_trait]
 pub trait Waker: Send + Sync {
-    async fn wake(&self, user: &str, token: &str, at: i64) -> anyhow::Result<()>;
+    async fn wake(&self, user: &str, token: &str) -> anyhow::Result<()>;
 }
 
 #[derive(Debug, PartialEq)]
@@ -275,7 +277,7 @@ pub async fn set_alarm(store: &dyn Store, waker: &dyn Waker, user: &str, req: &A
         };
         match store.update(&pk, ALARM_SK, u).await {
             Ok(_) => {
-                waker.wake(user, &token, at).await?;
+                waker.wake(user, &token).await?;
                 return Ok(SetOutcome::Set);
             }
             Err(StoreError::ConditionFailed) => continue,
@@ -297,7 +299,10 @@ pub async fn clear_alarm(store: &dyn Store, user: &str) -> Result<(), StoreError
 #[derive(Debug, PartialEq)]
 pub enum Delivery {
     Sent,
-    /// The push service no longer knows this device (404/410): forget it.
+    /// The push service no longer knows this device (404/410), or refuses our key for it (401/403: it was
+    /// subscribed under an older VAPID key; a broken key of ours would drop every device too): forget it.
+    /// At its next start the app sends its subscription again if it was made under the current key; if not,
+    /// it turns alerts off, for the user to turn on again in Settings.
     Gone,
     Failed(String),
 }
@@ -316,7 +321,7 @@ pub struct WebPush {
 
 impl WebPush {
     pub fn new(vapid: Arc<Vapid>) -> Self {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().expect("http client");
+        let http = reqwest::Client::builder().timeout(Duration::from_millis(SEND_TIMEOUT_MS as u64)).build().expect("http client");
         Self { vapid, http }
     }
 }
@@ -348,7 +353,7 @@ impl Sender for WebPush {
             .await;
         match res {
             Ok(r) if r.status().is_success() => Delivery::Sent,
-            Ok(r) if r.status().as_u16() == 404 || r.status().as_u16() == 410 => Delivery::Gone,
+            Ok(r) if matches!(r.status().as_u16(), 401 | 403 | 404 | 410) => Delivery::Gone,
             Ok(r) => Delivery::Failed(format!("{} {}", r.status(), r.text().await.unwrap_or_default().chars().take(200).collect::<String>())),
             Err(e) => Delivery::Failed(e.to_string()),
         }
@@ -381,11 +386,25 @@ pub async fn run_worker(store: &dyn Store, sender: &dyn Sender, user: &str, toke
             other => other?,
         };
         let payload = json!({ "title": alarm.get("title"), "body": alarm.get("body"), "tag": "rest", "url": "/session" }).to_string();
-        for sub in store.query(&pk, SUB_PREFIX).await? {
-            let s = |k: &str| sub.get(k).and_then(Value::as_str).unwrap_or_default();
-            match sender.send(s("endpoint"), s("p256dh"), s("auth"), payload.as_bytes()).await {
+        // every device at once, each within what's left of the invocation (one slow push service never
+        // holds up the others, nor runs the worker into its timeout)
+        let budget = deadline_ms.map_or(SEND_TIMEOUT_MS, |d| (d - now_ms() - 1_000).clamp(0, SEND_TIMEOUT_MS));
+        let subs = store.query(&pk, SUB_PREFIX).await?;
+        let s = |sub: &Item, k: &str| sub.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let sends = subs.iter().map(|sub| {
+            let (endpoint, p256dh, auth) = (s(sub, "endpoint"), s(sub, "p256dh"), s(sub, "auth"));
+            let payload = payload.as_bytes();
+            async move {
+                match tokio::time::timeout(Duration::from_millis(budget as u64), sender.send(&endpoint, &p256dh, &auth, payload)).await {
+                    Ok(d) => d,
+                    Err(_) => Delivery::Failed("timed out".into()),
+                }
+            }
+        });
+        for (sub, delivery) in subs.iter().zip(futures_util::future::join_all(sends).await) {
+            match delivery {
                 Delivery::Sent => {}
-                Delivery::Gone => store.delete(&pk, s("sk")).await?,
+                Delivery::Gone => store.delete(&pk, &s(sub, "sk")).await?,
                 Delivery::Failed(why) => tracing::warn!(user, why, "push failed"),
             }
         }
@@ -401,7 +420,7 @@ pub struct TaskWaker {
 
 #[async_trait]
 impl Waker for TaskWaker {
-    async fn wake(&self, user: &str, token: &str, _at: i64) -> anyhow::Result<()> {
+    async fn wake(&self, user: &str, token: &str) -> anyhow::Result<()> {
         let (store, sender, user, token) = (self.store.clone(), self.sender.clone(), user.to_string(), token.to_string());
         tokio::spawn(async move {
             if let Err(e) = run_worker(store.as_ref(), sender.as_ref(), &user, &token, None).await {
@@ -422,7 +441,7 @@ pub struct LambdaWaker {
 #[cfg(feature = "aws")]
 #[async_trait]
 impl Waker for LambdaWaker {
-    async fn wake(&self, user: &str, token: &str, _at: i64) -> anyhow::Result<()> {
+    async fn wake(&self, user: &str, token: &str) -> anyhow::Result<()> {
         let event = serde_json::to_vec(&WakeEvent { user: user.into(), token: token.into() })?;
         self.client
             .invoke()
@@ -512,7 +531,7 @@ mod tests {
     struct Wakes(Mutex<Vec<String>>);
     #[async_trait]
     impl Waker for Wakes {
-        async fn wake(&self, _user: &str, token: &str, _at: i64) -> anyhow::Result<()> {
+        async fn wake(&self, _user: &str, token: &str) -> anyhow::Result<()> {
             self.0.lock().unwrap().push(token.into());
             Ok(())
         }
@@ -563,6 +582,35 @@ mod tests {
         // once: running it again sends nothing
         run_worker(&store, &sent, "ana", &token, None).await.unwrap();
         assert_eq!(sent.0.lock().unwrap().len(), 2);
+    }
+
+    /// One push service hangs: the others get theirs at once, and the worker ends within its deadline.
+    struct OneHangs(Mutex<Vec<String>>);
+    #[async_trait]
+    impl Sender for OneHangs {
+        async fn send(&self, endpoint: &str, _: &str, _: &str, _: &[u8]) -> Delivery {
+            if endpoint.ends_with("/hangs") {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+            self.0.lock().unwrap().push(endpoint.into());
+            Delivery::Sent
+        }
+    }
+
+    #[tokio::test]
+    async fn sends_go_at_once_and_end_within_the_deadline() {
+        let store = MemoryStore::default();
+        let wakes = Wakes::default();
+        subscribe(&store, "ana", &sub("https://fcm.googleapis.com/hangs")).await.unwrap();
+        subscribe(&store, "ana", &sub("https://web.push.apple.com/phone")).await.unwrap();
+        set_alarm(&store, &wakes, "ana", &req(0), now_ms()).await.unwrap();
+        let token = wakes.0.lock().unwrap()[0].clone();
+        let sender = OneHangs(Mutex::new(vec![]));
+        let started = std::time::Instant::now();
+        run_worker(&store, &sender, "ana", &token, Some(now_ms() + 3_000)).await.unwrap();
+        assert!(started.elapsed() < Duration::from_millis(2_900), "{:?}", started.elapsed());
+        assert_eq!(*sender.0.lock().unwrap(), ["https://web.push.apple.com/phone"]);
+        assert_eq!(store.query("USER#ana", SUB_PREFIX).await.unwrap().len(), 2, "a timeout isn't gone");
     }
 
     #[tokio::test]

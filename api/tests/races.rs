@@ -317,7 +317,7 @@ impl Sender for Count {
 }
 #[async_trait]
 impl Waker for Count {
-    async fn wake(&self, _: &str, _: &str, _: i64) -> anyhow::Result<()> {
+    async fn wake(&self, _: &str, _: &str) -> anyhow::Result<()> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }

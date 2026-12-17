@@ -207,6 +207,13 @@ pub struct LegacyRotation {
     pub pointer: usize,
 }
 
+/// The user's own exercises, at most.
+pub const MAX_OWN_EXERCISES: usize = 200;
+/// Workouts, at most.
+pub const MAX_WORKOUTS: usize = 60;
+/// The library's exercises and workouts together, as JSON with its quotes counted twice (`/library` answers
+/// with all of them, and a Lambda response, its body escaped once more, is at most 6 MB).
+pub const LIBRARY_BUDGET: usize = 4 * 1024 * 1024;
 pub const MAX_ROTATIONS: usize = 10;
 pub const MAX_ROTATION_NAME: usize = 40;
 /// The id and name a legacy rotation gets.
@@ -432,11 +439,6 @@ impl Rotations {
         }
         true
     }
-
-    /// Whether any rotation has this workout.
-    pub fn uses(&self, workout_id: &str) -> bool {
-        self.rotations.iter().any(|r| r.order.iter().any(|w| w == workout_id))
-    }
 }
 
 #[cfg(test)]
@@ -579,7 +581,6 @@ mod tests {
         let set = |active: &str, rs: Vec<Rotation>| Rotations { active: active.into(), rotations: rs };
         let ok = set("x", vec![rotation("x", "Strength", &["a", "b"], 0), rotation("y", "Light week", &["b"], 0)]);
         assert!(ok.validate(exists).is_ok());
-        assert!(ok.uses("b") && !ok.uses("c"));
         assert!(set("z", ok.rotations.clone()).validate(exists).is_err(), "active must exist");
         assert!(set("x", vec![]).validate(exists).is_err());
         assert!(set("x", vec![rotation("x", "A", &["a"], 0), rotation("x", "B", &["b"], 0)]).validate(exists).is_err(), "ids are unique");

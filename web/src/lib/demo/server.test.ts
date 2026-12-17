@@ -172,4 +172,19 @@ describe('demo backend', () => {
     await call('PUT', '/equipment', { ...first, dumbbells: 4 })
     await fails(call('PUT', '/equipment', { ...first, dumbbells: 1 }), 409, 'stale')
   })
+
+  it('as the API: the library is capped (own exercises, workouts, its size)', async () => {
+    const input = { name: 'Mine', description: '', cues: [], muscles: { main: ['biceps'], helps: [] }, tracking: 'reps', perSide: false, equipment: 'dumbbell', status: 'active' }
+    const big = { ...input, animation: { blob: 'x'.repeat(60 * 1024) } }
+    let made = 0
+    for (;;) {
+      const r = await call('POST', '/exercises', big).then(() => null, (e: unknown) => e)
+      if (r) {
+        expect((r as ApiError).message).toContain('library is full')
+        break
+      }
+      expect(++made).toBeLessThan(200)
+    }
+    expect(made).toBeGreaterThan(40)
+  })
 })

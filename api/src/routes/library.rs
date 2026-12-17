@@ -3,7 +3,7 @@
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::{built_in, Library};
-use crate::model::{valid_id, Exercise, Rotation, Rotations, Workout, MAX_ROTATIONS};
+use crate::model::{valid_id, Exercise, Rotation, Rotations, Workout, LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_ROTATIONS, MAX_WORKOUTS};
 use crate::store::{now_secs, PutMode};
 use crate::AppState;
 use axum::extract::rejection::JsonRejection;
@@ -76,6 +76,46 @@ fn strict<T: DeserializeOwned + Serialize>(raw: Value) -> ApiResult<T> {
     Ok(parsed)
 }
 
+/// The size it takes in a Lambda response: the JSON, and its `"` and `\` once more (the body travels as a
+/// JSON string, escaped again).
+fn json_len<T: Serialize>(v: &T) -> usize {
+    serde_json::to_vec(v).map_or(usize::MAX, |b| b.len() + b.iter().filter(|&&c| c == b'"' || c == b'\\').count())
+}
+
+/// A save that adds or replaces one exercise or workout (`replacing` its id) must keep the library within
+/// `LIBRARY_BUDGET`, or at least not grow it (a library over it, from before the cap or two saves at once,
+/// can still shrink); a new one, within the counts.
+enum Saving<'a> {
+    Exercise { new: &'a Exercise, replacing: Option<&'a str> },
+    Workout { new: &'a Workout, replacing: Option<&'a str> },
+}
+
+async fn within_budget(lib: &Library<'_>, saving: Saving<'_>) -> ApiResult<()> {
+    let (exercises, workouts) = tokio::try_join!(lib.exercises(), lib.workouts())?;
+    let (skip_ex, skip_wo, add) = match &saving {
+        Saving::Exercise { new, replacing } => {
+            if replacing.is_none() && exercises.iter().filter(|e| !e.built_in).count() >= MAX_OWN_EXERCISES {
+                return Err(ApiError::BadRequest(format!("at most {MAX_OWN_EXERCISES} exercises of your own")));
+            }
+            (*replacing, None, json_len(new))
+        }
+        Saving::Workout { new, replacing } => {
+            if replacing.is_none() && workouts.len() >= MAX_WORKOUTS {
+                return Err(ApiError::BadRequest(format!("at most {MAX_WORKOUTS} workouts")));
+            }
+            (None, *replacing, json_len(new))
+        }
+    };
+    let others = exercises.iter().filter(|e| Some(e.id.as_str()) != skip_ex).map(json_len).sum::<usize>()
+        + workouts.iter().filter(|w| Some(w.id.as_str()) != skip_wo).map(json_len).sum::<usize>();
+    let replaced = exercises.iter().filter(|e| skip_ex == Some(e.id.as_str())).map(json_len).sum::<usize>()
+        + workouts.iter().filter(|w| skip_wo == Some(w.id.as_str())).map(json_len).sum::<usize>();
+    if others + add > LIBRARY_BUDGET && (replaced == 0 || add > replaced) {
+        return Err(ApiError::BadRequest("your library is full: remove an exercise's custom animation, or an exercise or workout".into()));
+    }
+    Ok(())
+}
+
 /// `base` (when sent) must be the version read; a write that then finds it changed is stale too.
 pub fn check_base(base: Option<i64>, read: i64) -> ApiResult<()> {
     if base.is_some_and(|b| b != read) { Err(ApiError::Stale) } else { Ok(()) }
@@ -133,7 +173,9 @@ async fn create_exercise(
     let now = now_secs();
     (e.created_at, e.updated_at) = (now, now);
     (e.built_in, e.edited) = (false, false);
-    Library::new(s.store.as_ref(), &user.username).put_exercise(&e, PutMode::CreateOnly).await?;
+    let lib = Library::new(s.store.as_ref(), &user.username);
+    within_budget(&lib, Saving::Exercise { new: &e, replacing: None }).await?;
+    lib.put_exercise(&e, PutMode::CreateOnly).await?;
     Ok((StatusCode::CREATED, Json(e)))
 }
 
@@ -163,6 +205,7 @@ async fn update_exercise(
         }
     }
     e.id = id;
+    within_budget(&lib, Saving::Exercise { new: &e, replacing: Some(&e.id) }).await?;
     if let Some(base) = built_in(&e.id) {
         return Ok(Json(lib.save_edits(base, &e, old.updated_at).await.map_err(stale_on_race)?));
     }
@@ -240,6 +283,7 @@ async fn create_workout(
     validate_workout(&lib, &w).await?;
     let now = now_secs();
     (w.created_at, w.updated_at) = (now, now);
+    within_budget(&lib, Saving::Workout { new: &w, replacing: None }).await?;
     lib.put_workout(&w, PutMode::CreateOnly).await?;
     Ok((StatusCode::CREATED, Json(w)))
 }
@@ -258,6 +302,7 @@ async fn update_workout(
     validate_workout(&lib, &w).await?;
     w.created_at = old.created_at;
     w.updated_at = next_version(old.updated_at);
+    within_budget(&lib, Saving::Workout { new: &w, replacing: Some(&w.id) }).await?;
     lib.put_workout_over(&w, old.updated_at).await.map_err(stale_on_race)?;
     Ok(Json(w))
 }
