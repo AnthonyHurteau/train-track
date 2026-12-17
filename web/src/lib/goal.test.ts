@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockFetch } from '@/__tests__/helpers'
-import { defaultGoal, forgetGoal, receivedGoal, setWeeklyGoal, weeklyGoal } from './goal'
+import { defaultGoal, flushGoal, forgetGoal, receivedGoal, setWeeklyGoal, weeklyGoal } from './goal'
 
 afterEach(() => forgetGoal())
 
@@ -21,6 +21,39 @@ describe('weekly goal', () => {
     await setWeeklyGoal(4, 10)
     expect(weeklyGoal.value).toBe(4)
     expect(calls.map((c) => [c.init.method, c.url, c.init.body])).toEqual([['PUT', '/api/preferences', JSON.stringify({ weeklyGoal: 4 })]])
+    vi.unstubAllGlobals()
+  })
+
+  it('closing the page within the wait sends it in the same call, in a request that outlives the page', async () => {
+    const calls = mockFetch({ status: 200, body: {} })
+    const saved = setWeeklyGoal(5, 60_000)
+    await new Promise((r) => setTimeout(r, 0)) // its hash, made ahead
+    window.dispatchEvent(new Event('pagehide'))
+    expect(calls.map((c) => [c.init.method, c.url, c.init.body, c.init.keepalive])).toEqual([['PUT', '/api/preferences', JSON.stringify({ weeklyGoal: 5 }), true]])
+    expect((calls[0]!.init.headers as Record<string, string>)['x-amz-content-sha256']).toMatch(/^[0-9a-f]{64}$/)
+    await saved
+    vi.unstubAllGlobals()
+  })
+
+  it('going to the background within the wait saves it at once', async () => {
+    const calls = mockFetch({ status: 200, body: {} })
+    const saved = setWeeklyGoal(6, 60_000)
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await saved
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    expect(calls.map((c) => [c.init.body, c.init.keepalive])).toEqual([[JSON.stringify({ weeklyGoal: 6 }), true]])
+    vi.unstubAllGlobals()
+  })
+
+  it('a flush (sign-out) saves the waiting step once; nothing waiting, nothing sent', async () => {
+    const calls = mockFetch({ status: 200, body: {} })
+    const first = setWeeklyGoal(2, 60_000)
+    void setWeeklyGoal(6, 60_000)
+    await flushGoal()
+    await first // every caller's promise settles with the save
+    await flushGoal()
+    expect(calls.map((c) => c.init.body)).toEqual([JSON.stringify({ weeklyGoal: 6 })])
     vi.unstubAllGlobals()
   })
 })

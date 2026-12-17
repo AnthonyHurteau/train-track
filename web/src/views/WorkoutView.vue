@@ -16,7 +16,7 @@ import BlockSheet from '@/components/editor/BlockSheet.vue'
 import ExercisePicker from '@/components/editor/ExercisePicker.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
-import { ApiError } from '@/lib/api'
+import { ApiError, isStale, STALE_MESSAGE } from '@/lib/api'
 import { blockLabel, estimateWorkoutMin, formatDuration, formatTarget, formatTempo, summarizeBlocks } from '@/lib/format'
 import {
   addExercise, cloneWorkout, duplicateInput, keyOf, linkWithNext, moveBlock, moveItem, removeBlock, removeItem,
@@ -84,12 +84,14 @@ async function save() {
       editing.value = false
       await router.replace(`/workouts/${created.id}`)
     } else {
-      await lib.updateWorkout(props.id, input)
+      await lib.updateWorkout(props.id, input, draft.value.updatedAt)
       editing.value = false
       draft.value = null
     }
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'Could not save.'
+    // changed elsewhere: the library has the newer one now; saving again keeps this draft over it
+    if (isStale(e) && draft.value && saved.value) draft.value.updatedAt = saved.value.updatedAt
+    error.value = isStale(e) ? STALE_MESSAGE : e instanceof ApiError ? e.message : 'Could not save.'
   } finally {
     saving.value = false
   }

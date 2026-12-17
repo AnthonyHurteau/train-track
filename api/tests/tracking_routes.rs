@@ -231,6 +231,32 @@ async fn plate_inventory_defaults_and_updates() {
 }
 
 #[tokio::test]
+async fn an_equipment_save_from_an_older_version_is_refused_as_stale() {
+    let h = H::new().await;
+    let (_, never_saved) = h.get("/api/equipment").await;
+    assert_eq!(never_saved["updatedAt"], 0, "never saved: version 0");
+    // two devices open the default; one saves, the other's save from the default is refused
+    let mut other = never_saved.clone();
+    other["dumbbells"] = json!(4);
+    let (s, first) = h.send(Method::PUT, "/api/equipment", never_saved.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{first}");
+    let v1 = first["updatedAt"].as_i64().expect("a version once saved");
+    assert_eq!(h.send(Method::PUT, "/api/equipment", other).await.1["error"], "stale");
+
+    let mut a = first.clone();
+    a["dumbbells"] = json!(3);
+    let (s, second) = h.send(Method::PUT, "/api/equipment", a).await;
+    assert_eq!(s, StatusCode::OK, "{second}");
+    assert!(second["updatedAt"].as_i64().unwrap() > v1, "a new version, even in the same second");
+
+    let mut stale = first.clone();
+    stale["dumbbells"] = json!(1);
+    let (s, v) = h.send(Method::PUT, "/api/equipment", stale).await;
+    assert_eq!((s, &v["error"]), (StatusCode::CONFLICT, &json!("stale")));
+    assert_eq!(h.get("/api/equipment").await.1["dumbbells"], 3, "the newer save kept");
+}
+
+#[tokio::test]
 async fn preferences_round_trip_and_are_validated() {
     let h = H::new().await;
     for m in [Method::GET, Method::PUT] {

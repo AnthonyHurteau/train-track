@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useLibrary } from './library'
 import { mockFetch } from '@/__tests__/helpers'
+import { isStale } from '@/lib/api'
 import { block, exercise, rotations, workout } from '@/__tests__/fixtures'
 
 const LIB = {
@@ -147,5 +148,17 @@ describe('library store', () => {
     mockFetch({ status: 409, body: { error: 'in_use', message: 'used in Push' } })
     await expect(lib.deleteExercise('a')).rejects.toThrow('used in Push')
     expect(lib.exercises).toHaveLength(2)
+  })
+
+  it('a save from an older version: sent with it; refused as stale, the library reloads', async () => {
+    const { lib } = await loaded()
+    const newer = { ...LIB, exercises: [exercise('a', { name: 'Alpha (other device)', updatedAt: 9 }), LIB.exercises[1]!] }
+    const calls = mockFetch({ status: 409, body: { error: 'stale', message: 'changed' } }, { status: 200, body: newer })
+    const { id: _i, createdAt: _c, updatedAt: _u, builtIn: _b, edited: _e, ...input } = LIB.exercises[0]!
+    const err = await lib.updateExercise('a', { ...input, name: 'Mine' }, 5).catch((e: unknown) => e)
+    expect(isStale(err)).toBe(true)
+    expect(JSON.parse(String(calls[0]!.init.body)).updatedAt).toBe(5)
+    expect(calls[1]!.url).toBe('/api/library')
+    expect(lib.exerciseById.get('a')?.name).toBe('Alpha (other device)')
   })
 })

@@ -151,4 +151,25 @@ describe('demo backend', () => {
     expect(lib.workouts.map((w) => w.key)).toEqual(['A', 'B', 'C', 'D', 'F'])
     expect(lib.rotations.rotations[0]!.pointer).toBe(0)
   })
+
+  it('as the API: a save from an older version is refused as stale (workouts, exercises, equipment)', async () => {
+    const opened = (await call<Workout>('GET', '/workouts/a'))!
+    const saved = await call<Workout>('PUT', '/workouts/a', { ...opened, name: 'First' })
+    expect(saved.updatedAt).toBeGreaterThan(opened.updatedAt)
+    await fails(call('PUT', '/workouts/a', { ...opened, name: 'Second' }), 409, 'stale')
+    expect((await call<Workout>('GET', '/workouts/a')).name).toBe('First')
+    await call('PUT', '/workouts/a', { ...opened, name: 'Second', updatedAt: saved.updatedAt })
+    const { updatedAt: _u, ...noVersion } = opened
+    await call('PUT', '/workouts/a', { ...noVersion, name: 'Last' }) // no version: no check
+
+    const ex = (await call<Exercise>('GET', '/exercises/goblet-squat'))!
+    await call('PUT', '/exercises/goblet-squat', { ...ex, name: 'Mine' })
+    await fails(call('PUT', '/exercises/goblet-squat', { ...ex, name: 'Theirs' }), 409, 'stale')
+
+    const inv = await call<{ updatedAt?: number; dumbbells: number }>('GET', '/equipment')
+    const first = await call<{ updatedAt?: number }>('PUT', '/equipment', { ...inv, dumbbells: 3 })
+    expect(first.updatedAt).toBeGreaterThan(0)
+    await call('PUT', '/equipment', { ...first, dumbbells: 4 })
+    await fails(call('PUT', '/equipment', { ...first, dumbbells: 1 }), 409, 'stale')
+  })
 })

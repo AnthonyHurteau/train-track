@@ -19,4 +19,24 @@ describe('TimedSet', () => {
     expect(vm.elapsed()).toBeLessThanOrEqual(36)
     vi.useRealTimers()
   })
+
+  it('per side: the second side waits for Start, then runs its own lead and hold', async () => {
+    vi.useFakeTimers()
+    const w = mount(TimedSet, { props: { durationSec: 20, perSide: true } })
+    const vm = w.vm as unknown as { started: boolean; running: boolean; elapsed: () => number }
+    const button = (re: RegExp) => w.findAll('button').find((b) => re.test(b.attributes('aria-label') ?? ''))
+    await button(/start timer/i)!.trigger('click')
+    await vi.advanceTimersByTimeAsync(3000 + 20_000 + 10_000) // the lead, the first side, then 10 s more
+    expect(vm.running).toBe(false)
+    expect(vm.started).toBe(true)
+    expect(vm.elapsed()).toBe(20)
+    expect(w.text()).toContain('Right side')
+    expect(w.text()).toContain('Switch sides')
+    expect(w.emitted('done')).toBeUndefined()
+    await button(/start right side/i)!.trigger('click')
+    await vi.advanceTimersByTimeAsync(3000 + 20_000 + 100)
+    expect(w.emitted('done')).toEqual([[20]])
+    expect(w.text()).not.toContain('Switch sides')
+    vi.useRealTimers()
+  })
 })

@@ -3,7 +3,8 @@
 use crate::auth::user_pk;
 use crate::library::{from_item, to_item};
 use crate::model::valid_id;
-use crate::store::{PutMode, Store, StoreError};
+use crate::store::{Cond, PutMode, Store, StoreError};
+use serde_json::Value;
 use serde::{Deserialize, Serialize};
 
 pub const LOG_PREFIX: &str = "LOG#";
@@ -152,6 +153,10 @@ pub struct PlateInventory {
     /// Fixed (non-modular) dumbbells: each weight and how many.
     #[serde(default)]
     pub fixed: Vec<PlateCount>,
+    /// The version (set by the server on each save; none before the first). Sent back on a save: it must
+    /// still be the stored one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
 }
 
 impl Default for PlateInventory {
@@ -163,6 +168,7 @@ impl Default for PlateInventory {
             dumbbells: 2,
             plates: vec![PlateCount { kg: 2.0, count: 4 }, PlateCount { kg: 1.0, count: 8 }],
             fixed: vec![],
+            updated_at: None,
         }
     }
 }
@@ -242,8 +248,10 @@ impl<'a> Tracking<'a> {
         Ok(self.store.get(&self.pk, EQUIP_SK).await?.map(from_item).transpose()?.unwrap_or_default())
     }
 
-    pub async fn put_inventory(&self, inv: &PlateInventory) -> Result<(), StoreError> {
-        self.store.put(to_item(&self.pk, EQUIP_SK, inv)?, PutMode::Overwrite).await
+    /// Replace the inventory, only if it's still at version `read` (none: never saved).
+    pub async fn put_inventory_over(&self, inv: &PlateInventory, read: Option<i64>) -> Result<(), StoreError> {
+        let at = read.map_or(Value::Null, Value::from);
+        self.store.put_when(to_item(&self.pk, EQUIP_SK, inv)?, &[Cond::Is("updatedAt".into(), at)]).await
     }
 }
 

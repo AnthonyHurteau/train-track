@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { api } from '@/lib/api'
+import { api, isStale } from '@/lib/api'
 import type { Exercise, ExerciseInput, Library, Rotation, Rotations, Workout, WorkoutInput } from '@/lib/types'
 
 export const useLibrary = defineStore('library', () => {
@@ -49,10 +49,22 @@ export const useLibrary = defineStore('library', () => {
     exercises.value = upsert(exercises.value, e, byName)
     return e
   }
-  async function updateExercise(id: string, input: ExerciseInput) {
-    const e = await api.put<Exercise>(`/exercises/${id}`, input)
+  /**
+   * `base`: the version the edit started from (its `updatedAt`). Another device saved since: refused, and the
+   * library reloads (the stored version is then `base` for a save that keeps this one).
+   */
+  async function updateExercise(id: string, input: ExerciseInput, base?: number) {
+    const e = await reloadIfStale(api.put<Exercise>(`/exercises/${id}`, base === undefined ? input : { ...input, updatedAt: base }))
     exercises.value = upsert(exercises.value, e, byName)
     return e
+  }
+  async function reloadIfStale<T>(save: Promise<T>): Promise<T> {
+    try {
+      return await save
+    } catch (e) {
+      if (isStale(e)) await load(true).catch(() => {})
+      throw e
+    }
   }
   async function deleteExercise(id: string) {
     await api.del(`/exercises/${id}`)
@@ -70,8 +82,9 @@ export const useLibrary = defineStore('library', () => {
     workouts.value = upsert(workouts.value, w, byKey)
     return w
   }
-  async function updateWorkout(id: string, input: WorkoutInput) {
-    const w = await api.put<Workout>(`/workouts/${id}`, input)
+  /** `base`: as for `updateExercise`. */
+  async function updateWorkout(id: string, input: WorkoutInput, base?: number) {
+    const w = await reloadIfStale(api.put<Workout>(`/workouts/${id}`, base === undefined ? input : { ...input, updatedAt: base }))
     workouts.value = upsert(workouts.value, w, byKey)
     return w
   }

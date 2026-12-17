@@ -17,6 +17,9 @@ pub enum ApiError {
     BadRequest(String),
     #[error("conflict")]
     Conflict,
+    /// A save made from an older version than the stored one (another device saved in between).
+    #[error("changed on another device since you opened it")]
+    Stale,
     /// Deleting something still referenced elsewhere.
     #[error("{0}")]
     InUse(String),
@@ -49,6 +52,7 @@ impl IntoResponse for ApiError {
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
             ApiError::Conflict => (StatusCode::CONFLICT, "conflict", self.to_string()),
+            ApiError::Stale => (StatusCode::CONFLICT, "stale", self.to_string()),
             ApiError::Disabled => (StatusCode::FORBIDDEN, "account_disabled", self.to_string()),
             ApiError::PasswordChangeRequired => (StatusCode::FORBIDDEN, "password_change_required", self.to_string()),
             ApiError::InUse(m) => (StatusCode::CONFLICT, "in_use", m.clone()),

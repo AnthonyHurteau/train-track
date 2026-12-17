@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { api, ApiError } from '@/lib/api'
 import { ACTIVE_KEY } from '@/lib/session'
 import { clearAlarm, forgetDevice } from '@/lib/rest-alerts'
+import { flushGoal } from '@/lib/goal'
 import { endDemo, isDemo } from '@/lib/demo'
 
 export interface Me {
@@ -74,6 +75,7 @@ export const useAuth = defineStore('auth', () => {
     const demo = isDemo() // before the sign-out call: in the demo, that call ends it
     // while still signed in: no alert for a rest under way, and this device stops getting this account's
     await clearAlarm()
+    await flushGoal().catch(() => {}) // a goal step just made, saved before the session ends
     await forgetDevice().catch(() => {})
     await api.post('/auth/logout').catch(() => {})
     me.value = null

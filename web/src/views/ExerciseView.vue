@@ -16,7 +16,7 @@ import ExerciseProgress from '@/components/history/ExerciseProgress.vue'
 import ExerciseStage from '@/components/exercise/ExerciseStage.vue'
 import MuscleMap from '@/components/MuscleMap.vue'
 import { useLibrary } from '@/stores/library'
-import { ApiError } from '@/lib/api'
+import { ApiError, isStale, STALE_MESSAGE } from '@/lib/api'
 import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
 import type { Equipment, ExerciseInput, Tracking } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
@@ -60,9 +60,12 @@ const equipmentOptions: { value: Equipment; label: string }[] = [
   { value: 'gripper', label: 'Gripper' },
 ]
 
+/** The version the edit started from: a save refuses to undo another device's newer one. */
+let base: number | undefined
 function startEdit() {
   if (!saved.value) return
   draft.value = toInput(saved.value)
+  base = saved.value.updatedAt
   editing.value = true
 }
 function discard() {
@@ -84,12 +87,14 @@ async function save() {
       editing.value = false
       await router.replace(`/exercises/${e.id}`)
     } else {
-      await lib.updateExercise(props.id, input)
+      await lib.updateExercise(props.id, input, base)
       editing.value = false
       draft.value = null
     }
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'Could not save.'
+    // changed elsewhere: the library has the newer one now; saving again keeps this draft over it
+    if (isStale(e)) base = saved.value?.updatedAt
+    error.value = isStale(e) ? STALE_MESSAGE : e instanceof ApiError ? e.message : 'Could not save.'
   } finally {
     saving.value = false
   }

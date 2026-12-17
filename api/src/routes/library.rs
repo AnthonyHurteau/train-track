@@ -40,14 +40,57 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Strict<
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         let Json(raw): Json<Value> =
             Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text()))?;
-        let parsed: T = serde_json::from_value(raw.clone()).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-        if let (Value::Object(input), Ok(Value::Object(known))) = (&raw, serde_json::to_value(&parsed)) {
-            if let Some(k) = input.keys().find(|k| !known.contains_key(*k)) {
-                return Err(ApiError::BadRequest(format!("unknown field `{k}`")));
-            }
-        }
-        Ok(Strict(parsed))
+        Ok(Strict(strict(raw)?))
     }
+}
+
+/// A `Strict` body that may say which version it was made from (its `updatedAt`, as read). Sent: the save
+/// is refused (`Stale`) unless that's still the stored version. Left out: no check (last save wins).
+pub struct Versioned<T> {
+    pub body: T,
+    pub base: Option<i64>,
+}
+
+impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Versioned<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let Json(raw): Json<Value> =
+            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text()))?;
+        let base = match raw.get("updatedAt") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(v.as_i64().ok_or_else(|| ApiError::BadRequest("updatedAt must be a whole number".into()))?),
+        };
+        let body = strict(raw)?;
+        Ok(Versioned { body, base })
+    }
+}
+
+fn strict<T: DeserializeOwned + Serialize>(raw: Value) -> ApiResult<T> {
+    let parsed: T = serde_json::from_value(raw.clone()).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if let (Value::Object(input), Ok(Value::Object(known))) = (&raw, serde_json::to_value(&parsed)) {
+        if let Some(k) = input.keys().find(|k| !known.contains_key(*k)) {
+            return Err(ApiError::BadRequest(format!("unknown field `{k}`")));
+        }
+    }
+    Ok(parsed)
+}
+
+/// `base` (when sent) must be the version read; a write that then finds it changed is stale too.
+pub fn check_base(base: Option<i64>, read: i64) -> ApiResult<()> {
+    if base.is_some_and(|b| b != read) { Err(ApiError::Stale) } else { Ok(()) }
+}
+
+pub fn stale_on_race(e: crate::store::StoreError) -> ApiError {
+    match e {
+        crate::store::StoreError::ConditionFailed => ApiError::Stale,
+        e => e.into(),
+    }
+}
+
+/// The version after `read`: now, but always past it (two saves in one second still differ).
+pub fn next_version(read: i64) -> i64 {
+    now_secs().max(read + 1)
 }
 
 fn check_id(id: &str) -> ApiResult<()> {
@@ -99,12 +142,13 @@ async fn update_exercise(
     State(s): State<AppState>,
     user: CurrentUser,
     Path(id): Path<String>,
-    Strict(mut e): Strict<Exercise>,
+    Versioned { body: mut e, base }: Versioned<Exercise>,
 ) -> ApiResult<Json<Exercise>> {
     check_id(&id)?;
     e.validate().map_err(ApiError::BadRequest)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
     let old = lib.exercise(&id).await?.ok_or(ApiError::NotFound)?;
+    check_base(base, old.updated_at)?;
     if old.tracking != e.tracking {
         // Targets in workouts depend on tracking; re-check them all.
         let workouts = lib.workouts().await?;
@@ -120,12 +164,12 @@ async fn update_exercise(
     }
     e.id = id;
     if let Some(base) = built_in(&e.id) {
-        return Ok(Json(lib.save_edits(base, &e).await?));
+        return Ok(Json(lib.save_edits(base, &e, old.updated_at).await.map_err(stale_on_race)?));
     }
     e.created_at = old.created_at;
-    e.updated_at = now_secs();
+    e.updated_at = next_version(old.updated_at);
     (e.built_in, e.edited) = (false, false);
-    lib.put_exercise(&e, PutMode::Overwrite).await?;
+    lib.put_exercise_over(&e, old.updated_at).await.map_err(stale_on_race)?;
     Ok(Json(e))
 }
 
@@ -204,16 +248,17 @@ async fn update_workout(
     State(s): State<AppState>,
     user: CurrentUser,
     Path(id): Path<String>,
-    Strict(mut w): Strict<Workout>,
+    Versioned { body: mut w, base }: Versioned<Workout>,
 ) -> ApiResult<Json<Workout>> {
     check_id(&id)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
     let old = lib.workout(&id).await?.ok_or(ApiError::NotFound)?;
+    check_base(base, old.updated_at)?;
     w.id = id;
     validate_workout(&lib, &w).await?;
     w.created_at = old.created_at;
-    w.updated_at = now_secs();
-    lib.put_workout(&w, PutMode::Overwrite).await?;
+    w.updated_at = next_version(old.updated_at);
+    lib.put_workout_over(&w, old.updated_at).await.map_err(stale_on_race)?;
     Ok(Json(w))
 }
 

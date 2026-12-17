@@ -1,6 +1,6 @@
 //! Session logs and the plate inventory. All routes need a session.
 
-use super::library::Strict;
+use super::library::{check_base, next_version, stale_on_race, Strict};
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::Library;
@@ -98,7 +98,10 @@ async fn delete_log(State(s): State<AppState>, user: CurrentUser, Path(id): Path
 }
 
 async fn get_inventory(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Json<PlateInventory>> {
-    Ok(Json(Tracking::new(s.store.as_ref(), &user.username).inventory().await?))
+    let mut inv = Tracking::new(s.store.as_ref(), &user.username).inventory().await?;
+    // never saved: version 0, so a save made from this default is refused once another device has saved
+    inv.updated_at.get_or_insert(0);
+    Ok(Json(inv))
 }
 
 async fn put_inventory(
@@ -108,6 +111,10 @@ async fn put_inventory(
 ) -> ApiResult<Json<PlateInventory>> {
     inv.validate().map_err(ApiError::BadRequest)?;
     inv.plates.sort_by(|a, b| b.kg.total_cmp(&a.kg));
-    Tracking::new(s.store.as_ref(), &user.username).put_inventory(&inv).await?;
+    let t = Tracking::new(s.store.as_ref(), &user.username);
+    let read = t.inventory().await?.updated_at;
+    check_base(inv.updated_at, read.unwrap_or(0))?;
+    inv.updated_at = Some(next_version(read.unwrap_or(0)));
+    t.put_inventory_over(&inv, read).await.map_err(stale_on_race)?;
     Ok(Json(inv))
 }

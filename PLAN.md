@@ -102,7 +102,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-16, session 17)
+## Status (updated 2026-12-16, session 18)
 
 **Start of next session (handoff, end of session 17):**
 1. **Pushes are the user's** (since session 17): commit only, never `git push`; say when it's ready to push.
@@ -128,11 +128,23 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    `burst:name:button@ms`, `burst:name:js=<code>`. The axe sweep: 44 checks, clean at the end of session 16
    (`--accents` not rerun; session 17 changed only the admin sheet's reset row: disabled for the built-in admin
    when you're someone else). For speed: the reviewer in the background while starting the next piece.
-5. Known, still open (minor): a goal step within 600 ms of leaving the page isn't saved (a flush on
-   `pagehide`/sign-out would fix it). With >5 parallel wrong guesses racing the owner's right one, the lane can
-   lock right after the owner signs in (accepted). Other whole-item overwrites left (not in B's findings):
-   `put_inventory`, the `EXO#` edits (`Library::save_edits`), push `subscribe`. The demo counts key/name length in
-   UTF-16 units (Rust: chars). The "no mock" warning of the offline test fetch isn't shown by vitest's output.
+5. Known, still open (minor): with >5 parallel wrong guesses racing the owner's right one, the lane can
+   lock right after the owner signs in (accepted). Push `subscribe` overwrites its own item (keyed by the
+   device's endpoint: nothing of another device's to lose; the 10-device cap is soft under parallel subscribes).
+   The demo counts key/name length in UTF-16 units (Rust: chars). The "no mock" warning of the offline test
+   fetch isn't shown by vitest's output.
+6. **Session 18 (before B15–B19, the user's asks; reviewed by a subagent, its 4 findings fixed):**
+   - Per-side timed exercises (side plank…): after the first side the timer waits (idle on side 1, "Switch sides,
+     then tap start", "Start right side"), then its own 3 s lead (`TimedSet.vue`). Ask how it feels on the phone.
+   - Weekly goal: a step within the 600 ms wait is saved on sign-out (`flushGoal`), on going to the background
+     (queued, keepalive) and on `pagehide` (`sendNow`: sent in the same call, body hashed ahead, skips the queue).
+   - Stale saves (optimistic concurrency): PUT /exercises/:id, /workouts/:id, /equipment take the body's
+     `updatedAt` (when sent) as the version the edit began from: not the stored one = 409 `stale`
+     (`Versioned` extractor, `check_base`); the write is conditioned on what was read (`put_*_over`,
+     `save_edits(.., seen)`: a revert to the catalog writes an empty set, not a delete, to stay conditional);
+     versions only go up (`next_version` = max(now, read+1)); equipment never saved = version 0. Web: editors
+     send the version they started from; on stale the store reloads and the editor says "Changed on another
+     device… Save again to keep your version." Demo twin too.
 
 **Full-codebase review (session 16, roadmap step 4): findings, fixed group by group (a commit + reviewer each).**
 Checked against the code where marked ✓; the rest as the reviewers reported them.

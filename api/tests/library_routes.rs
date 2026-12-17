@@ -369,3 +369,42 @@ async fn at_most_ten_rotations() {
     assert_eq!(h.call(Method::PUT, "/api/rotations/r10", Some(json!({"name": "R", "order": ["a"]}))).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(h.call(Method::PUT, "/api/rotations/r9", Some(json!({"name": "R9", "order": ["a"]}))).await.0, StatusCode::OK, "editing still works");
 }
+
+#[tokio::test]
+async fn a_save_from_an_older_version_is_refused_as_stale() {
+    let h = H::new().await;
+    // two devices open the same thing; the first saves, the second's save (from the old version) is refused
+    let (_, own) = h.call(Method::POST, "/api/exercises", Some(new_exercise())).await;
+    let own_uri = format!("/api/exercises/{}", own["id"].as_str().unwrap());
+    let (_, wo) = h.call(Method::POST, "/api/workouts", Some(simple_workout())).await;
+    let wo_uri = format!("/api/workouts/{}", wo["id"].as_str().unwrap());
+    for (uri, field) in [(own_uri.as_str(), "name"), ("/api/exercises/hammer-curl", "name"), (wo_uri.as_str(), "name")] {
+        let (_, opened) = h.get(uri).await;
+        let mut first = opened.clone();
+        first[field] = json!("First device");
+        let (s, saved) = h.call(Method::PUT, uri, Some(first.clone())).await;
+        assert_eq!(s, StatusCode::OK, "{uri}: {saved}");
+        assert!(saved["updatedAt"].as_i64().unwrap() > opened["updatedAt"].as_i64().unwrap(), "{uri}: a new version, even in the same second");
+
+        let mut second = opened.clone();
+        second[field] = json!("Second device");
+        let (s, v) = h.call(Method::PUT, uri, Some(second.clone())).await;
+        assert_eq!((s, &v["error"]), (StatusCode::CONFLICT, &json!("stale")), "{uri}");
+        assert_eq!(h.get(uri).await.1[field], "First device", "{uri}: the first save kept");
+
+        // from the version now stored (the app reloaded), the save goes through
+        second["updatedAt"] = saved["updatedAt"].clone();
+        assert_eq!(h.call(Method::PUT, uri, Some(second.clone())).await.0, StatusCode::OK, "{uri}");
+        // no version sent: no check (last save wins)
+        second.as_object_mut().unwrap().remove("updatedAt");
+        second[field] = json!("No version");
+        assert_eq!(h.call(Method::PUT, uri, Some(second)).await.0, StatusCode::OK, "{uri}");
+        assert_eq!(h.get(uri).await.1[field], "No version", "{uri}");
+    }
+    let (s, _) = h.call(Method::PUT, &own_uri, Some({
+        let mut e = new_exercise();
+        e["updatedAt"] = json!("yesterday");
+        e
+    })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

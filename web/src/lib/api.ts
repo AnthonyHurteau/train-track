@@ -7,8 +7,12 @@ export class ApiError extends Error {
   }
 }
 
+/** A save made from an older version than the stored one: another device saved in between (409 `stale`). */
+export const isStale = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === 'stale'
+export const STALE_MESSAGE = 'Changed on another device since you opened it. Save again to keep your version.'
+
 /** CloudFront OAC signs requests to the Lambda URL; for bodies it needs the payload hash from the client. */
-async function sha256Hex(text: string): Promise<string> {
+export async function sha256Hex(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
@@ -46,6 +50,20 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     throw new ApiError(res.status, data.error ?? 'error', data.message ?? res.statusText, retry)
   }
   return data as T
+}
+
+/**
+ * A JSON request sent in this very call (its body hashed ahead, `sha256Hex`), with `keepalive`: for a page
+ * being closed, where nothing awaited would run. Not for the demo (its backend answers asynchronously).
+ */
+export function sendNow(method: string, path: string, payload: string, sha: string): Promise<Response> {
+  return fetch(`/api${path}`, {
+    method,
+    headers: { 'x-requested-with': 'train-track', 'content-type': 'application/json', 'x-amz-content-sha256': sha },
+    body: payload,
+    credentials: 'same-origin',
+    keepalive: true,
+  })
 }
 
 export const api = {

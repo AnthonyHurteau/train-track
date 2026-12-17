@@ -89,6 +89,16 @@ const notFound = () => new ApiError(404, 'not_found', 'not found')
 const badRequest = (m: string) => new ApiError(400, 'bad_request', m)
 const inUse = (m: string) => new ApiError(409, 'in_use', m)
 const forbidden = () => new ApiError(403, 'forbidden', 'not in the demo')
+const stale = () => new ApiError(409, 'stale', 'changed on another device since you opened it')
+/** As the API: a save that says its version (`updatedAt`) must be from the stored one. */
+function checkBase(b: { updatedAt?: unknown } | undefined, read: number) {
+  const base = b?.updatedAt
+  if (base === undefined || base === null) return
+  if (!Number.isInteger(base)) throw badRequest('updatedAt must be a whole number')
+  if (base !== read) throw stale()
+}
+/** The version after `read`: now, but always past it. */
+const nextVersion = (read: number) => Math.max(now(), read + 1)
 function must<T>(v: T | undefined): T {
   if (v === undefined) throw notFound()
   return v
@@ -229,6 +239,7 @@ on('POST', '/exercises', (s, _, b) => {
 on('PUT', '/exercises/:id', (s, [, id], b) => {
   const old = exerciseOf(s, id!)
   if (!old) throw notFound()
+  checkBase(b, old.updatedAt)
   const e = { ...exerciseBody(b), id: id! }
   if (old.tracking !== e.tracking) checkTargets(s, id!, e.tracking)
   const base = builtIn(id!)
@@ -238,10 +249,10 @@ on('PUT', '/exercises/:id', (s, [, id], b) => {
       delete s.edits[id!]
       return clone(base)
     }
-    s.edits[id!] = { fields, updatedAt: now() }
+    s.edits[id!] = { fields, updatedAt: nextVersion(Math.max(s.edits[id!]?.updatedAt ?? 0, base.updatedAt)) }
     return withEdits(base, s)
   }
-  Object.assign(e, { createdAt: old.createdAt, updatedAt: now() })
+  Object.assign(e, { createdAt: old.createdAt, updatedAt: nextVersion(old.updatedAt) })
   s.own = s.own.map((x) => (x.id === id ? e : x))
   return e
 })
@@ -272,7 +283,8 @@ on('POST', '/workouts', (s, _, b) => {
 on('PUT', '/workouts/:id', (s, [, id], b) => {
   const old = s.workouts.find((w) => w.id === id)
   if (!old) throw notFound()
-  const w: Workout = { id: id!, ...workoutBody(s, b), createdAt: old.createdAt, updatedAt: now() }
+  checkBase(b, old.updatedAt)
+  const w: Workout = { id: id!, ...workoutBody(s, b), createdAt: old.createdAt, updatedAt: nextVersion(old.updatedAt) }
   s.workouts = sortWorkouts(s.workouts.map((x) => (x.id === id ? w : x)))
   return w
 })
@@ -324,10 +336,12 @@ on('DELETE', '/logs/:id', (s, [, id]) => {
   s.logs = s.logs.filter((l) => l.id !== id)
   return undefined
 })
-on('GET', '/equipment', (s) => s.inventory)
+on('GET', '/equipment', (s) => ({ ...s.inventory, updatedAt: s.inventory.updatedAt ?? 0 })) // never saved: version 0
 on('PUT', '/equipment', (s, _, b: PlateInventory) => {
   if (!(b.dumbbells >= 1 && b.dumbbells <= 4)) throw badRequest('1 to 4 dumbbells')
-  s.inventory = { ...b, plates: [...b.plates].sort((x, y) => y.kg - x.kg), fixed: b.fixed ?? [] }
+  const read = s.inventory.updatedAt ?? 0
+  checkBase(b, read)
+  s.inventory = { ...b, plates: [...b.plates].sort((x, y) => y.kg - x.kg), fixed: b.fixed ?? [], updatedAt: nextVersion(read) }
   return s.inventory
 })
 

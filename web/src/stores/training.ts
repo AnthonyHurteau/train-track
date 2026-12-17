@@ -1,7 +1,7 @@
 /** Logs, the plate inventory, and the session in progress (kept in localStorage so a reload resumes it). */
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { api, ApiError } from '@/lib/api'
+import { api, ApiError, isStale } from '@/lib/api'
 import { ACTIVE_KEY, buildEntries } from '@/lib/session'
 import { PlanEditor, planOf, stepsOf, type Live, type PlanBlock } from '@/lib/session-plan'
 import type { LoggedSet, PlateInventory, Rotations, SessionLog, Workout } from '@/lib/types'
@@ -101,8 +101,14 @@ export const useTraining = defineStore('training', () => {
   async function loadInventory() {
     inventory.value ??= await api.get<PlateInventory>('/equipment')
   }
+  /** `inv.updatedAt`: the version it was made from. Another device saved since: refused, and reloaded. */
   async function saveInventory(inv: PlateInventory) {
-    inventory.value = await api.put<PlateInventory>('/equipment', inv)
+    try {
+      inventory.value = await api.put<PlateInventory>('/equipment', inv)
+    } catch (e) {
+      if (isStale(e)) inventory.value = await api.get<PlateInventory>('/equipment').catch(() => inventory.value)
+      throw e
+    }
   }
 
   function start(workoutId: string) {

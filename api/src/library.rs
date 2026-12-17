@@ -18,6 +18,7 @@ pub const EDIT_PREFIX: &str = "EXO#";
 const ROTATION_SK: &str = "ROT";
 /// The rotations item's revision, one up each write (`change_rotations`).
 const REV: &str = "rev";
+const UPDATED_AT: &str = "updatedAt";
 /// The start times of the last logs that moved the rotation on (`advance_for_log`).
 const ADVANCED_BY: &str = "advancedBy";
 const ADVANCED_KEPT: usize = 20;
@@ -91,26 +92,40 @@ impl<'a> Library<'a> {
         self.store.put(to_item(&self.pk, &format!("{EX_PREFIX}{}", e.id), e)?, mode).await
     }
 
+    /// Replace one of the user's own exercises, only if it's still at version `read` (its `updatedAt`).
+    pub async fn put_exercise_over(&self, e: &Exercise, read: i64) -> Result<(), StoreError> {
+        debug_assert!(built_in(&e.id).is_none(), "built-ins are saved as edits");
+        self.store.put_when(to_item(&self.pk, &format!("{EX_PREFIX}{}", e.id), e)?, &[Cond::Exists, Cond::is(UPDATED_AT, read)]).await
+    }
+
     pub async fn delete_exercise(&self, id: &str) -> Result<(), StoreError> {
         self.store.delete(&self.pk, &format!("{EX_PREFIX}{id}")).await
     }
 
     /// Save `e` as this user's version of a built-in: only the fields that differ from the catalog are
-    /// stored (none: the edits are removed). Returns the exercise as the user now sees it.
-    pub async fn save_edits(&self, base: &Exercise, e: &Exercise) -> Result<Exercise, StoreError> {
+    /// stored (none: an empty set, which reads as the catalog's). Returns the exercise as the user now sees
+    /// it. Written only if the user's version is still `seen` (its `updatedAt` as shown) and unchanged
+    /// since read here (`ConditionFailed` otherwise).
+    pub async fn save_edits(&self, base: &Exercise, e: &Exercise, seen: i64) -> Result<Exercise, StoreError> {
         let edits = edits_of(base, e);
         let sk = format!("{EDIT_PREFIX}{}", base.id);
-        if edits.is_empty() {
-            self.store.delete(&self.pk, &sk).await?;
+        let read = self.store.get(&self.pk, &sk).await?;
+        if with_edits(base, read.as_ref()).updated_at != seen {
+            return Err(StoreError::ConditionFailed);
+        }
+        let read_at = read.as_ref().and_then(|i| i.get(UPDATED_AT)).and_then(Value::as_i64).unwrap_or(0);
+        if edits.is_empty() && read.is_none() {
             return Ok(base.clone());
         }
-        let now = now_secs();
+        // an empty set rather than a delete: the write stays conditional (a delete here would drop another
+        // device's edit made meanwhile)
+        let now = now_secs().max(read_at.max(base.updated_at) + 1);
         let mut item = Item::new();
         item.insert("pk".into(), self.pk.clone().into());
         item.insert("sk".into(), sk.into());
         item.insert("fields".into(), Value::Object(edits.clone()));
-        item.insert("updatedAt".into(), now.into());
-        self.store.put(item, PutMode::Overwrite).await?;
+        item.insert(UPDATED_AT.into(), now.into());
+        self.store.put_when(item, &[Cond::unchanged(UPDATED_AT, read.as_ref())]).await?;
         Ok(apply_edits(base, &edits, now))
     }
 
@@ -131,6 +146,11 @@ impl<'a> Library<'a> {
 
     pub async fn put_workout(&self, w: &Workout, mode: PutMode) -> Result<(), StoreError> {
         self.store.put(to_item(&self.pk, &format!("{WO_PREFIX}{}", w.id), w)?, mode).await
+    }
+
+    /// Replace a workout, only if it's still at version `read` (its `updatedAt`).
+    pub async fn put_workout_over(&self, w: &Workout, read: i64) -> Result<(), StoreError> {
+        self.store.put_when(to_item(&self.pk, &format!("{WO_PREFIX}{}", w.id), w)?, &[Cond::Exists, Cond::is(UPDATED_AT, read)]).await
     }
 
     pub async fn delete_workout(&self, id: &str) -> Result<(), StoreError> {
@@ -408,7 +428,7 @@ mod tests {
         let mut mine = base.clone();
         mine.name = "My dead bug".into();
         mine.muscles.helps = vec![Muscle::LowerBack];
-        let saved = lib.save_edits(base, &mine).await.unwrap();
+        let saved = lib.save_edits(base, &mine, base.updated_at).await.unwrap();
         assert!(saved.built_in && saved.edited);
         assert_eq!((saved.name.as_str(), &saved.muscles.helps), ("My dead bug", &vec![Muscle::LowerBack]));
 
@@ -423,10 +443,17 @@ mod tests {
         // other users still see the catalog's
         assert_eq!(Library::new(&store, "other").exercise("dead-bug").await.unwrap().unwrap(), *base);
 
-        // saving it back as the catalog's removes the edits
-        let back = lib.save_edits(base, base).await.unwrap();
+        // from the version before that save: refused (another device's edit is kept)
+        assert!(matches!(lib.save_edits(base, base, base.updated_at).await, Err(StoreError::ConditionFailed)));
+
+        // saving it back as the catalog's leaves no edits (an empty set, written on the same condition)
+        let back = lib.save_edits(base, base, saved.updated_at).await.unwrap();
         assert!(!back.edited);
-        assert!(store.get(&user_pk("admin"), "EXO#dead-bug").await.unwrap().is_none());
+        let item = store.get(&user_pk("admin"), "EXO#dead-bug").await.unwrap().unwrap();
+        assert_eq!(item["fields"], serde_json::json!({}));
+        assert_eq!(lib.exercise("dead-bug").await.unwrap().unwrap(), *base);
+        // and from there it can be edited again
+        assert!(lib.save_edits(base, &mine, back.updated_at).await.unwrap().edited);
     }
 
     #[test]

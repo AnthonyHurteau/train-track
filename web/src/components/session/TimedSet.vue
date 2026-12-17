@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Countdown for a timed item: 3 s get-ready, then the work time (twice for per-side items). */
+/**
+ * Countdown for a timed item: 3 s get-ready, then the work time. Per-side items: after the first side it waits
+ * (idle on side 1) until Start is tapped again, so there's time to switch position.
+ */
 import { computed, ref, watch } from 'vue'
 import { useClock } from '@/lib/clock'
 import { Pause, Play, RotateCcw } from 'lucide-vue-next'
@@ -25,6 +28,8 @@ const remainingMs = computed(() => (phase.value === 'lead' || phase.value === 'w
 const total = computed(() => (phase.value === 'lead' || (phase.value === 'paused' && pausedFrom === 'lead') ? LEAD : props.durationSec) * 1000)
 const progress = computed(() => (phase.value === 'idle' ? 1 : phase.value === 'done' ? 0 : remainingMs.value / total.value))
 const sides = computed(() => (props.perSide ? 2 : 1))
+/** The first side is done; the second waits for Start. */
+const switching = computed(() => phase.value === 'idle' && side.value > 0)
 const label = computed(() => {
   if (phase.value === 'lead' || (phase.value === 'paused' && pausedFrom === 'lead')) return 'Get ready'
   if (phase.value === 'done') return 'Done'
@@ -84,7 +89,10 @@ watch(remainingMs, (ms) => {
   cue.done()
   if (side.value + 1 < sides.value) {
     side.value++
-    return begin('lead', LEAD * 1000)
+    stopClock()
+    phase.value = 'idle'
+    leftMs.value = props.durationSec * 1000
+    return
   }
   stopClock()
   phase.value = 'done'
@@ -99,18 +107,18 @@ watch(() => props.durationSec, reset)
       <p class="text-xs font-semibold tracking-[0.2em] uppercase" :class="phase === 'lead' ? 'text-accent-ink' : 'text-fg-muted'">{{ label }}</p>
       <p class="tabular font-display text-6xl font-bold">{{ formatClock(Math.ceil(remainingMs / 1000)) }}</p>
       <p v-if="perSide" class="mt-1 flex justify-center gap-1.5" aria-hidden="true">
-        <span v-for="i in 2" :key="i" class="h-1.5 w-5 rounded-full transition-colors" :class="i - 1 <= side && phase !== 'idle' ? 'bg-accent' : 'bg-border'" />
+        <span v-for="i in 2" :key="i" class="h-1.5 w-5 rounded-full transition-colors" :class="i - 1 < side || (i - 1 === side && phase !== 'idle') ? 'bg-accent' : 'bg-border'" />
       </p>
     </Ring>
     <div class="mt-5 flex items-center gap-3">
-      <button class="grid size-12 place-items-center rounded-full text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30" :disabled="phase === 'idle'" aria-label="Reset timer" @click="reset">
+      <button class="grid size-12 place-items-center rounded-full text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30" :disabled="phase === 'idle' && side === 0" aria-label="Reset timer" @click="reset">
         <RotateCcw class="size-5" />
       </button>
       <button
         v-if="phase !== 'lead' && phase !== 'work'"
         class="grid size-16 place-items-center rounded-full bg-gradient-accent text-white shadow-glow transition active:scale-95 disabled:opacity-40"
         :disabled="phase === 'done'"
-        :aria-label="phase === 'paused' ? 'Resume timer' : 'Start timer'"
+        :aria-label="phase === 'paused' ? 'Resume timer' : switching ? 'Start right side' : 'Start timer'"
         @click="start"
       >
         <Play class="ml-0.5 size-7 fill-current" />
@@ -120,5 +128,6 @@ watch(() => props.durationSec, reset)
       </button>
       <span class="size-12" />
     </div>
+    <p v-if="perSide" class="mt-3 h-5 text-sm text-fg-muted" aria-live="polite">{{ switching ? 'Switch sides, then tap start' : '' }}</p>
   </div>
 </template>

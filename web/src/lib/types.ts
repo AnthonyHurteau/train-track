@@ -138,4 +138,6 @@ export interface PlateInventory {
   plates: { kg: number; count: number }[]
   /** Fixed (non-modular) dumbbells: each weight and how many you own. */
   fixed?: { kg: number; count: number }[]
+  /** The version, set by the server on each save (none before the first); sent back, it must still be the stored one. */
+  updatedAt?: number
 }
