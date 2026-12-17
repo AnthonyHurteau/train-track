@@ -7,7 +7,7 @@ export const MUSCLES = [
 export type Muscle = (typeof MUSCLES)[number]
 export type Tracking = 'reps' | 'time'
 export type Equipment = 'dumbbell' | 'bodyweight' | 'bike' | 'gripper'
-export type Status = 'active' | 'draft'
+type Status = 'active' | 'draft'
 export type BlockKind = 'warmup' | 'main' | 'finisher'
 
 export interface Exercise {

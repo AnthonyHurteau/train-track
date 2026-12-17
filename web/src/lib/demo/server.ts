@@ -9,11 +9,12 @@
 import { isAnimationSpec } from '@/animations/validate'
 import { ApiError } from '../api'
 import { DEMO_STATE_KEY, DEMO_USER, endDemo, isEmptyDemo } from '../demo'
+import { MAX_ROTATION_LENGTH, MAX_ROTATION_NAME, MAX_ROTATIONS } from '../rotations'
 import type { BlockItem, Exercise, PlateInventory, Rotation, Rotations, SessionLog, Tracking, Workout } from '../types'
 import { catalog, seedRotations, seedWorkouts } from './catalog'
 import { DEMO_INVENTORY, generateHistory } from './history'
 
-export interface DemoState {
+interface DemoState {
   v: 1
   workouts: Workout[]
   rotations: Rotations
@@ -27,7 +28,6 @@ export interface DemoState {
   prefs: { theme?: string; accent?: string; weeklyGoal?: number }
 }
 
-const MAX_ROTATIONS = 10
 const EDITABLE = ['name', 'description', 'cues', 'muscles', 'tracking', 'perSide', 'equipment', 'animation', 'status'] as const
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -203,15 +203,103 @@ function workoutBody(s: DemoState, input: Partial<Workout>): Omit<Workout, 'id' 
   return { key: input.key, name: input.name, focus: input.focus ?? '', notes: input.notes ?? '', blocks: input.blocks, addons: input.addons ?? [], status: input.status ?? 'active' }
 }
 
-function putRotation(s: DemoState, id: string, input: Partial<Rotation> & { active?: boolean }): Rotations {
-  const order = input.order ?? []
-  if (!input.name?.trim() || !order.length || !order.every((w) => s.workouts.some((x) => x.id === w))) throw badRequest('a rotation needs a name and known workouts')
+// ── Input checks, as the API's (serde types, `Strict` bodies, the `validate` methods) ──────────────────
+
+/** `valid_id` (model.rs): 1–64 of a–z, 0–9 and '-'. */
+const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9-]{1,64}$/.test(id)
+const chars = (v: string) => [...v].length
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const uint = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max
+/** `Strict` / `deny_unknown_fields`: a field the API doesn't know is refused. */
+function known(b: unknown, fields: readonly string[], what = 'body'): Record<string, unknown> {
+  if (!isObject(b)) throw badRequest(`${what} must be an object`)
+  const k = Object.keys(b).find((f) => !fields.includes(f))
+  if (k !== undefined) throw badRequest(`unknown field \`${k}\``)
+  return b
+}
+
+const THEMES = ['light', 'dark', 'system']
+const ACCENT_IDS = ['ember', 'ocean', 'jade', 'iris', 'berry']
+
+/** 2020-01-01: no log starts before it (`tracking.rs` EARLIEST). */
+const EARLIEST = 1_577_836_800
+/** `SessionLog::validate` with its sets' `LoggedSet::validate`. */
+function checkLog(b: unknown): SessionLog {
+  const log = known(b, ['id', 'workoutId', 'workoutKey', 'workoutName', 'startedAt', 'endedAt', 'entries'])
+  if (!validId(log.workoutId)) throw badRequest('bad workout id')
+  const started = log.startedAt, ended = log.endedAt
+  if (!Number.isInteger(started) || !Number.isInteger(ended)) throw badRequest('startedAt and endedAt are whole seconds')
+  if ((started as number) < EARLIEST || (started as number) > now() + 300) throw badRequest('startedAt is out of range')
+  if ((ended as number) < (started as number) || (ended as number) - (started as number) > 6 * 3600) throw badRequest('endedAt must be after startedAt, within 6 hours')
+  const entries = log.entries
+  if (!Array.isArray(entries) || !entries.length || entries.length > 64) throw badRequest('a log has 1 to 64 entries')
+  for (const raw of entries) {
+    const e = known(raw, ['exerciseId', 'block', 'sets'], 'an entry')
+    if (!validId(e.exerciseId)) throw badRequest('bad exercise id')
+    if (!uint(e.block, 255)) throw badRequest('block must be 0 to 255')
+    if (!Array.isArray(e.sets) || !e.sets.length || e.sets.length > 40) throw badRequest('an entry has 1 to 40 sets')
+    for (const set of e.sets) checkSet(set)
+  }
+  return log as unknown as SessionLog
+}
+function checkSet(raw: unknown) {
+  const x = known(raw, ['round', 'reps', 'durationSec', 'weightKg', 'platesPerSide', 'fixed', 'difficulty', 'side', 'skipped'], 'a set')
+  const has = (k: string) => x[k] !== undefined && x[k] !== null
+  if (!uint(x.round, 255) || (x.round as number) < 1 || (x.round as number) > 20) throw badRequest('round must be 1 to 20')
+  if (has('reps') && !(uint(x.reps, 65535) && (x.reps as number) <= 500)) throw badRequest('reps must be at most 500')
+  if (has('durationSec') && !(uint(x.durationSec, 65535) && (x.durationSec as number) <= 7200)) throw badRequest('duration must be at most 7200 sec')
+  const w = x.weightKg
+  if (has('weightKg') && !(typeof w === 'number' && Number.isFinite(w) && w >= 0 && w <= 500)) throw badRequest('weight must be 0 to 500 kg')
+  const plates = x.platesPerSide ?? []
+  if (!Array.isArray(plates) || plates.length > 20 || plates.some((p) => !(typeof p === 'number' && Number.isFinite(p) && p > 0 && p <= 50)))
+    throw badRequest('plates: at most 20 per side, each up to 50 kg')
+  if (has('fixed') && typeof x.fixed !== 'boolean') throw badRequest('fixed must be true or false')
+  if (x.fixed && (!has('weightKg') || plates.length)) throw badRequest('a fixed dumbbell has a weight and no plates')
+  if (has('difficulty') && !(uint(x.difficulty, 255) && (x.difficulty as number) <= 5)) throw badRequest('difficulty must be 0 to 5')
+  if (has('side') && x.side !== 'left' && x.side !== 'right') throw badRequest('side must be left or right')
+  if (has('skipped') && typeof x.skipped !== 'boolean') throw badRequest('skipped must be true or false')
+  if (!x.skipped && !has('reps') && !has('durationSec')) throw badRequest('a set needs reps or a duration')
+}
+
+/** `PlateInventory::validate`. */
+function checkInventory(b: unknown): PlateInventory {
+  const inv = known(b, ['handleKg', 'collarsKg', 'dumbbells', 'plates', 'fixed', 'updatedAt'])
+  const ok = (v: unknown, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max
+  if (!ok(inv.handleKg, 30) || !ok(inv.collarsKg, 10)) throw badRequest('handle 0–30 kg, collars 0–10 kg')
+  if (!(uint(inv.dumbbells, 255) && (inv.dumbbells as number) >= 1 && (inv.dumbbells as number) <= 4)) throw badRequest('1 to 4 dumbbells')
+  const sizes = (list: unknown, most: number, maxKg: number, maxCount: number, tooMany: string, bad: string, twice: string) => {
+    if (!Array.isArray(list)) throw badRequest(bad)
+    if (list.length > most) throw badRequest(tooMany)
+    const seen: number[] = []
+    for (const raw of list) {
+      const p = known(raw, ['kg', 'count'], 'a plate')
+      if (!ok(p.kg, maxKg) || p.kg === 0 || !uint(p.count, 65535) || (p.count as number) > maxCount) throw badRequest(bad)
+      if (seen.some((k) => Math.abs(k - (p.kg as number)) < 1e-9)) throw badRequest(twice)
+      seen.push(p.kg as number)
+    }
+  }
+  sizes(inv.plates, 12, 50, 100, 'at most 12 plate sizes', 'plates: 0–50 kg, at most 100 of each', 'each plate size at most once')
+  sizes(inv.fixed ?? [], 30, 100, 10, 'at most 30 fixed dumbbell weights', 'fixed dumbbells: 0–100 kg, at most 10 of each', 'each fixed dumbbell weight at most once')
+  return inv as unknown as PlateInventory
+}
+
+/** `Rotation::validate` (the id is the path's: a bad one is not found, as `check_id`). */
+function putRotation(s: DemoState, id: string, body: unknown): Rotations {
+  if (!validId(id)) throw notFound()
+  const input = known(body, ['name', 'order', 'pointer', 'active']) as Partial<Rotation> & { active?: boolean }
+  const name = typeof input.name === 'string' ? input.name : ''
+  if (!name.trim() || chars(name) > MAX_ROTATION_NAME || name.trim() !== name) throw badRequest(`a rotation's name is 1 to ${MAX_ROTATION_NAME} characters, without outer spaces`)
+  const order = input.order
+  if (!Array.isArray(order) || !order.length || order.length > MAX_ROTATION_LENGTH) throw badRequest(`rotation needs 1 to ${MAX_ROTATION_LENGTH} entries`)
+  const bad = order.find((w) => !s.workouts.some((x) => x.id === w))
+  if (bad !== undefined) throw badRequest(`unknown workout '${bad}'`)
   const pointer = input.pointer ?? 0
-  if (pointer < 0 || pointer >= order.length) throw badRequest('pointer is out of range')
+  if (!Number.isInteger(pointer) || pointer < 0 || pointer >= order.length) throw badRequest('pointer is out of range')
+  if (input.active !== undefined && typeof input.active !== 'boolean') throw badRequest('active must be true or false')
   const set = s.rotations
   const existing = set.rotations.findIndex((r) => r.id === id)
   if (existing < 0 && set.rotations.length >= MAX_ROTATIONS) throw badRequest(`at most ${MAX_ROTATIONS} rotations`)
-  const r: Rotation = { id, name: input.name, order, pointer }
+  const r: Rotation = { id, name, order, pointer }
   if (input.active || !set.rotations.some((x) => x.id === set.active)) set.active = id
   if (existing >= 0) set.rotations[existing] = r
   else set.rotations.push(r)
@@ -239,9 +327,12 @@ on('POST', '/auth/password', () => {
 })
 on('GET', '/preferences', (s) => s.prefs)
 // like the API: the look (both together), the goal (1–7), or both; what's left out is kept
-on('PUT', '/preferences', (s, _, b) => {
-  const goal = b?.weeklyGoal
-  if (!!b?.theme !== !!b?.accent || (!b?.theme && goal === undefined)) throw badRequest('nothing to save')
+on('PUT', '/preferences', (s, _, body) => {
+  const b = known(body, ['theme', 'accent', 'weeklyGoal']) as { theme?: string; accent?: string; weeklyGoal?: number }
+  if (b.theme !== undefined && !THEMES.includes(b.theme)) throw badRequest(`unknown variant \`${String(b.theme)}\` for theme`)
+  if (b.accent !== undefined && !ACCENT_IDS.includes(b.accent)) throw badRequest(`unknown variant \`${String(b.accent)}\` for accent`)
+  const goal = b.weeklyGoal
+  if (!!b.theme !== !!b.accent || (!b.theme && goal === undefined)) throw badRequest('nothing to save')
   if (goal !== undefined && !(Number.isInteger(goal) && goal >= 1 && goal <= 7)) throw badRequest('weeklyGoal must be 1 to 7')
   s.prefs = { ...s.prefs, ...(b.theme ? { theme: b.theme, accent: b.accent } : {}), ...(goal !== undefined ? { weeklyGoal: goal } : {}) }
   return s.prefs
@@ -349,13 +440,21 @@ on('POST', '/rotations/:id/activate', (s, [, id]) => {
   return s.rotations
 })
 
-on('GET', '/logs', (s, _, __, q) => s.logs.slice(0, Math.min(Math.max(q.has('limit') ? Number(q.get('limit')) || 1 : 100, 1), 500)))
-on('POST', '/logs', (s, _, b: SessionLog, q) => {
+on('GET', '/logs', (s, _, __, q) => {
+  const before = q.get('before') || ''
+  if (before && !/^\d{1,20}$/.test(before)) throw badRequest('before must be a log id')
+  // ids are the zero-padded start time: they sort as the API's keys do
+  const limit = q.get('limit')
+  if (limit !== null && !/^\d{1,19}$/.test(limit)) throw badRequest('limit must be a whole number')
+  const older = before ? s.logs.filter((l) => l.id < before) : s.logs
+  return older.slice(0, Math.min(Math.max(limit !== null ? Number(limit) : 100, 1), 500))
+})
+on('POST', '/logs', (s, _, body, q) => {
+  const b = checkLog(body)
   // a workout deleted during the session: the log keeps the name it was started under
   const named = (k: unknown, n: unknown) => typeof k === 'string' && typeof n === 'string' && k.trim().length >= 1 && k.length <= 3 && n.trim().length >= 1 && n.length <= 80
   const w = s.workouts.find((x) => x.id === b.workoutId) ?? (named(b.workoutKey, b.workoutName) ? { id: b.workoutId, key: b.workoutKey, name: b.workoutName } : null)
   if (!w) throw badRequest('unknown workout')
-  if (!Array.isArray(b.entries) || !b.entries.length) throw badRequest('a log has 1 to 64 entries')
   for (const e of b.entries) if (!exerciseOf(s, e.exerciseId)) throw badRequest(`unknown exercise '${e.exerciseId}'`)
   if (b.entries.reduce((n, e) => n + (Array.isArray(e.sets) ? e.sets.length : 0), 0) > MAX_LOG_SETS) throw badRequest(`a log has at most ${MAX_LOG_SETS} sets`)
   if (utf8(b) > MAX_LOG_BYTES) throw badRequest('this log is too large')
@@ -374,8 +473,8 @@ on('DELETE', '/logs/:id', (s, [, id]) => {
   return undefined
 })
 on('GET', '/equipment', (s) => ({ ...s.inventory, updatedAt: s.inventory.updatedAt ?? 0 })) // never saved: version 0
-on('PUT', '/equipment', (s, _, b: PlateInventory) => {
-  if (!(b.dumbbells >= 1 && b.dumbbells <= 4)) throw badRequest('1 to 4 dumbbells')
+on('PUT', '/equipment', (s, _, body) => {
+  const b = checkInventory(body)
   const read = s.inventory.updatedAt ?? 0
   checkBase(b, read)
   s.inventory = { ...b, plates: [...b.plates].sort((x, y) => y.kg - x.kg), fixed: b.fixed ?? [], updatedAt: nextVersion(read) }

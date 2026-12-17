@@ -102,7 +102,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-16, session 18)
+## Status (updated 2026-12-17, session 19)
 
 **Start of next session (handoff, end of session 18):**
 0. ~~The failed deploy~~ (session 19): CI timed out `infra/test/github-deploy.test.ts`'s first synth (7.3 s on the
@@ -114,9 +114,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    leaving, an equipment/workout save from a second device (409 "Changed on another device…"), reduced motion if
    it's on. Still unasked (sessions 16–17): how the motion feels (the rest's "Go", done screen, stepper roll,
    sheet drag, "This week" card).
-2. **Now: roadmap step 4, the full-codebase review, group E** (the last one; below): E1–E10 (E9's "doesn't
-   assert the POST" done in session 18). Same way: a commit, a reviewer subagent on its diff (findings fixed
-   before the commit), the full `pnpm test`. A–D are done. Then step 5 (French, see the roadmap), then phase 5.
+2. **Now: roadmap step 5, French** (see the roadmap; decisions in session 18's plan commit), then phase 5. Roadmap
+   step 4, the full-codebase review, is done (A–E). Ask the user how the bike looks now (session 19: cranks and
+   pedals layered by their leg) on the phone.
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
@@ -228,15 +228,25 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   bells from `placementFor` (split out of `figure()`) instead of 16 layouts, 5.9 → 0.09 ms; muscle regions 6.2 →
   3.1 ms (`limbSurfaceAt`/`torsoSurfaceAt`: the limb frame once, the profile once per height; hull points placed
   only when needed). Output byte-identical before/after (every built-in × 5 views × 3 depths).
-- **E. Small / tests / dead code:**
-  [ ] E1 SessionSheet delete error carries over; E2 WorkoutView duplicate fails silently; E3 ExerciseView Back can
+- **E. Small / tests / dead code** (all done, session 19, one commit, two reviewer passes, findings fixed):
+  [x] E1 SessionSheet delete error carries over; E2 WorkoutView duplicate fails silently; E3 ExerciseView Back can
   leave the app; E4 a late history load re-prefills the draft (wipes entries, resets a hold); E5 no progress glint
   at an add-on's start; E6 records only over the newest 200 logs; E7 `library.load()` can overwrite a local edit.
-  [ ] E8 demo vs API: prefs enums, `POST /logs` validation, rotation name/cap/id, equipment plates, `limit=abc`.
-  [ ] E9 tests: SessionView "saves at the end" doesn't assert the POST; no test that every seed exercise has an
-  animation; the figure audit skips gripper/bike props (`heldItems`/`bellDepth`); ui:check `workout-edit`,
-  `exercise-edit`, `menu`, `progress` lack a `sel`.
-  [ ] E10 dead: `updateWaiting` (tests only), `ANATOMY_POSE` (tests only), unused type exports.
+  [x] E8 demo vs API: prefs enums, `POST /logs` validation, rotation name/cap/id, equipment plates, `limit=abc`.
+  [x] E9 tests: every seed exercise has an animation; the figure audit covers gripper/bike props; ui:check
+  `workout-edit`, `exercise-edit`, `menu`, `progress` have a `sel`. [x] E10 dead code.
+  **Done (session 19):** E4: the set refills from a late history only if untouched (a pointerup/keydown in the set
+  panel; a touch scroll ends in pointercancel) and the timer never started. E6: `GET /logs?before=<log id>` (the
+  store's `query_last` takes a `below` bound; DynamoDB: `sk BETWEEN prefix AND bound`, the bound dropped); the web
+  loads 200, then pages of 500 in the background (`logsAll`; a failed page resumes at the next `loadLogs()`; a log
+  deleted meanwhile stays gone); the done screen's records wait for `logsAll`. E7: an `edits` counter in the library
+  (a load answered after a change here asks again; `setRotations` for a saved session's). E8: the demo checks
+  bodies as the API does (unknown fields, `validate` rules), and the API's bad `limit` is a JSON 400.
+  E9 found two real bugs: Edit on an exercise threw (`structuredClone` of the store's proxy, since phase 2) and so
+  did going back to a logged set (nested proxy): `copyData` (lib/utils) for both; the audit found the bike's cranks
+  and pedals popping round the turn: now layered by their own leg (`Bell.layer` `leg-l`/`leg-r`, by the legs'
+  depth gap). Two bike cases are EXPECTED in the audit (the far leg in 3/4, the far crank behind the seat tube).
+  axe: 44 screens clean (both looks).
 - Clean: infra and CI (no regressions since session 13; cost, CSP, OIDC, pinning, deploy gated on tests).
 
 **Session 16 (done; roadmap step 3, polish, is finished):** each task reviewed by a subagent, findings fixed.

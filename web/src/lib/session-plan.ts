@@ -23,8 +23,8 @@ export interface PlanBlock extends Omit<Block, 'items'> {
 }
 
 /** Rest before the next block when the block doesn't set one (a warm-up: time to get the dumbbells). */
-export const BLOCK_REST_SEC = 90
-export const WARMUP_REST_SEC = 30
+const BLOCK_REST_SEC = 90
+const WARMUP_REST_SEC = 30
 export const defaultRestAfter = (b: Pick<Block, 'kind'>) => (b.kind === 'warmup' ? WARMUP_REST_SEC : BLOCK_REST_SEC)
 export const restAfterOf = (b: Pick<Block, 'kind' | 'restAfterSec'>) => b.restAfterSec ?? defaultRestAfter(b)
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { ACTIVE_KEY, useTraining } from './training'
@@ -50,6 +51,61 @@ describe('training store', () => {
     await loading
     // the stale answer is dropped and asked again: the history stays whole and loaded
     expect([t.logs, loads, t.logsLoaded]).toEqual([[], 2, true])
+  })
+
+  it('loads the newest logs, then the older ones page by page; a log deleted meanwhile stays gone', async () => {
+    const { t } = setup('coach')
+    const mk = (n: number) => ({ id: String(n).padStart(12, '0'), workoutId: 'w1', workoutKey: 'A', workoutName: 'W', startedAt: n, endedAt: n + 1, entries: [] })
+    const all = Array.from({ length: 750 }, (_, i) => mk(1000 - i)) // newest first
+    const urls: string[] = []
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url)
+      if (!url.includes('/logs?')) return new Response(null, { status: 204 })
+      const q = new URL(url, 'http://x').searchParams
+      const before = q.get('before')
+      if (before) await gate // the older pages wait: the first is shown at once
+      const page = all.filter((l) => !before || l.id < before).slice(0, Number(q.get('limit')))
+      return new Response(JSON.stringify(page), { status: 200 })
+    }))
+    await t.loadLogs()
+    expect([t.logs.length, t.logsLoaded, t.logsAll]).toEqual([200, true, false])
+    await t.deleteLog(all[300]!.id) // in a page still to come
+    release()
+    await vi.waitFor(() => expect(t.logsAll).toBe(true))
+    expect(t.logs.length).toBe(749)
+    expect(t.logs.some((l) => l.id === all[300]!.id)).toBe(false)
+    expect(t.logs.map((l) => l.startedAt)).toEqual([...t.logs.map((l) => l.startedAt)].sort((a, b) => b - a))
+    expect(urls.filter((u) => u.includes('before='))).toEqual([`/api/logs?limit=500&before=${all[199]!.id}`, `/api/logs?limit=500&before=${all[699]!.id}`])
+  })
+
+  it('an older page that failed is asked for again by the next screen wanting the history', async () => {
+    const { t } = setup('coach')
+    const mk = (n: number) => ({ id: String(n).padStart(12, '0'), workoutId: 'w1', workoutKey: 'A', workoutName: 'W', startedAt: n, endedAt: n + 1, entries: [] })
+    const all = Array.from({ length: 300 }, (_, i) => mk(1000 - i))
+    let offline = true
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const q = new URL(url, 'http://x').searchParams
+      const before = q.get('before')
+      if (before && offline) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify(all.filter((l) => !before || l.id < before).slice(0, Number(q.get('limit')))), { status: 200 })
+    }))
+    await t.loadLogs()
+    await flushPromises()
+    expect([t.logs.length, t.logsAll]).toEqual([200, false])
+    offline = false
+    await t.loadLogs() // already loaded: only the rest is asked for
+    await vi.waitFor(() => expect(t.logsAll).toBe(true))
+    expect(t.logs.length).toBe(300)
+  })
+
+  it('a short history is whole at once (no older page asked for)', async () => {
+    const { t } = setup('coach')
+    mockFetch({ status: 200, body: [] })
+    await t.loadLogs()
+    expect([t.logsLoaded, t.logsAll]).toEqual([true, true])
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
   })
 
   it('a session saved before sessions had an owner still resumes', () => {

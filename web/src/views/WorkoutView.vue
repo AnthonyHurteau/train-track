@@ -151,12 +151,17 @@ async function confirmDelete() {
 }
 
 const duplicating = ref(false)
+const duplicateError = ref('')
+watch(() => props.id, () => (duplicateError.value = ''))
 async function duplicate() {
   if (!saved.value) return
   duplicating.value = true
+  duplicateError.value = ''
   try {
     const copy = await lib.createWorkout(duplicateInput(saved.value, lib.workouts.map((x) => x.key)))
     await router.push(`/workouts/${copy.id}`)
+  } catch (e) {
+    duplicateError.value = e instanceof ApiError ? e.message : 'Could not duplicate.'
   } finally {
     duplicating.value = false
   }
@@ -193,6 +198,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
         <UserMenu />
       </div>
     </nav>
+    <p v-if="duplicateError && !editing" class="-mt-2 mb-4 text-sm text-danger" role="alert">{{ duplicateError }}</p>
 
     <div v-if="!w" class="py-24 text-center text-fg-muted">
       Workout not found. <RouterLink to="/workouts" class="font-semibold text-accent-ink">Back</RouterLink>

@@ -85,7 +85,7 @@ function pushUpHands(): { dz: number } {
 }
 
 /** A push-up position with the body `e` degrees up, the hands on their spot. */
-export function pushUpPose(e: number, hands = pushUpHands()): Pose {
+function pushUpPose(e: number, hands = pushUpHands()): Pose {
   const base = at(proneBody(e))
   const floor = lowest(base, 'foot')
   const toe = (base.left.toe.z + base.right.toe.z) / 2
@@ -124,7 +124,7 @@ function plankBody(e: number, pike = 0): Pose {
   }
 }
 /** The body angle where forearms and toes both touch. */
-export function plankPose(pike = 0): Pose {
+function plankPose(pike = 0): Pose {
   const e = bisect((x) => {
     const b = at(plankBody(x, pike))
     return lowest(b, 'forearm') - lowest(b, 'foot')
@@ -155,7 +155,7 @@ function sideBody(roll: number, lift = 0): Pose {
     far: { upperArm: 0, forearm: 0, armOut: 180 - roll, forearmOut: 180 - roll },
   }
 }
-export function sidePlankPose(lift = 0): Pose {
+function sidePlankPose(lift = 0): Pose {
   const r = bisect((x) => {
     const b = at(sideBody(x, lift))
     return lowest(b, 'forearm', 'l') - lowest(b, 'foot')
@@ -196,7 +196,7 @@ const PRESS_LEGS = feetFlat(132, PRESS_TOP).near
  * The press from lockout (s = 0) to the floor (s = 1): elbows flaring out as they come down, forearms
  * upright, and the elbow never below the floor (it lands on it at the end). The legs stay put.
  */
-export function floorPressAt(s: number): Pose {
+function floorPressAt(s: number): Pose {
   const pose = (u: number): Pose => ({
     ...SUPINE,
     near: { ...PRESS_LEGS, upperArm: u, forearm: 180, armOut: 9 + 43 * s, forearmOut: 5 * (1 - s) },

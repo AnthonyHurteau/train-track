@@ -8,9 +8,6 @@
  */
 let waiting: ServiceWorker | null = null
 
-/** A new version is installed and waiting for a page change. */
-export const updateWaiting = () => waiting !== null
-
 export async function registerServiceWorker(container: ServiceWorkerContainer | undefined = navigator.serviceWorker) {
   if (!container) return
   const reg = await container.register('/sw.js')

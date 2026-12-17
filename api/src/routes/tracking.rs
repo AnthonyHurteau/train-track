@@ -8,6 +8,7 @@ use crate::model::text;
 use crate::store::{now_secs, StoreError};
 use crate::tracking::{PlateInventory, SessionLog, Tracking};
 use crate::AppState;
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get};
@@ -25,11 +26,19 @@ pub fn router() -> Router<AppState> {
 #[derive(Deserialize)]
 struct ListQuery {
     limit: Option<usize>,
+    /// A log's id: only logs older than it (the next page of a long history).
+    before: Option<String>,
 }
 
-async fn list_logs(State(s): State<AppState>, user: CurrentUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Vec<SessionLog>>> {
+async fn list_logs(State(s): State<AppState>, user: CurrentUser, q: Result<Query<ListQuery>, QueryRejection>) -> ApiResult<Json<Vec<SessionLog>>> {
+    // `limit=abc`: our JSON error, not axum's plain text
+    let Query(q) = q.map_err(|_| ApiError::BadRequest("limit must be a whole number".into()))?;
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
-    Ok(Json(Tracking::new(s.store.as_ref(), &user.username).logs(limit).await?))
+    let before = q.before.filter(|b| !b.is_empty());
+    if before.as_deref().is_some_and(|b| b.len() > 20 || !b.bytes().all(|c| c.is_ascii_digit())) {
+        return Err(ApiError::BadRequest("before must be a log id".into()));
+    }
+    Ok(Json(Tracking::new(s.store.as_ref(), &user.username).logs(limit, before.as_deref()).await?))
 }
 
 #[derive(Deserialize)]

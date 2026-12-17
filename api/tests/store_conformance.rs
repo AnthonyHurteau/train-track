@@ -72,9 +72,16 @@ async fn query_last(s: &dyn Store) {
     }
     s.put(item(json!({"pk":"A","sk":"LOG#5","ttl":1})), PutMode::Overwrite).await.unwrap(); // expired
     let sks = |v: Vec<Item>| v.iter().map(|i| i["sk"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
-    assert_eq!(sks(s.query_last("A", "LOG#", 2).await.unwrap()), ["LOG#4", "LOG#3"], "last first, live only");
-    assert_eq!(sks(s.query_last("A", "LOG#", 10).await.unwrap()), ["LOG#4", "LOG#3", "LOG#2", "LOG#1"]);
-    assert!(s.query_last("A", "LOG#", 0).await.unwrap().is_empty());
+    assert_eq!(sks(s.query_last("A", "LOG#", None, 2).await.unwrap()), ["LOG#4", "LOG#3"], "last first, live only");
+    assert_eq!(sks(s.query_last("A", "LOG#", None, 10).await.unwrap()), ["LOG#4", "LOG#3", "LOG#2", "LOG#1"]);
+    assert!(s.query_last("A", "LOG#", None, 0).await.unwrap().is_empty());
+    // the next page: strictly below the bound
+    assert_eq!(sks(s.query_last("A", "LOG#", Some("LOG#3"), 10).await.unwrap()), ["LOG#2", "LOG#1"]);
+    assert_eq!(sks(s.query_last("A", "LOG#", Some("LOG#3"), 1).await.unwrap()), ["LOG#2"]);
+    assert_eq!(sks(s.query_last("A", "LOG#", Some("LOG#9"), 10).await.unwrap()), ["LOG#4", "LOG#3", "LOG#2", "LOG#1"], "past the newest: all");
+    assert!(s.query_last("A", "LOG#", Some("LOG#1"), 10).await.unwrap().is_empty());
+    assert!(s.query_last("A", "LOG#", Some("LOG"), 10).await.unwrap().is_empty(), "a bound before the prefix");
+    assert_eq!(sks(s.query_last("A", "LOG#", Some("M"), 10).await.unwrap()).len(), 4, "a bound past the prefix");
 }
 
 async fn rejects_items_without_keys(s: &dyn Store) {

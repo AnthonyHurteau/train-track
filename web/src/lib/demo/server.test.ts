@@ -189,4 +189,49 @@ describe('demo backend', () => {
     }
     expect(made).toBeGreaterThan(40)
   })
+
+  it('as the API: refuses what it refuses (preferences, logs, rotations, equipment, the logs query)', async () => {
+    const bad = (p: Promise<unknown>) => fails(p, 400, 'bad_request')
+    // preferences: the enums, unknown fields
+    await bad(call('PUT', '/preferences', { theme: 'neon', accent: 'ember' }))
+    await bad(call('PUT', '/preferences', { theme: 'dark', accent: 'teal' }))
+    await bad(call('PUT', '/preferences', { weeklyGoal: 3, font: 'big' }))
+    expect(await call('PUT', '/preferences', { theme: 'dark', accent: 'jade' })).toMatchObject({ theme: 'dark', accent: 'jade' })
+    // a log: times, entries, sets, ids, unknown fields
+    const lib = await call<Library>('GET', '/library')
+    const w = lib.workouts[0]!.id
+    const at = Math.floor(Date.now() / 1000) - 600
+    const log = (over: Record<string, unknown> = {}, set: Record<string, unknown> = { round: 1, reps: 10 }) =>
+      ({ workoutId: w, startedAt: at, endedAt: at + 500, entries: [{ exerciseId: 'bike', block: 0, sets: [set] }], ...over })
+    await bad(call('POST', '/logs', log({ startedAt: 1000, endedAt: 1500 })))
+    await bad(call('POST', '/logs', log({ endedAt: at - 1 })))
+    await bad(call('POST', '/logs', log({ endedAt: at + 7 * 3600 })))
+    await bad(call('POST', '/logs', log({ entries: [] })))
+    await bad(call('POST', '/logs', log({ notes: 'hi' })))
+    await bad(call('POST', '/logs', log({ workoutId: 'Bad Id' })))
+    for (const set of [{ round: 0, reps: 1 }, { round: 1, reps: 501 }, { round: 1, durationSec: 7201 }, { round: 1, reps: 1, weightKg: -1 },
+      { round: 1, reps: 1, platesPerSide: [0] }, { round: 1, reps: 1, fixed: true }, { round: 1, reps: 1, difficulty: 6 }, { round: 1 },
+      { round: 1, reps: 1, side: 'up' }, { round: 1, reps: 1, tempo: 3 }])
+      await bad(call('POST', '/logs', log({}, set)))
+    await call('POST', '/logs', log({}, { round: 1, skipped: true }))
+    // a rotation: the name, the order's length, unknown workouts and fields
+    await bad(call('PUT', '/rotations/r2', { name: ' Spaced ', order: [w] }))
+    await bad(call('PUT', '/rotations/r2', { name: 'x'.repeat(41), order: [w] }))
+    await bad(call('PUT', '/rotations/r2', { name: 'Long', order: Array(15).fill(w) }))
+    await bad(call('PUT', '/rotations/r2', { name: 'Ghost', order: ['nope'] }))
+    await bad(call('PUT', '/rotations/r2', { name: 'Extra', order: [w], colour: 'red' }))
+    await fails(call('PUT', '/rotations/Bad%20Id', { name: 'Ok', order: [w] }), 404)
+    // the equipment: sizes, counts, each size once
+    const inv = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 2, count: 4 }], fixed: [] }
+    await bad(call('PUT', '/equipment', { ...inv, handleKg: 31 }))
+    await bad(call('PUT', '/equipment', { ...inv, plates: [{ kg: 0, count: 1 }] }))
+    await bad(call('PUT', '/equipment', { ...inv, plates: [{ kg: 2, count: 101 }] }))
+    await bad(call('PUT', '/equipment', { ...inv, plates: [{ kg: 2, count: 1 }, { kg: 2, count: 2 }] }))
+    await bad(call('PUT', '/equipment', { ...inv, fixed: [{ kg: 12, count: 11 }] }))
+    await bad(call('PUT', '/equipment', { ...inv, colour: 'red' }))
+    await call('PUT', '/equipment', inv)
+    // the logs query: not a number is refused, not read as 1
+    await bad(call('GET', '/logs?limit=abc'))
+    expect(await call<SessionLog[]>('GET', '/logs?limit=0')).toHaveLength(1)
+  })
 })

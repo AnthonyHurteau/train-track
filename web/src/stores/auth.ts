@@ -6,7 +6,7 @@ import { clearAlarm, forgetDevice } from '@/lib/rest-alerts'
 import { flushGoal } from '@/lib/goal'
 import { endDemo, isDemo } from '@/lib/demo'
 
-export interface Me {
+interface Me {
   username: string
   mustChangePassword: boolean
   /** May manage accounts (the Users screen). */
@@ -14,7 +14,7 @@ export interface Me {
 }
 
 /** Who was last signed in on this device: an app opened offline (or the API failing) carries on as them. */
-export const ME_KEY = 'tt-me'
+const ME_KEY = 'tt-me'
 const cached = (): Me | null => {
   try {
     const m = JSON.parse(localStorage.getItem(ME_KEY) ?? 'null')

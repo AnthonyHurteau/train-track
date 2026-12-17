@@ -105,4 +105,12 @@ describe('WorkoutView', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('block 1: unknown exercise'))
     expect(button(wrapper, 'Save').exists()).toBe(true)
   })
+
+  it('a failed duplicate says so (it used to fail silently)', async () => {
+    const { wrapper, router } = await mountAt('w1')
+    mockFetch({ status: 409, body: { error: 'conflict', message: 'At most 60 workouts' } })
+    await wrapper.find('button[aria-label="Duplicate"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toBe('At most 60 workouts'))
+    expect(router.currentRoute.value.path).toBe('/workouts/w1')
+  })
 })

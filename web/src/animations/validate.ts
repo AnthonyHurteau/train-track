@@ -7,7 +7,7 @@ import type { AnimationSpec } from '@/lib/rig'
 
 const VIEWS = ['side', 'quarter', 'rear', 'front', 'back']
 /** Keyframes in one spec, at most. */
-export const MAX_KEYFRAMES = 64
+const MAX_KEYFRAMES = 64
 /** Any angle or length, at most (degrees, or the rig's units). */
 const BIG = 1000
 

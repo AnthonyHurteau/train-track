@@ -112,6 +112,14 @@ async fn saving_a_session_advances_the_rotation_once() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(logs.as_array().unwrap().len(), 1);
     assert_eq!(logs[0]["startedAt"], t + 2000);
+    // the next page: older than the given id
+    let (s, older) = h.get(&format!("/api/logs?limit=5&before={}", logs[0]["id"].as_str().unwrap())).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(older.as_array().unwrap().iter().map(|l| l["startedAt"].clone()).collect::<Vec<_>>(), [json!(t)]);
+    assert!(h.get(&format!("/api/logs?before={t:012}")).await.1.as_array().unwrap().is_empty());
+    assert_eq!(h.get("/api/logs?before=LOG%23x").await.0, StatusCode::BAD_REQUEST);
+    let (s, v) = h.get("/api/logs?limit=abc").await;
+    assert_eq!((s, v["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")), "a JSON error, as every other: {v}");
 
     let id = format!("{t:012}");
     assert_eq!(h.call(Method::DELETE, &format!("/api/logs/{id}"), None).await.0, StatusCode::NO_CONTENT);

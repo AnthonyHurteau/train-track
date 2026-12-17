@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Session mode: one step at a time through the workout, logging sets, resting in between. */
+import { copyData } from '@/lib/utils'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useElementSize, useEventListener, usePreferredReducedMotion, useWakeLock, useWindowScroll } from '@vueuse/core'
@@ -84,6 +85,11 @@ const progress = computed(() => (t.active && t.steps.length ? Math.min(1, t.acti
 const draft = ref<LoggedSet>({ round: 1 })
 // Follows the step itself (its key), not its position: an edit on the go that moves it keeps what you entered.
 let lastIndex: number | undefined
+/**
+ * The set was touched since its draft was made (a tap or a key in it): a late history leaves it alone. A tap's
+ * pointerup: a finger that scrolls the page ends in pointercancel instead.
+ */
+let touched = false
 watch(
   () => [step.value?.key, t.logsLoaded] as const,
   ([key, loaded], prev) => {
@@ -92,8 +98,12 @@ watch(
     if (!step.value || i === undefined || (prev && prev[0] === key && prev[1] === loaded)) return
     if (lastIndex !== undefined && prev?.[0] !== key) direction.value = i >= lastIndex ? 1 : -1
     lastIndex = i
+    // the history came in late, on the same step: last time's numbers only if nothing was entered or started yet
+    // (not "the draft changed": the weight picker fills its own default in)
+    if (prev && prev[0] === key && (touched || timer.value?.started || timer.value?.running)) return
     const done = t.active!.done[i]
-    draft.value = done && !done.skipped ? structuredClone(done) : draftFor(step.value, last.value, timed.value)
+    draft.value = done && !done.skipped ? copyData(done) : draftFor(step.value, last.value, timed.value)
+    touched = false
     if (prev && prev[0] !== key) tab.value = 'set'
   },
   { immediate: true },
@@ -243,7 +253,7 @@ const logged = ref(0)
 /** How the outgoing set leaves: lifted (logged) or sideways (skip, back). */
 const exitKind = ref<'lift' | 'slide'>('slide')
 /** Where the session was when this screen opened: the progress glint is only for moves made here. */
-const shownFrom = t.active?.index ?? 0
+const shownFrom = ref(t.active?.index ?? 0)
 let loggedTimer: ReturnType<typeof setTimeout> | undefined
 onUnmounted(() => clearTimeout(loggedTimer))
 /**
@@ -344,6 +354,7 @@ watch(() => t.finished, (f) => f && !saving.value && finish(), { immediate: true
 
 function startAddon(id: string) {
   t.start(id)
+  shownFrom.value = 0 // a new session from its first set: each move is made here
   saved.value = null
   void wake.request('screen').catch(() => {})
 }
@@ -480,7 +491,7 @@ function close() {
 
             <SwipeTabs v-model="tab" :tabs="TABS" label="Set or how to" :sticky-top="stickyHeight" class="mt-3">
               <template #set>
-                <div class="space-y-3">
+                <div class="space-y-3" @pointerup.capture="touched = true" @keydown.capture="touched = true">
                   <p v-if="lastText" class="flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
                   <div v-if="hint" class="flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
                     <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent-ink" />

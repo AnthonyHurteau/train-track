@@ -48,6 +48,36 @@ describe('library store', () => {
     expect(lib.loaded).toBe(true)
   })
 
+  it('a load that started before a save made here keeps the save (asked again)', async () => {
+    const { lib } = await loaded()
+    const renamed = { ...LIB.exercises[0]!, name: 'Alpha 2', updatedAt: 99 }
+    let answer!: (r: Response) => void
+    let loads = 0
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.endsWith('/exercises/a')) return Promise.resolve(new Response(JSON.stringify(renamed), { status: 200 }))
+      // the first reload is slow and answers with the library from before; the next one is the server's now
+      if (++loads === 1) return new Promise<Response>((r) => (answer = r))
+      return Promise.resolve(new Response(JSON.stringify({ ...LIB, exercises: [renamed, LIB.exercises[1]] }), { status: 200 }))
+    }))
+    const loading = lib.load(true)
+    await lib.updateExercise('a', { ...renamed })
+    answer(new Response(JSON.stringify(LIB), { status: 200 }))
+    await loading
+    expect([lib.exerciseById.get('a')?.name, loads]).toEqual(['Alpha 2', 2])
+  })
+
+  it('rotations set from another answer (a saved session) count as a change here', async () => {
+    const { lib } = await loaded()
+    let answer!: (r: Response) => void
+    let loads = 0
+    vi.stubGlobal('fetch', vi.fn(() => (++loads === 1 ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(new Response(JSON.stringify({ ...LIB, rotations: rotations(['w1', 'w2', 'w1'], 2) }), { status: 200 })))))
+    const loading = lib.load(true)
+    lib.setRotations(rotations(['w1', 'w2', 'w1'], 2))
+    answer(new Response(JSON.stringify(LIB), { status: 200 }))
+    await loading
+    expect([lib.rotation.pointer, loads]).toEqual([2, 2])
+  })
+
   it('create/update keep lists sorted; delete removes', async () => {
     const { lib } = await loaded()
     mockFetch(

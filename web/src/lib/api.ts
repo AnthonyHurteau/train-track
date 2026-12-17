@@ -22,7 +22,7 @@ let unauthorized: (() => void) | undefined
 export const onUnauthorized = (fn: () => void) => void (unauthorized = fn)
 
 /** `keepalive`: the request outlives the page (sent as the app goes to the background). */
-export interface RequestOptions {
+interface RequestOptions {
   keepalive?: boolean
 }
 

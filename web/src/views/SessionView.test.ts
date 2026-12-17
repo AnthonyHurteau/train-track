@@ -17,7 +17,7 @@ const LAST = {
 }
 let wrapper: VueWrapper | undefined
 
-async function mountSession(blocks = [block(['press', 'push'], { rounds: 2, restSec: 60 })]) {
+async function mountSession(blocks = [block(['press', 'push'], { rounds: 2, restSec: 60 })], opts: { slowLogs?: boolean; prepare?: (t: ReturnType<typeof useTraining>) => void; fetch?: (url: string) => unknown } = {}) {
   localStorage.clear()
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -28,12 +28,23 @@ async function mountSession(blocks = [block(['press', 'push'], { rounds: 2, rest
   lib.loaded = true
   const t = useTraining()
   t.start('w1')
+  opts.prepare?.(t)
   const calls = mockFetch({ status: 200, body: [LAST] }, { status: 200, body: INV })
+  // the history answers when the test says (the inventory at once)
+  let answerLogs = () => {}
+  if (opts.slowLogs) {
+    const gate = new Promise<void>((r) => (answerLogs = r))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/logs')) await gate
+      return new Response(JSON.stringify(url.includes('/logs') ? [LAST] : INV), { status: 200 })
+    }))
+  }
+  if (opts.fetch) vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(opts.fetch!(url)), { status: 200 })))
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: Stub }, { path: '/session', component: SessionView }] })
   await router.push('/session')
   wrapper = mount(SessionView, { global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
-  return { wrapper, t, calls, router }
+  return { wrapper, t, calls, router, answerLogs }
 }
 
 const button = (w: VueWrapper, text: string) => {
@@ -302,6 +313,41 @@ describe('SessionView', () => {
     expect(wrapper.find('button[aria-label="Edit this session"] .bg-accent').exists()).toBe(true) // edited
   })
 
+  it('a history that comes in late fills an untouched set, but keeps one already changed', async () => {
+    const late = await mountSession(undefined, { slowLogs: true })
+    expect(late.wrapper.find('output').text()).not.toBe('13')
+    late.answerLogs()
+    await vi.waitFor(() => expect(late.t.logsLoaded).toBe(true))
+    await flushPromises()
+    expect(late.wrapper.find('output').text(), 'untouched: last time\'s numbers').toBe('13')
+    late.wrapper.unmount()
+
+    const { wrapper, t, answerLogs } = await mountSession(undefined, { slowLogs: true })
+    const before = Number(wrapper.find('output').text())
+    await button(wrapper, 'Increase Reps').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    answerLogs()
+    await vi.waitFor(() => expect(t.logsLoaded).toBe(true))
+    await flushPromises()
+    expect(Number(wrapper.find('output').text())).toBe(before + 1)
+  })
+
+  it('back to a logged set shows what was logged (a copy: editing it changes nothing logged yet)', async () => {
+    const { wrapper, t } = await mountSession()
+    await button(wrapper, 'Increase Reps').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const reps = wrapper.find('output').text()
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('Push-ups')
+    await button(wrapper, 'Previous set').trigger('click')
+    await flushPromises()
+    expect([wrapper.find('h1').text(), wrapper.find('output').text()]).toEqual(['Floor press', reps])
+    await button(wrapper, 'Increase Reps').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(t.active!.done[0]!.reps).toBe(Number(reps))
+  })
+
   it('an edit that only moves the current set keeps what was entered', async () => {
     const { wrapper, t } = await mountSession()
     await button(wrapper, 'Log set').trigger('click') // press 1 → now push-ups 1, step 2
@@ -336,5 +382,29 @@ describe('SessionView', () => {
     expect(JSON.parse(String(post[0]!.init.body)).entries[0].sets).toHaveLength(2)
     expect(wrapper.find('[role="status"]').element).toBe(status)
     expect(document.activeElement).toBe(wrapper.find('h1').element) // the done screen's title, said first
+  })
+
+  it('an add-on started from the done screen glints from its first set on', async () => {
+    // the screen opens on a session at its end (a reload there): it saves, then the add-on starts at set 1
+    const { wrapper, t } = await mountSession(undefined, {
+      prepare: (t) => {
+        const lib = useLibrary()
+        lib.workouts = [{ ...lib.workouts[0]!, addons: ['w2'] }, workout([block(['push'], { rounds: 3, restSec: 0 })], { id: 'w2', key: 'C', name: 'Core' })]
+        t.active!.done = { 0: { round: 1, reps: 10, weightKg: 8 }, 1: { round: 1, reps: 20 }, 2: { round: 2, reps: 9, weightKg: 8 }, 3: { round: 2, reps: 20 } }
+        t.active!.index = 4
+      },
+      fetch: (url) => (url.includes('advance') ? { log: { ...LAST, id: '2' }, rotations: rotations(['w1']) } : url.includes('/logs') ? [LAST] : INV),
+    })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Workout done'))
+    const addon = wrapper.findAll('button').find((b) => b.text().includes('Core'))!
+    await addon.trigger('click')
+    await flushPromises()
+    expect(t.active?.workoutId).toBe('w2')
+    const glint = () => wrapper.find('[role="progressbar"] span[aria-hidden="true"]')
+    expect(glint().exists()).toBe(false)
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(t.active?.index).toBe(1)
+    expect(glint().exists(), 'the bar moved on: a glint').toBe(true)
   })
 })

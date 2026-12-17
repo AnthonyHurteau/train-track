@@ -38,7 +38,7 @@ const HANG: Partial<Limbs> = { upperArm: 0, forearm: 0, armOut: 8, forearmOut: 7
  * sits on the seat, the knee below the hip-to-foot line (it drops straight down), the foot pointing back
  * with its top on the seat.
  */
-export function splitPose(lean: number, thigh: number, shin: number): Pose {
+function splitPose(lean: number, thigh: number, shin: number): Pose {
   const front: Partial<Limbs> = { thigh, shin, foot: 90, legOut: 5, shinOut: 3, footOut: 8 }
   const b = solve3({ lean, neck: -lean * 0.3, near: { ...HANG, upperArm: 0, forearm: 0, ...front } as Limbs })
   const off = rearFromFront(b.right.ankle.x)

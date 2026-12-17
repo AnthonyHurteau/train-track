@@ -27,6 +27,7 @@ describe('SessionDone', () => {
     const now = log('2', 5000, 10, 12)
     // heavier press than last time: a record; push-ups the same: none
     useTraining().logs = [log('1', 1000, 8, 12), now]
+    useTraining().logsAll = true
     const w = mount(SessionDone, { props: { log: now } })
     expect(cue.finish).toHaveBeenCalledOnce()
     // the counting digits are hidden; the value is there from the start
@@ -41,7 +42,7 @@ describe('SessionDone', () => {
     vi.useRealTimers()
   })
 
-  it('a record shown later (the history came in after the save) still gets its tap', async () => {
+  it('a record shown later (the whole history came in after the save) still gets its tap', async () => {
     vi.useFakeTimers()
     vi.mocked(buzz).mockClear()
     setActivePinia(createPinia())
@@ -53,6 +54,9 @@ describe('SessionDone', () => {
     vi.advanceTimersByTime(2000)
     expect(buzz).not.toHaveBeenCalled()
     t.logs = [log('1', 1000, 8, 12), now]
+    await flushPromises()
+    expect(w.findAll('[data-record]'), 'older pages still to come: none yet').toHaveLength(0)
+    t.logsAll = true
     await flushPromises()
     expect(w.findAll('[data-record]')).toHaveLength(1)
     vi.advanceTimersByTime(2000)

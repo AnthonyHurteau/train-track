@@ -9,9 +9,9 @@
 import type { BlockItem, Exercise, LoggedSet, PlateInventory, SessionLog } from './types'
 import { formatKg, loadOptions, pairOptions, type Load } from './plates'
 
-export type HintKind = 'plates' | 'time'
+type HintKind = 'plates' | 'time'
 
-export interface Hint {
+interface Hint {
   kind: HintKind
   text: string
   /** For `plates`: the load to switch to. */

@@ -13,7 +13,7 @@ export interface Account {
 }
 
 /** An account with the generated password, shown once. */
-export interface WithPassword {
+interface WithPassword {
   user: Account
   password: string
 }

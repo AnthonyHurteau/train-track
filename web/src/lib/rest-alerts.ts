@@ -18,7 +18,7 @@ import { isDemo } from './demo'
 export const alertsOn = ref(false)
 
 /** localStorage: the account this device's subscription was made for (another account must opt in itself). */
-export const OWNER_KEY = 'tt.push-user'
+const OWNER_KEY = 'tt.push-user'
 
 /** Leave the alert to the app itself when it's on screen this close to the end. */
 export const ON_SCREEN_MS = 3000

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** One logged session in detail, with delete. */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { difficultyColor, difficultyLabel, difficultyTextColor } from '@/lib/difficulty'
 import { Trash2 } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
@@ -28,15 +28,25 @@ const when = computed(() =>
 )
 const stats = computed(() => (props.log ? summarize(props.log.entries) : null))
 
+// Another session (or none): its own sheet, without the last one's error or confirm.
+watch(
+  () => props.log?.id,
+  () => {
+    error.value = ''
+    confirming.value = false
+  },
+)
+
 async function remove() {
   if (!props.log) return
+  const id = props.log.id
   busy.value = true
   error.value = ''
   try {
-    await training.deleteLog(props.log.id)
-    emit('close')
+    await training.deleteLog(id)
+    if (props.log?.id === id) emit('close')
   } catch {
-    error.value = 'Could not delete this session.'
+    if (props.log?.id === id) error.value = 'Could not delete this session.'
   } finally {
     busy.value = false
     confirming.value = false

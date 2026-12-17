@@ -14,7 +14,7 @@ export const DEMO_STATE_KEY = 'tt.demo.state'
 /** The demo's account name: capitalised, so no real account (lowercase only) can ever have it. */
 export const DEMO_USER = 'Demo'
 /** sessionStorage: the device's look (theme, accent) before the demo, put back on leaving it. */
-export const DEMO_LOOK_KEY = 'tt.demo.look'
+const DEMO_LOOK_KEY = 'tt.demo.look'
 /** localStorage keys of the look (`lib/theme`'s THEME_KEY, ACCENT_KEY; not imported: this file stays tiny). */
 const LOOK_KEYS = ['tt-theme', 'tt-accent']
 

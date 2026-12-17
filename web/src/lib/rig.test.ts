@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   hexSize,
-  ANATOMY_POSE, BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, figureFor, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
+  BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, figureFor, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
 import { BUILT_IN, animationFor } from '@/animations'
+
+/** A relaxed standing pose, arms a little out. */
+const ANATOMY_POSE: Pose = {
+  lean: 0,
+  neck: 0,
+  near: { upperArm: 0, forearm: 4, thigh: 0, shin: 0, foot: 90, armOut: 13, forearmOut: 9, legOut: 4, shinOut: 1, footOut: 12 },
+}
 
 const stand: Pose = { lean: 0, neck: 0, near: { upperArm: 0, forearm: 0, thigh: 0, shin: 0, foot: 90 } }
 const close = (a: number, b: number, digits = 6) => expect(a).toBeCloseTo(b, digits)

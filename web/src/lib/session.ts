@@ -40,7 +40,7 @@ export function nextInSuperset(steps: Step[], index: number): number | undefined
 }
 
 export type RoundState = 'done' | 'skipped' | 'now' | 'todo'
-export interface OverviewItem {
+interface OverviewItem {
   item: PlanItem
   /** Each round this item is in, with how it went. */
   rounds: { round: number; state: RoundState }[]
@@ -48,7 +48,7 @@ export interface OverviewItem {
   /** The step right after the current one. */
   next: boolean
 }
-export interface OverviewBlock {
+interface OverviewBlock {
   bi: number
   block: PlanBlock
   state: 'done' | 'now' | 'todo'

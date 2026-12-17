@@ -4,7 +4,7 @@ import type { Exercise, LoggedSet, SessionLog } from './types'
 /** `volume`: the session's reps × kg, summed. */
 export type Metric = 'weight' | 'reps' | 'time' | 'volume'
 
-export interface Point {
+interface Point {
   /** Epoch seconds (session start). */
   t: number
   value: number
@@ -164,9 +164,9 @@ export function formatSet(s: LoggedSet): string {
 const DAY = 86400
 
 /** How far back "the latest change" looks: the last session at least this long before the newest one. */
-export const TREND_WINDOW_DAYS = 28
+const TREND_WINDOW_DAYS = 28
 
-export interface Trend {
+interface Trend {
   delta: number
   /** Days between the baseline session and the latest one. */
   days: number
@@ -202,7 +202,7 @@ export function trendText(tr: Trend, metric: Metric): string {
   return `${sign}${amount} ${spanText(tr.days)}`
 }
 
-export interface ExerciseProgressRow {
+interface ExerciseProgressRow {
   exerciseId: string
   metric: Metric
   series: Point[]

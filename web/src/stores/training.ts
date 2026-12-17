@@ -10,7 +10,7 @@ import { useLibrary } from './library'
 import { clearAlarm } from '@/lib/rest-alerts'
 import { sessionStore } from '@/lib/demo'
 
-export interface ActiveSession {
+interface ActiveSession {
   workoutId: string
   /** Epoch seconds. */
   startedAt: number
@@ -46,11 +46,17 @@ function readActive(user: string | undefined): ActiveSession | null {
   }
 }
 
+/** The newest logs, shown at once; then the rest by pages of `PAGE` (the API's most). */
+const FIRST_PAGE = 200
+const PAGE = 500
+
 export const useTraining = defineStore('training', () => {
   const lib = useLibrary()
   const auth = useAuth()
   const logs = ref<SessionLog[]>([])
   const logsLoaded = ref(false)
+  /** Every log is in (the older pages too): records are over the whole history only then. */
+  const logsAll = ref(false)
   const inventory = ref<PlateInventory | null>(null)
   const active = ref<ActiveSession | null>(readActive(auth.me?.username))
 
@@ -89,14 +95,42 @@ export const useTraining = defineStore('training', () => {
 
   /** Counts changes made here to the logs: a load that started before one would undo it. */
   let logEdits = 0
+  /** Logs deleted here: an older page asked for before the delete mustn't bring one back. */
+  const deleted = new Set<string>()
+  /** Bumped by each load: older pages of a load replaced since are dropped. */
+  let loads = 0
   async function loadLogs(force = false) {
-    if (logsLoaded.value && !force) return
+    if (logsLoaded.value && !force) {
+      // an older page failed (offline, throttled): asked for again by the next screen that wants the history
+      if (!logsAll.value && !paging && logs.value.length) void loadOlder(logs.value.at(-1)!.id, loads)
+      return
+    }
     const before = logEdits
-    const got = await api.get<SessionLog[]>('/logs?limit=200')
+    const got = await api.get<SessionLog[]>(`/logs?limit=${FIRST_PAGE}`)
     // a save or delete made here meanwhile: this answer predates it, so ask again (the server has it now)
     if (logEdits !== before) return loadLogs(true)
     logs.value = got
     logsLoaded.value = true
+    logsAll.value = got.length < FIRST_PAGE
+    const load = ++loads // the older pages of an earlier load stop here
+    if (!logsAll.value) void loadOlder(got.at(-1)!.id, load)
+  }
+  /** The rest of the history, page by page, oldest last (a failure leaves it partial: `logsAll` stays false). */
+  let paging = false
+  async function loadOlder(after: string, load: number) {
+    paging = true
+    try {
+      for (;;) {
+        const page = await api.get<SessionLog[]>(`/logs?limit=${PAGE}&before=${encodeURIComponent(after)}`).catch(() => null)
+        if (load !== loads || !page) return
+        const known = new Set(logs.value.map((l) => l.id))
+        logs.value = [...logs.value, ...page.filter((l) => !deleted.has(l.id) && !known.has(l.id))]
+        if (page.length < PAGE) return void (logsAll.value = true)
+        after = page.at(-1)!.id
+      }
+    } finally {
+      if (load === loads) paging = false
+    }
   }
   async function loadInventory() {
     inventory.value ??= await api.get<PlateInventory>('/equipment')
@@ -186,7 +220,7 @@ export const useTraining = defineStore('training', () => {
     try {
       const res = await api.post<{ log: SessionLog; rotations: Rotations }>('/logs?advance=true', body)
       saved = res.log
-      lib.rotations = res.rotations
+      lib.setRotations(res.rotations)
     } catch (e) {
       // Already saved by an earlier attempt whose response was lost.
       if (!(e instanceof ApiError && e.status === 409)) throw e
@@ -203,11 +237,12 @@ export const useTraining = defineStore('training', () => {
   async function deleteLog(id: string) {
     await api.del(`/logs/${id}`)
     logEdits++
+    deleted.add(id)
     logs.value = logs.value.filter((l) => l.id !== id)
   }
 
   return {
-    deleteLog, logs, logsLoaded, inventory, active, workout, plan, steps, step, finished, edited, editor, applyEdit,
+    deleteLog, logs, logsLoaded, logsAll, inventory, active, workout, plan, steps, step, finished, edited, editor, applyEdit,
     loadLogs, loadInventory, saveInventory, start, logSet, skip, back, endRest, addRest, discard, finish,
   }
 })

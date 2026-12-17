@@ -11,7 +11,7 @@
 import { writeFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { BUILT_IN } from '@/animations'
-import { DEFAULT_VIEWS, bellPieces, type AnimationSpec, bells, figureFor, poseAlong, solve3, type Bell, type Figure, type Vec, type View } from '@/lib/rig'
+import { DEFAULT_VIEWS, bellDepth, bellPieces, heldItems, type AnimationSpec, figureFor, poseAlong, solve3, type Bell, type Figure, type Vec, type View } from '@/lib/rig'
 import { handOf, layers, nearSide } from '@/lib/layers'
 
 const FRAMES = 100
@@ -26,6 +26,9 @@ const EXPECTED: Record<string, string> = {
   'push-up quarter hidden leg-r': 'feet together: the far leg runs right behind the near one',
   'push-up quarter hidden arm-r': 'the far arm passes behind the chest at the bottom, its hand still on show',
   'dead-bug rear hidden leg-r': 'the extending far leg is partly behind the bent near leg, still reads clearly',
+  'bike quarter hidden leg-r': 'the far leg pedals behind the near leg and the frame, still reads clearly',
+  // not a draw-order change (the order around it holds): pointing up, the thin far crank sweeps behind the frame's tubes
+  'bike side pop bike-crank1': 'the far crank passing behind the seat tube at the top of its turn',
 }
 
 type Poly = Vec[]
@@ -96,8 +99,8 @@ function hull(pts: Vec[]): Poly {
   return [...lo.slice(0, -1), ...hi.slice(0, -1)]
 }
 
-/** A dumbbell half's silhouette: the hull of its cylinders' end circles, on screen. */
-function bellShape(fig: Figure, b: Bell, key: string, near: boolean): Shape | undefined {
+/** A prop's silhouette (a held dumbbell's near or far half; else all of it): its cylinders' end circles' hull, on screen. */
+function bellShape(fig: Figure, b: Bell, key: string, near: boolean | undefined): Shape | undefined {
   const toward = b.axis.x * fig.toViewer.x + b.axis.y * fig.toViewer.y + b.axis.z * fig.toViewer.z
   const a = b.axis
   // two unit vectors across the axis
@@ -109,7 +112,8 @@ function bellShape(fig: Figure, b: Bell, key: string, near: boolean): Shape | un
   const v = { x: a.y * u.z - a.z * u.y, y: a.z * u.x - a.x * u.z, z: a.x * u.y - a.y * u.x }
   const polys: Poly[] = []
   for (const p of bellPieces(b)) {
-    if (nearSide(p.k0, p.k1, toward) !== near) continue
+    // as FigureSvg draws it: a gripper (its own pieces) runs through the fist, all of it behind the hand
+    if (near !== undefined && (!b.pieces && nearSide(p.k0, p.k1, toward)) !== near) continue
     const pts: Vec[] = []
     for (const k of [p.k0, p.k1])
       for (let i = 0; i < 12; i++) {
@@ -135,10 +139,10 @@ export function visibility(fig: Figure, bs: Bell[]): Map<string, Seen> {
     const hand = handOf(b.key)
     for (const near of hand ? [false, true] : [true]) {
       const key = hand ? `${b.key}-${near ? 'front' : 'back'}` : b.key
-      const s = bellShape(fig, b, key, near)
+      const s = bellShape(fig, b, key, hand ? near : undefined) // not in a hand: whole
       if (!s) continue
       shapes.set(key, s)
-      draws.push({ key, depth: fig.depthOf(b.center) + 0.5, hand, half: hand ? (near ? 'front' : 'back') : undefined })
+      draws.push({ key, depth: bellDepth(b, fig), hand, half: hand ? (near ? 'front' : 'back') : undefined })
     }
   }
   const order = layers(fig.parts, draws).flatMap((l) =>
@@ -172,7 +176,7 @@ export function visibility(fig: Figure, bs: Bell[]): Map<string, Seen> {
 function limbs(m: Map<string, Seen>): Map<string, Seen> {
   const out = new Map<string, Seen>()
   for (const [k, s] of m) {
-    const name = k.replace(/^(uarm|farm|bell)-/, 'arm-')
+    const name = k.replace(/^(uarm|farm|bell)-/, 'arm-').replace(/:.*$/, '') // a gripper's spring: its hand's
     const o = out.get(name) ?? { all: 0, vis: 0, x: 0, y: 0 }
     out.set(name, { all: o.all + s.all, vis: o.vis + s.vis, x: o.x + s.x, y: o.y + s.y })
   }
@@ -185,13 +189,14 @@ function audit(id: string, spec: AnimationSpec, view: View): string[] {
   const frames: Map<string, Seen>[] = []
   for (let i = 0; i <= FRAMES; i++) {
     const fig = figureFor(spec, solve3(poseAlong(spec.keyframes, i / FRAMES)), view, { x: 114, y: 206 })
-    frames.push(visibility(fig, spec.dumbbell ? bells(fig.body, spec.dumbbell.grip, spec.dumbbell.handle) : []))
+    // everything drawn with the body: dumbbells, a gripper, the bike
+    frames.push(visibility(fig, heldItems(spec, fig.body)))
   }
   const frac = (s?: Seen) => (s && s.all ? s.vis / s.all : 0)
   for (const key of frames[0]!.keys()) {
     const v = frames.map((f) => frac(f.get(key)))
     for (let i = 1; i < v.length; i++)
-      if (Math.abs(v[i]! - v[i - 1]!) > POP) found.push(`${id} ${view}: pop    ${key} ${(v[i - 1]! * 100).toFixed(0)}% -> ${(v[i]! * 100).toFixed(0)}% at ${(i / FRAMES).toFixed(2)}`)
+      if (Math.abs(v[i]! - v[i - 1]!) > POP && !EXPECTED[`${id} ${view} pop ${key}`]) found.push(`${id} ${view}: pop    ${key} ${(v[i - 1]! * 100).toFixed(0)}% -> ${(v[i]! * 100).toFixed(0)}% at ${(i / FRAMES).toFixed(2)}`)
   }
   if (view === 'side') return found
   const ls = frames.map(limbs)
@@ -226,4 +231,13 @@ it('audits the built-in animations', { timeout: 600_000 }, () => {
 
 it('still catches a known glitch: the floor press from the feet-end 3/4 hides the far arm behind the knees', { timeout: 60_000 }, () => {
   expect(audit('floor-press', BUILT_IN['floor-press']!, 'quarter').some((f) => f.includes('hidden arm-r'))).toBe(true)
+})
+it('measures the props too: the gripper (with its hand) and the bike', () => {
+  const keys = (id: string) => {
+    const spec = BUILT_IN[id]!
+    const fig = figureFor(spec, solve3(poseAlong(spec.keyframes, 0.5)), 'front', { x: 114, y: 206 })
+    return [...limbs(visibility(fig, heldItems(spec, fig.body))).keys()]
+  }
+  expect(keys('gripper')).not.toContain(expect.stringMatching(/^bell-|:/))
+  expect(keys('bike')).toEqual(expect.arrayContaining(['bike-wheel', 'bike-saddle']))
 })

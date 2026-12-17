@@ -127,10 +127,13 @@ pub trait Store: Send + Sync + 'static {
     async fn delete(&self, pk: &str, sk: &str) -> Result<(), StoreError>;
     /// All items under `pk` whose `sk` starts with `sk_prefix`, sorted by `sk`.
     async fn query(&self, pk: &str, sk_prefix: &str) -> Result<Vec<Item>, StoreError>;
-    /// The last `limit` items of `query`, last first: reads only those (DynamoDB: a backward query with
-    /// a limit), so a long history costs the same as a short one.
-    async fn query_last(&self, pk: &str, sk_prefix: &str, limit: usize) -> Result<Vec<Item>, StoreError> {
+    /// The last `limit` items of `query` whose `sk` is below `below` (none: all), last first: reads only
+    /// those (DynamoDB: a backward query with a limit), so a long history costs the same as a short one.
+    async fn query_last(&self, pk: &str, sk_prefix: &str, below: Option<&str>, limit: usize) -> Result<Vec<Item>, StoreError> {
         let mut items = self.query(pk, sk_prefix).await?;
+        if let Some(b) = below {
+            items.retain(|i| i.get("sk").and_then(|v| v.as_str()).is_some_and(|sk| sk < b));
+        }
         items.reverse();
         items.truncate(limit);
         Ok(items)

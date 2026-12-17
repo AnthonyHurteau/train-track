@@ -58,9 +58,26 @@ describe('stationary bike', () => {
 
   it('draws the bike between the legs: frame behind the near leg, in front of the far one', () => {
     const pieces = bikePieces(solve3(bike.keyframes[0]!))
-    expect(pieces.every((p) => p.key.startsWith('bike-') && p.pieces && (p.bias !== undefined || p.layer === 'legs'))).toBe(true)
-    const crank = pieces.find((p) => p.key === 'bike-crank-1')!
-    expect(crank.bias).toBeGreaterThan(-2)
+    expect(pieces.every((p) => p.key.startsWith('bike-') && p.pieces && (p.bias !== undefined || p.layer))).toBe(true)
+    // each crank and pedal goes with the leg on its side, whatever their angle (no pop as they turn)
+    expect(pieces.filter((p) => /crank|pedal/.test(p.key)).map((p) => [p.key, p.layer])).toEqual([
+      ['bike-crank-1', 'leg-l'], ['bike-pedal-1', 'leg-l'], ['bike-crank1', 'leg-r'], ['bike-pedal1', 'leg-r'],
+    ])
+    for (const view of ['side', 'quarter', 'front'] as const)
+      for (const k of bike.keyframes) {
+        const body = solve3(k)
+        const fig = figureFor(bike, body, view, origin)
+        const order = layers(fig.parts, bikePieces(body).map((b) => ({ key: b.key, depth: bellDepth(b, fig) }))).flatMap((l) => (l.kind === 'run' ? l.parts.map((p) => p.key) : [l.key]))
+        const at = (key: string) => order.indexOf(key)
+        for (const [leg, side] of [['leg-l', -1], ['leg-r', 1]] as const) {
+          // behind its own leg (the foot on the pedal), the crank before the pedal
+          expect(at(`bike-pedal${side}`), `${view}: pedal${side} behind ${leg}`).toBeLessThan(at(leg))
+          expect(at(`bike-crank${side}`)).toBeLessThan(at(`bike-pedal${side}`))
+        }
+        // the near ones in front of the frame, the far ones behind it
+        expect(at('bike-down'), view).toBeLessThan(at('bike-crank-1'))
+        expect(at('bike-pedal1'), view).toBeLessThan(at('bike-down'))
+      }
     // the draw order, from the side, round the crank: far leg, frame, trunk and near leg
     for (const k of bike.keyframes) {
       const fig = figureFor(bike, solve3(k), 'side', origin)

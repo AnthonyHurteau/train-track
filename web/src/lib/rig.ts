@@ -180,11 +180,11 @@ export const smoothstep = (a: number, b: number, x: number) => {
 }
 const LIMB_KEYS = ['upperArm', 'forearm', 'thigh', 'shin', 'foot', 'armOut', 'forearmOut', 'legOut', 'shinOut', 'footOut', 'twist', 'wrist', 'wristDev', 'fingers'] as const
 
-export function limbsOf(p: Pose, side: 'near' | 'far'): Limbs {
+function limbsOf(p: Pose, side: 'near' | 'far'): Limbs {
   return side === 'near' ? p.near : { ...p.near, ...p.far }
 }
 
-export function lerpPose(a: Pose, b: Pose, t: number): Pose {
+function lerpPose(a: Pose, b: Pose, t: number): Pose {
   const l = (x: Limbs, y: Limbs) => {
     const out = {} as Limbs
     for (const k of LIMB_KEYS) (out as unknown as Record<string, number>)[k] = lerp(x[k] ?? 0, y[k] ?? 0, t)
@@ -206,7 +206,7 @@ export function poseAlong(frames: Pose[], u: number): Pose {
 
 // ── Skeleton ───────────────────────────────────────────────────────────────
 
-export interface Side3 {
+interface Side3 {
   shoulder: Vec3
   elbow: Vec3
   wrist: Vec3
@@ -303,7 +303,7 @@ export const worldDown = (b: Pick<Body3, 'roll'>) => toBody(b, v3(0, 1, 0))
 
 // ── Cameras ────────────────────────────────────────────────────────────────
 
-export interface P2 extends Vec {
+interface P2 extends Vec {
   /** Towards the viewer = larger. */
   d: number
 }
@@ -311,11 +311,11 @@ export interface P2 extends Vec {
 export const DEFAULT_VIEWS: View[] = ['side', 'quarter']
 export const VIEW_LABEL: Record<View, string> = { side: 'Side', quarter: '3/4', rear: '3/4', front: 'Front', back: 'Back' }
 /** The 3/4 camera's angle from the front towards the figure's left side. */
-export const QUARTER_DEG = 38
+const QUARTER_DEG = 38
 const QC = Math.cos(rad(QUARTER_DEG))
 const QS = Math.sin(rad(QUARTER_DEG))
 /** The rear 3/4 camera's angle from straight behind towards the figure's left side: nearer the side than the front 3/4, so an arm reaching back along the floor doesn't cover the head. */
-export const REAR_DEG = 58
+const REAR_DEG = 58
 const RC = Math.cos(rad(REAR_DEG))
 const RS = Math.sin(rad(REAR_DEG))
 
@@ -359,7 +359,7 @@ const TORSO: { t: number; w: number; d: number; f: number }[] = [
 ]
 
 /** Radius along a limb (t from the near joint), with `s` pushing the centre towards the limb's front. */
-export type Profile = { t: number; r: number; s?: number }[]
+type Profile = { t: number; r: number; s?: number }[]
 /**
  * Curled fingers of a fist, index (towards the thumb, +w) to little finger: how far down from the wrist
  * (`u`), across the palm (`w`), half-length along the forearm (`len`) and half-width (`r`).
@@ -671,8 +671,12 @@ export interface Bell {
   pieces?: BellPiece[]
   /** Added to its depth when layered with the body. */
   bias?: number
-  /** `legs`: layered between the far leg and the near one (the bike's frame), whatever its own depth. */
-  layer?: 'legs'
+  /**
+   * `legs`: layered between the far leg and the near one (the bike's frame), whatever its own depth;
+   * `leg-l`/`leg-r`: just behind that leg, on its side of the frame (a crank and its pedal: they turn on the
+   * leg's own side of the bike): between the frame and the near leg, or behind the far leg and the frame.
+   */
+  layer?: 'legs' | 'leg-l' | 'leg-r'
 }
 
 /**
@@ -875,8 +879,8 @@ export function pedalAt(b: Body3, crank: number, side: 1 | -1): Vec3 {
  * The bike as coaxial pieces the bell renderer draws, in the body frame: saddle, seat tube, down tube and
  * column to the handlebar, the flywheel (a disc square to the figure's side), the base, and the cranks and
  * pedals at the body's `crank` angle. The frame (in the middle) layers behind the trunk and the near leg
- * and in front of the far leg (`layer: 'legs'`); the saddle and bar behind the whole body; the near crank
- * and pedal just behind the near leg, the far ones behind everything.
+ * and in front of the far leg (`layer: 'legs'`); the saddle and bar behind the whole body; each crank and
+ * pedal just behind the leg on its side (`layer: 'leg-l'`/`'leg-r'`).
  */
 export function bikePieces(b: Body3): Bell[] {
   const floor = bikeFloor(b)
@@ -911,10 +915,12 @@ export function bikePieces(b: Body3): Bell[] {
   for (const side of [-1, 1] as const) {
     const p = pedalAt(b, side === -1 ? b.crank : b.crank + 180, side)
     const arm = side * (BIKE.pedalOut - 5)
-    const bias = side === -1 ? -0.6 : -2.4
+    // just behind its own leg (near: −x, the figure's left), the crank before the pedal: by its leg, not its
+    // own centre, which goes round and would cross the leg's depth (a pop each turn)
+    const layer = side === -1 ? 'leg-l' : 'leg-r'
     out.push(
-      tube(`crank${side}`, v3(arm, bb.y, bb.z), v3(arm, p.y, p.z), 1.4, bias),
-      tube(`pedal${side}`, v3(side * (BIKE.pedalOut - 4.5), p.y, p.z), v3(side * (BIKE.pedalOut + 4.5), p.y, p.z), 1.6, bias),
+      { ...tube(`crank${side}`, v3(arm, bb.y, bb.z), v3(arm, p.y, p.z), 1.4), layer },
+      { ...tube(`pedal${side}`, v3(side * (BIKE.pedalOut - 4.5), p.y, p.z), v3(side * (BIKE.pedalOut + 4.5), p.y, p.z), 1.6), layer },
     )
   }
   return out
@@ -1054,7 +1060,7 @@ export function floorReach(b: Body3, hands: 'fist' | 'flat' = 'fist'): number {
  * trunk and the tops of the thighs, which is what rests on a seat.
  */
 /** How far the trunk's underside (the glutes) reaches below the pelvis: on a bike saddle, only that rests. */
-export function trunkReach(b: Body3): number {
+function trunkReach(b: Body3): number {
   return Math.max(...surfaceReach(b, worldDown(b), 'fist').filter((s) => s.on === 'trunk').map((s) => s.reach))
 }
 
@@ -1181,10 +1187,19 @@ export function bellDepth(b: Bell, fig: Pick<Figure, 'parts' | 'depthOf'>): numb
     const d = fig.parts.filter((p) => p.key === 'leg-l' || p.key === 'leg-r').map((p) => p.depth)
     if (d.length === 2) return Math.min(...d) + 0.3 * Math.abs(d[0]! - d[1]!)
   }
+  if (b.layer === 'leg-l' || b.layer === 'leg-r') {
+    const own = fig.parts.find((p) => p.key === b.layer)
+    const other = fig.parts.find((p) => p.key === (b.layer === 'leg-l' ? 'leg-r' : 'leg-l'))
+    if (own && other) {
+      // the legs' depths can be close (a 3/4 view): placed by their gap, as the frame is (at 0.3 of it)
+      const d = Math.abs(own.depth - other.depth)
+      return own.depth >= other.depth ? other.depth + 0.65 * d : own.depth - 0.3 * d - 0.01
+    }
+  }
   return fig.depthOf(b.center) + 0.5 + (b.bias ?? 0)
 }
 
-export interface FigureOptions {
+interface FigureOptions {
   plant?: AnimationSpec['plant']
   pin?: AnimationSpec['pin']
   hands?: AnimationSpec['hands']
@@ -1637,9 +1652,9 @@ export function phaseDurations(t: Tempo): Record<Phase, number> {
   return { down: Math.max(0.6, t.down), pauseBottom: Math.max(0.25, t.pauseBottom), up: Math.max(0.6, t.up), pauseTop: Math.max(0.45, t.pauseTop) }
 }
 
-export const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
-export interface Frame {
+interface Frame {
   phase: Phase
   phaseT: number
   /** 0 = top pose, 1 = bottom pose (eased). */
@@ -1675,13 +1690,6 @@ export function effort(f: Frame): number {
     default:
       return 0.35
   }
-}
-
-/** Relaxed standing pose for the muscle map. */
-export const ANATOMY_POSE: Pose = {
-  lean: 0,
-  neck: 0,
-  near: { upperArm: 0, forearm: 4, thigh: 0, shin: 0, foot: 90, armOut: 13, forearmOut: 9, legOut: 4, shinOut: 1, footOut: 12 },
 }
 
 /** The standing figure's frame; `frameBox` grows it (same shape) when a movement reaches outside. */

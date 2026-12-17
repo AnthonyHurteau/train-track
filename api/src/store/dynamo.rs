@@ -217,19 +217,30 @@ impl Store for DynamoStore {
         Ok(items)
     }
 
-    async fn query_last(&self, pk: &str, sk_prefix: &str, limit: usize) -> Result<Vec<Item>, StoreError> {
+    async fn query_last(&self, pk: &str, sk_prefix: &str, below: Option<&str>, limit: usize) -> Result<Vec<Item>, StoreError> {
         let now = now_secs();
         let mut items = Vec::new();
         let mut start: Option<HashMap<String, AttributeValue>> = None;
-        // page by page, backwards, until `limit` live items (expired ones not yet swept by TTL are skipped)
+        // page by page, backwards, until `limit` live items (expired ones not yet swept by TTL are skipped).
+        // Below a bound under the prefix: `begins_with` can't go with `<`, so BETWEEN the prefix and the bound,
+        // the bound itself dropped. A bound past the whole prefix leaves it all; one before it, nothing.
+        if below.is_some_and(|b| b <= sk_prefix) {
+            return Ok(Vec::new());
+        }
+        let bounded = below.filter(|b| b.starts_with(sk_prefix));
+        let key = if bounded.is_some() { "pk = :pk AND sk BETWEEN :sk AND :below" } else { "pk = :pk AND begins_with(sk, :sk)" };
         while items.len() < limit {
-            let page = self
+            let mut q = self
                 .client
                 .query()
                 .table_name(&self.table)
-                .key_condition_expression("pk = :pk AND begins_with(sk, :sk)")
+                .key_condition_expression(key)
                 .expression_attribute_values(":pk", AttributeValue::S(pk.into()))
-                .expression_attribute_values(":sk", AttributeValue::S(sk_prefix.into()))
+                .expression_attribute_values(":sk", AttributeValue::S(sk_prefix.into()));
+            if let Some(b) = bounded {
+                q = q.expression_attribute_values(":below", AttributeValue::S(b.into()));
+            }
+            let page = q
                 .scan_index_forward(false)
                 .limit(i32::try_from(limit - items.len()).unwrap_or(i32::MAX))
                 .set_exclusive_start_key(start.take())
@@ -239,7 +250,8 @@ impl Store for DynamoStore {
                 .context("dynamodb query")?;
             for attrs in page.items.unwrap_or_default() {
                 let item = from_attrs(attrs)?;
-                if !is_expired(&item, now) {
+                let at_bound = bounded.is_some_and(|b| item.get("sk").and_then(|v| v.as_str()) == Some(b));
+                if !at_bound && !is_expired(&item, now) {
                     items.push(item);
                 }
             }

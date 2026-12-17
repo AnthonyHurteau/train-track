@@ -23,18 +23,28 @@ export const useLibrary = defineStore('library', () => {
     return workouts.value.filter((w) => w.blocks.some((b) => b.items.some((i) => i.exerciseId === exerciseId)))
   }
 
+  /** Counts changes made here: a load that started before one would undo it. */
+  let edits = 0
   /** Loads once; later calls reuse the result unless `force`. */
   function load(force = false): Promise<void> {
     if (loaded.value && !force) return Promise.resolve()
-    inflight ??= api
-      .get<Library>('/library')
-      .then((lib) => {
-        exercises.value = lib.exercises
-        workouts.value = lib.workouts
-        rotations.value = lib.rotations
-        loaded.value = true
-      })
-      .finally(() => (inflight = null))
+    inflight ??= (async () => {
+      try {
+        for (;;) {
+          const before = edits
+          const lib = await api.get<Library>('/library')
+          // a save here answered meanwhile: this answer may predate it, so ask again (the server has it now)
+          if (edits !== before) continue
+          exercises.value = lib.exercises
+          workouts.value = lib.workouts
+          rotations.value = lib.rotations
+          loaded.value = true
+          return
+        }
+      } finally {
+        inflight = null
+      }
+    })()
     return inflight
   }
 
@@ -46,6 +56,7 @@ export const useLibrary = defineStore('library', () => {
 
   async function createExercise(input: ExerciseInput) {
     const e = await api.post<Exercise>('/exercises', input)
+    edits++
     exercises.value = upsert(exercises.value, e, byName)
     return e
   }
@@ -55,6 +66,7 @@ export const useLibrary = defineStore('library', () => {
    */
   async function updateExercise(id: string, input: ExerciseInput, base?: number) {
     const e = await reloadIfStale(api.put<Exercise>(`/exercises/${id}`, base === undefined ? input : { ...input, updatedAt: base }))
+    edits++
     exercises.value = upsert(exercises.value, e, byName)
     return e
   }
@@ -68,28 +80,33 @@ export const useLibrary = defineStore('library', () => {
   }
   async function deleteExercise(id: string) {
     await api.del(`/exercises/${id}`)
+    edits++
     exercises.value = exercises.value.filter((e) => e.id !== id)
   }
   /** Undo this user's edits to a built-in exercise. */
   async function resetExercise(id: string) {
     const e = await api.del<Exercise>(`/exercises/${id}/edits`)
+    edits++
     exercises.value = upsert(exercises.value, e, byName)
     return e
   }
 
   async function createWorkout(input: WorkoutInput) {
     const w = await api.post<Workout>('/workouts', input)
+    edits++
     workouts.value = upsert(workouts.value, w, byKey)
     return w
   }
   /** `base`: as for `updateExercise`. */
   async function updateWorkout(id: string, input: WorkoutInput, base?: number) {
     const w = await reloadIfStale(api.put<Workout>(`/workouts/${id}`, base === undefined ? input : { ...input, updatedAt: base }))
+    edits++
     workouts.value = upsert(workouts.value, w, byKey)
     return w
   }
   async function deleteWorkout(id: string) {
     await api.del(`/workouts/${id}`)
+    edits++
     workouts.value = workouts.value.filter((w) => w.id !== id)
   }
 
@@ -101,6 +118,7 @@ export const useLibrary = defineStore('library', () => {
   async function rotationCall(req: () => Promise<Rotations>): Promise<void> {
     const seq = ++rotationSeq
     const set = await req()
+    edits++
     if (seq === rotationSeq) rotations.value = set
   }
   /** Creates or replaces one rotation (`active`: make it the active one). */
@@ -110,6 +128,11 @@ export const useLibrary = defineStore('library', () => {
   }
   function deleteRotation(id: string) {
     return rotationCall(() => api.del<Rotations>(`/rotations/${id}`))
+  }
+  /** The rotations as the server answered another call (a saved session moves the pointer on). */
+  function setRotations(r: Rotations) {
+    edits++
+    rotations.value = r
   }
   /** Switches the active rotation at once; back if the save fails (rethrown). */
   async function setActiveRotation(id: string) {
@@ -127,6 +150,6 @@ export const useLibrary = defineStore('library', () => {
   return {
     exercises, workouts, rotations, rotation, loaded, exerciseById, workoutById, nextWorkout, usedIn, load,
     createExercise, updateExercise, deleteExercise,
-    resetExercise, createWorkout, updateWorkout, deleteWorkout, saveRotation, deleteRotation, setActiveRotation,
+    resetExercise, createWorkout, updateWorkout, deleteWorkout, saveRotation, deleteRotation, setActiveRotation, setRotations,
   }
 })

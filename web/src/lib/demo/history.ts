@@ -55,7 +55,7 @@ interface Lift {
   topped: boolean
 }
 
-export interface HistoryInput {
+interface HistoryInput {
   workouts: Workout[]
   exercises: Exercise[]
   rotation: Rotation

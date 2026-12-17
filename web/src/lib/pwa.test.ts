@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { _reset, registerServiceWorker, takeUpdate, updateWaiting } from './pwa'
+import { _reset, registerServiceWorker, takeUpdate } from './pwa'
 
 class FakeTarget {
   private handlers = new Map<string, Set<() => void>>()
@@ -32,6 +32,13 @@ function setup({ controller = true, waiting = null as FakeWorker | null } = {}) 
   return { reg, container: container as unknown as ServiceWorkerContainer & FakeTarget, raw: container }
 }
 
+/** Whether an update was waiting: taken (the page load it starts is done at once: its fallback timer then does nothing). */
+function waiting(container: ServiceWorkerContainer & FakeTarget) {
+  const taken = takeUpdate('/', container)
+  container.emit('controllerchange')
+  return taken
+}
+
 describe('pwa updates', () => {
   let assign: ReturnType<typeof vi.fn>
   beforeEach(() => {
@@ -53,15 +60,15 @@ describe('pwa updates', () => {
     const w = new FakeWorker()
     reg.installing = w
     reg.emit('updatefound')
-    expect(updateWaiting()).toBe(false)
+    expect(waiting(container)).toBe(false)
     w.become('installed')
-    expect(updateWaiting()).toBe(true)
+    expect(waiting(container)).toBe(true)
   })
 
   it('a version already waiting at load counts too', async () => {
     const { container } = setup({ waiting: new FakeWorker('installed') })
     await registerServiceWorker(container)
-    expect(updateWaiting()).toBe(true)
+    expect(waiting(container)).toBe(true)
   })
 
   it('the first install is not an update', async () => {
@@ -71,7 +78,7 @@ describe('pwa updates', () => {
     reg.installing = w
     reg.emit('updatefound')
     w.become('installed')
-    expect(updateWaiting()).toBe(false)
+    expect(waiting(container)).toBe(false)
   })
 
   it('checks for a deploy when the app comes back to the foreground', async () => {
@@ -97,7 +104,7 @@ describe('pwa updates', () => {
     expect(assign).not.toHaveBeenCalled()
     container.emit('controllerchange')
     expect(assign).toHaveBeenCalledExactlyOnceWith('/history?tab=progress')
-    expect(updateWaiting()).toBe(false)
+    expect(waiting(container), 'taken once').toBe(false)
   })
 
   it('loads the page anyway if the new version never takes over', async () => {

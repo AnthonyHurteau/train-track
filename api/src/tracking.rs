@@ -236,8 +236,10 @@ impl<'a> Tracking<'a> {
     }
 
     /// Newest first.
-    pub async fn logs(&self, limit: usize) -> Result<Vec<SessionLog>, StoreError> {
-        self.store.query_last(&self.pk, LOG_PREFIX, limit).await?.into_iter().map(from_item).collect()
+    /// The newest `limit` logs, newest first; with `before` (a log's id), only older ones: the next page.
+    pub async fn logs(&self, limit: usize, before: Option<&str>) -> Result<Vec<SessionLog>, StoreError> {
+        let below = before.map(|id| format!("{LOG_PREFIX}{id}"));
+        self.store.query_last(&self.pk, LOG_PREFIX, below.as_deref(), limit).await?.into_iter().map(from_item).collect()
     }
 
     pub async fn put_log(&self, log: &SessionLog) -> Result<(), StoreError> {
@@ -390,9 +392,12 @@ mod tests {
             l.id = format!("{:012}", l.started_at);
             t.put_log(&l).await.unwrap();
         }
-        let logs = t.logs(2).await.unwrap();
+        let logs = t.logs(2, None).await.unwrap();
         assert_eq!(logs.len(), 2);
         assert!(logs[0].started_at > logs[1].started_at);
+        let older = t.logs(10, Some(&logs[1].id)).await.unwrap();
+        assert_eq!(older.len(), 1, "the next page: older than the last one shown");
+        assert!(older[0].started_at < logs[1].started_at);
         assert!(matches!(t.put_log(&logs[0]).await, Err(StoreError::ConditionFailed)));
         assert!(t.delete_log(&logs[0].id).await.unwrap());
         assert!(!t.delete_log(&logs[0].id).await.unwrap());

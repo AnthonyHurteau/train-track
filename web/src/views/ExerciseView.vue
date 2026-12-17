@@ -126,12 +126,14 @@ async function confirmReset() {
     resetError.value = e instanceof ApiError ? e.message : 'Could not reset.'
   }
 }
+// opened by a link from outside (or a reload of the first page): no page of ours to go back to
+const back = () => (window.history.state?.back ? router.back() : router.replace('/exercises'))
 </script>
 
 <template>
   <main class="mx-auto max-w-lg px-5 pt-4" :class="editing ? 'pb-36' : 'pb-16'">
     <nav class="mb-4 flex items-center justify-between">
-      <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back" @click="router.back()">
+      <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back" @click="back">
         <ArrowLeft class="size-5" />
       </button>
       <div class="flex items-center gap-2">
