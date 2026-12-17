@@ -105,6 +105,14 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 ## Status (updated 2026-12-16, session 18)
 
 **Start of next session (handoff, end of session 18):**
+0. **First: the last deploy failed at `pnpm test`** (seen by the user at the end of session 18; not looked into
+   yet: `gh` couldn't reach GitHub from the sandbox). Read the failed run (`gh run list --workflow deploy.yml`,
+   `gh run view <id> --log-failed`; outside the sandbox if the TLS check fails), fix, `pnpm test` green locally,
+   commit; the user pushes. Locally every `pnpm test` passed in session 18, so suspect what differs in CI: a
+   test that leans on timing under load (session 18 had one: the goal's hash, now waited for), the machine
+   (Linux, fewer cores: the 4 MiB library-cap test runs ~7 s in debug and the figure audit), offline Cargo
+   (`futures-util` is a new dependency), or a clean checkout (a file present here but not committed). Nothing
+   else is deployed until it's green.
 1. **Pushes are the user's**: commit only, never `git push`; say when it's ready to push. The user pushed all of
    session 18 at its end (`d844c97`, `3270310`, `b0b2976`, `8e62973` + this plan commit): ask if the deploy went
    green. No infra change in session 18. Worth a look once deployed, on the Android phone: a side plank (the
