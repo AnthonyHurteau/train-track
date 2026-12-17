@@ -117,7 +117,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    subagent on its diff (findings fixed before the commit), the full `pnpm test`. **A done; B mostly done** (B1–B14
    and the A1 leftover, see the notes under B). **Next: B15–B19** (caps on own exercises/workouts and log size,
    push 401/403 as gone + sends vs the worker's timeout, dead code), then C (a11y/motion), D (perf, animation
-   validation), E (small/tests/dead code). Then phase 5. (Session 18: B15–B19 and C done; next: D.)
+   validation), E (small/tests/dead code). Then phase 5. (Session 18: B15–B19, C and D done; next: E.)
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
@@ -221,8 +221,14 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   `aria-disabled`, kept focusable. Alerts refused: focus to the note that replaces the switch. axe: 44 clean
   (one earlier run flagged 2 screens, unseen, not reproduced in two reruns). E9's "doesn't assert the POST": done.
 - **D. Perf / phase-5 prep:**
-  [ ] D1 the How-to animation: ~12 ms a frame on desktop (trail lays out the figure 16×, muscle regions rebuilt).
-  [ ] D2 a malformed custom animation crashes ExerciseStage: validate keyframes (web `animationFor` + Rust).
+  [x] D1 the How-to animation: ~12 ms a frame on desktop (trail lays out the figure 16×, muscle regions rebuilt).
+  [x] D2 a malformed custom animation crashes ExerciseStage: validate keyframes (web `animationFor` + Rust).
+  **Done (session 18):** D2: `animations/validate.ts` `isAnimationSpec` (a bad one: the built-in is drawn) and
+  `model.rs` `animation_spec` (refused on save), the same rules (every field the renderer reads, enums, bounds
+  ±1000, 1–64 keyframes, unique views; unknown fields kept); demo twin. D1 (node, per frame): the trail places the
+  bells from `placementFor` (split out of `figure()`) instead of 16 layouts, 5.9 → 0.09 ms; muscle regions 6.2 →
+  3.1 ms (`limbSurfaceAt`/`torsoSurfaceAt`: the limb frame once, the profile once per height; hull points placed
+  only when needed). Output byte-identical before/after (every built-in × 5 views × 3 depths).
 - **E. Small / tests / dead code:**
   [ ] E1 SessionSheet delete error carries over; E2 WorkoutView duplicate fails silently; E3 ExerciseView Back can
   leave the app; E4 a late history load re-prefills the draft (wipes entries, resets a hold); E5 no progress glint

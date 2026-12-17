@@ -251,6 +251,54 @@ fn unique<T: Ord + Copy>(v: &[T]) -> bool {
     s.windows(2).all(|w| w[0] != w[1])
 }
 
+/// Keyframes in one animation, at most.
+pub const MAX_KEYFRAMES: usize = 64;
+
+/// Whether an exercise's own animation is a spec the web renderer can draw: the same rules as
+/// `web/src/animations/validate.ts` (unknown fields are left alone).
+pub fn animation_spec(v: &Value) -> bool {
+    const BIG: f64 = 1000.0;
+    let num = |v: Option<&Value>, lo: f64, hi: f64| v.and_then(Value::as_f64).is_some_and(|n| n.is_finite() && (lo..=hi).contains(&n));
+    let n = |v: Option<&Value>| num(v, -BIG, BIG);
+    let opt = |v: Option<&Value>, ok: &dyn Fn(Option<&Value>) -> bool| v.is_none() || ok(v);
+    let one_of = |list: &'static [&'static str]| move |v: Option<&Value>| v.and_then(Value::as_str).is_some_and(|s| list.contains(&s));
+    let boolean = |v: Option<&Value>| v.is_some_and(Value::is_boolean);
+    let limbs = |v: Option<&Value>, partial: bool| {
+        let Some(m) = v.and_then(Value::as_object) else { return false };
+        ["upperArm", "forearm", "thigh", "shin", "foot"].iter().all(|k| if partial { opt(m.get(*k), &n) } else { n(m.get(*k)) })
+            && ["armOut", "forearmOut", "legOut", "shinOut", "footOut", "twist", "wrist", "wristDev"].iter().all(|k| opt(m.get(*k), &n))
+            && opt(m.get("fingers"), &|f| num(f, 0.0, 1.0))
+    };
+    let pose = |p: &Value| {
+        let Some(m) = p.as_object() else { return false };
+        n(m.get("lean")) && n(m.get("neck")) && limbs(m.get("near"), false) && opt(m.get("far"), &|f| limbs(f, true))
+            && opt(m.get("roll"), &n) && opt(m.get("crank"), &n)
+    };
+    let Some(m) = v.as_object() else { return false };
+    let Some(k) = m.get("keyframes").and_then(Value::as_array) else { return false };
+    const VIEWS: &[&str] = &["side", "quarter", "rear", "front", "back"];
+    (1..=MAX_KEYFRAMES).contains(&k.len())
+        && k.iter().all(pose)
+        && one_of(&["feet", "pelvis", "floor"])(m.get("anchor"))
+        && opt(m.get("views"), &|vs| vs.and_then(Value::as_array).is_some_and(|a| !a.is_empty() && a.len() <= VIEWS.len() && a.iter().all(|x| one_of(VIEWS)(Some(x))) && a.iter().enumerate().all(|(i, x)| !a[..i].contains(x))))
+        && opt(m.get("pin"), &one_of(&["pelvis", "feet", "hands"]))
+        && opt(m.get("hands"), &one_of(&["fist", "flat"]))
+        && opt(m.get("plant"), &one_of(&["both", "near", "far"]))
+        && opt(m.get("dumbbell"), &|d| d.and_then(Value::as_object).is_some_and(|d| one_of(&["goblet", "pair", "near"])(d.get("grip")) && opt(d.get("handle"), &one_of(&["across", "neutral", "end"]))))
+        && opt(m.get("chair"), &|c| c.and_then(Value::as_object).is_some_and(|c| {
+            c.get("at").and_then(Value::as_object).is_some_and(|at| n(at.get("z")) && opt(at.get("x"), &n))
+                && opt(c.get("facing"), &n) && opt(c.get("height"), &|h| num(h, 1.0, BIG))
+        }))
+        && opt(m.get("frame"), &one_of(&["body", "hands"]))
+        && opt(m.get("gripper"), &boolean)
+        && opt(m.get("bike"), &boolean)
+        && opt(m.get("loop"), &|l| num(l, 0.2, 60.0))
+        && opt(m.get("tempo"), &|t| t.and_then(Value::as_object).is_some_and(|t| {
+            ["down", "pauseBottom", "up", "pauseTop"].iter().all(|p| num(t.get(*p), 0.0, 10.0))
+                && t["down"].as_f64().unwrap_or(0.0) + t["up"].as_f64().unwrap_or(0.0) >= 0.1
+        }))
+}
+
 impl Exercise {
     pub fn validate(&self) -> Result<(), String> {
         text("name", &self.name, 1, 80)?;
@@ -269,11 +317,11 @@ impl Exercise {
             return Err("muscles: each muscle at most once".into());
         }
         if let Some(a) = &self.animation {
-            if !a.is_object() {
-                return Err("animation must be an object".into());
-            }
             if serde_json::to_vec(a).map_or(true, |b| b.len() > MAX_ANIMATION_BYTES) {
                 return Err("animation is too large".into());
+            }
+            if !animation_spec(a) {
+                return Err("animation isn't a spec the app can draw (see AnimationSpec in web/src/lib/rig.ts)".into());
             }
         }
         Ok(())
@@ -477,7 +525,8 @@ mod tests {
             json!({"cues": vec!["c"; 9]}),
             json!({"cues": [""]}),
             json!({"animation": [1, 2]}),
-            json!({"animation": {"blob": "x".repeat(MAX_ANIMATION_BYTES)}}),
+            json!({"animation": {"anchor": "feet", "keyframes": [{"lean": 0, "neck": 0, "near": {"upperArm": 0, "forearm": 0, "thigh": 0, "shin": 0, "foot": 0}}], "note": "x".repeat(MAX_ANIMATION_BYTES)}}),
+            json!({"animation": {"blob": "small but not a spec"}}),
         ];
         for patch in cases {
             let mut v = base();
@@ -619,5 +668,30 @@ mod tests {
     fn ids() {
         assert!(valid_id("goblet-squat") && valid_id("3f2a9c"));
         assert!(!valid_id("") && !valid_id("A") && !valid_id("a/b") && !valid_id(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn custom_animations_must_be_drawable() {
+        let pose = json!({"lean": 12, "neck": -5, "near": {"upperArm": 10, "forearm": 80, "thigh": 90, "shin": -90, "foot": 0, "twist": 30, "fingers": 0.5},
+            "far": {"thigh": 80}, "roll": 75, "crank": 180});
+        let full = json!({"views": ["side", "front"], "anchor": "pelvis", "pin": "pelvis", "hands": "flat", "plant": "near",
+            "dumbbell": {"grip": "pair", "handle": "neutral"}, "chair": {"at": {"x": 0, "z": 20}, "facing": 180, "height": 45},
+            "frame": "body", "gripper": false, "bike": false, "loop": 2, "keyframes": [pose.clone(), pose.clone()],
+            "tempo": {"down": 2, "pauseBottom": 0, "up": 1, "pauseTop": 0}, "extra": "kept"});
+        assert!(animation_spec(&full));
+        let broken = |path: &str, v: Value| {
+            let mut s = full.clone();
+            *s.pointer_mut(path).unwrap() = v;
+            animation_spec(&s)
+        };
+        for (path, v) in [("/keyframes", json!([])), ("/keyframes/0", json!({})), ("/keyframes/0/near/thigh", json!("x")),
+            ("/keyframes/0/lean", json!(1e9)), ("/keyframes/0/near/fingers", json!(2)), ("/anchor", json!("head")),
+            ("/views", json!(["top"])), ("/views", json!([])), ("/views", json!(["side", "side"])), ("/dumbbell", json!({"grip": "one"})), ("/chair/at", json!({"x": 1})),
+            ("/loop", json!(0)), ("/tempo", json!({"down": 1, "up": 1})), ("/gripper", json!("yes"))] {
+            assert!(!broken(path, v.clone()), "{path} = {v}");
+        }
+        let mut many = full.clone();
+        many["keyframes"] = json!(vec![pose; MAX_KEYFRAMES + 1]);
+        assert!(!animation_spec(&many));
     }
 }

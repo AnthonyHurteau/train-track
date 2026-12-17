@@ -59,6 +59,11 @@ impl H {
     }
 }
 
+/// A custom animation the app can draw, padded to about `pad`'s size (an unknown field is kept).
+fn spec(pad: &str) -> Value {
+    json!({"anchor": "feet", "keyframes": [{"lean": 0, "neck": 0, "near": {"upperArm": 0, "forearm": 0, "thigh": 0, "shin": 0, "foot": 0}}], "note": pad})
+}
+
 fn new_exercise() -> Value {
     json!({"name": "Zottman curl", "muscles": {"main": ["biceps"], "helps": ["forearmExtensors"]},
            "tracking": "reps", "equipment": "dumbbell", "cues": ["Rotate at the top"]})
@@ -415,7 +420,7 @@ async fn the_library_is_capped_so_it_always_fits_one_response() {
     // the size: exercises with the largest custom animation, until the library would pass the budget
     let h = H::new().await;
     let mut big = new_exercise();
-    big["animation"] = json!({"blob": "x".repeat(60 * 1024)});
+    big["animation"] = spec(&"x".repeat(60 * 1024));
     let mut made = 0;
     let refused = loop {
         let (s, v) = h.call(Method::POST, "/api/exercises", Some(big.clone())).await;
@@ -431,7 +436,7 @@ async fn the_library_is_capped_so_it_always_fits_one_response() {
     assert!(size <= LIBRARY_BUDGET && size > LIBRARY_BUDGET - 64 * 1024, "{size}");
     // a bigger edit of a built-in is refused; replacing one with a smaller version still goes through
     let (_, mut curl) = h.get("/api/exercises/hammer-curl").await;
-    curl["animation"] = json!({"blob": "y".repeat(63 * 1024)});
+    curl["animation"] = spec(&"y".repeat(63 * 1024));
     assert_eq!(h.call(Method::PUT, "/api/exercises/hammer-curl", Some(curl)).await.0, StatusCode::BAD_REQUEST);
     let (_, ex) = h.get("/api/exercises").await;
     let own = ex.as_array().unwrap().iter().find(|e| e.get("builtIn").is_none()).unwrap().clone();
@@ -444,10 +449,10 @@ async fn the_library_is_capped_so_it_always_fits_one_response() {
     h.state.store.put(item, PutMode::Overwrite).await.unwrap();
     let own_uri = format!("/api/exercises/{}", own["id"].as_str().unwrap());
     let mut bigger = own.clone();
-    bigger["animation"] = json!({"blob": "z".repeat(61 * 1024)});
+    bigger["animation"] = spec(&"z".repeat(61 * 1024));
     assert_eq!(h.call(Method::PUT, &own_uri, Some(bigger)).await.0, StatusCode::BAD_REQUEST, "growing: refused");
     let mut small = own.clone();
-    small["animation"] = json!({"blob": "s".repeat(20 * 1024)});
+    small["animation"] = spec(&"s".repeat(20 * 1024));
     assert_eq!(h.call(Method::PUT, &own_uri, Some(small)).await.0, StatusCode::OK, "shrinking: allowed");
 
     // the counts

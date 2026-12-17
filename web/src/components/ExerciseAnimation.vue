@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useElementVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import FigureSvg from './FigureSvg.vue'
 import { useClock } from '@/lib/clock'
-import { PHASES, bells, effort, heldItems, figureFor, frameBox, frameAt, loopFrame, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
+import { PHASES, bells, effort, heldItems, figureFor, placementFor, frameBox, frameAt, loopFrame, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
 import type { Muscle, Tempo } from '@/lib/types'
 
 const props = withDefaults(
@@ -71,8 +71,10 @@ const trails = computed(() => {
   if (!db || props.at !== undefined || reduced.value === 'reduce') return []
   const pts: Vec[][] = []
   for (let i = 0; i < 16; i++) {
-    const f = layout(seconds.value - i * 0.035)
-    bells(f.body, db.grip, db.handle, props.plates, props.fixedKg).forEach((b, j) => (pts[j] ??= []).push(f.place(b.center)))
+    // only where the bells were: the body posed and placed, not laid out (16 layouts a frame cost ~6 ms)
+    const body = solve3(poseAlong(props.spec.keyframes, frameOf(seconds.value - i * 0.035).depth))
+    const { place } = placementFor(props.spec, body, props.view, ORIGIN.value)
+    bells(body, db.grip, db.handle, props.plates, props.fixedKg).forEach((b, j) => (pts[j] ??= []).push(place(b.center)))
   }
   return pts
     .filter((p) => Math.hypot(p[0]!.x - p.at(-1)!.x, p[0]!.y - p.at(-1)!.y) >= 1.5)

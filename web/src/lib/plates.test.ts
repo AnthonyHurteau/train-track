@@ -74,7 +74,8 @@ describe('dumbbellsUsed', () => {
   })
 
   it("prefers the exercise's own animation", () => {
-    const own = { anchor: 'feet', keyframes: [{}], dumbbell: { grip: 'near' } }
+    const pose = { lean: 0, neck: 0, near: { upperArm: 0, forearm: 0, thigh: 0, shin: 0, foot: 0 } }
+    const own = { anchor: 'feet', keyframes: [pose], dumbbell: { grip: 'near' } }
     expect(dumbbellsUsed(ex('biceps-curl', own))).toBe(1)
     expect(dumbbellsUsed(ex('one-arm-row', { ...own, dumbbell: { grip: 'pair' } }))).toBe(2)
   })

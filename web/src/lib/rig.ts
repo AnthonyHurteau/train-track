@@ -388,16 +388,30 @@ function limbFront(u: Vec3): Vec3 {
   return len(n) < 0.15 ? v3(0, 0, 1) : norm(n)
 }
 
-/** Surface point of a limb a→b at t, angle phi around it (0 = front, 90 = outer side, 180 = back). */
-function limbSurface(a: Vec3, b: Vec3, prof: Profile, t: number, phi: number, side: 1 | -1) {
+/**
+ * A limb a→b's surface as a function of (t, phi): the point at t, angle phi around it (0 = front, 90 =
+ * outer side, 180 = back). Its frame is worked out once, the profile once per height
+ * (a patch samples a row of angles at each height). The same numbers as computing each point on its own.
+ */
+function limbSurfaceAt(a: Vec3, b: Vec3, prof: Profile, side: 1 | -1): SurfaceAt {
   const u = norm(sub(b, a))
   const f = limbFront(u)
   const o = norm(cross(u, f)) // roughly lateral
   const outer = dot(o, X) * side >= 0 ? o : mul(o, -1)
-  const { r, s } = sampleProfile(prof, t)
-  const c = add(add(a, mul(sub(b, a), t)), mul(f, s))
-  const n = add(mul(f, Math.cos(rad(phi))), mul(outer, Math.sin(rad(phi))))
-  return { p: add(c, mul(n, r)), n }
+  const ab = sub(b, a)
+  let lastT = NaN
+  let r = 0
+  let c = a
+  return (t, phi) => {
+    if (t !== lastT) {
+      const pr = sampleProfile(prof, t)
+      r = pr.r
+      c = add(add(a, mul(ab, t)), mul(f, pr.s))
+      lastT = t
+    }
+    const n = add(mul(f, Math.cos(rad(phi))), mul(outer, Math.sin(rad(phi))))
+    return { p: add(c, mul(n, r)), n }
+  }
 }
 
 export function sampleProfile(prof: Profile, t: number): { r: number; s: number } {
@@ -433,7 +447,18 @@ function torsoAt(b: Body3, t: number) {
 
 /** Torso surface at height t, angle phi (0 = chest/belly, 90 = figure's right side, 180 = back). */
 function torsoSurface(b: Body3, t: number, phi: number) {
-  const { c, w, d } = torsoAt(b, t)
+  return torsoPoint(torsoAt(b, t), b, phi)
+}
+/** `torsoSurface` as a function of (t, phi), each height's section worked out once. */
+function torsoSurfaceAt(b: Body3): SurfaceAt {
+  let lastT = NaN
+  let sec = torsoAt(b, 0)
+  return (t, phi) => {
+    if (t !== lastT) ((sec = torsoAt(b, t)), (lastT = t))
+    return torsoPoint(sec, b, phi)
+  }
+}
+function torsoPoint({ c, w, d }: { c: Vec3; w: number; d: number }, b: Body3, phi: number) {
   const cs = Math.cos(rad(phi))
   const sn = Math.sin(rad(phi))
   const p = add(c, add(mul(b.chestN, d * cs), mul(X, w * sn)))
@@ -1172,11 +1197,11 @@ export function figureFor(spec: AnimationSpec, body: Body3, view: View, origin: 
 }
 
 /**
- * Lay out a posed body for a camera, with the anchor at `origin`. Feet: the planted foot (or the middle
- * of both) stays put across the floor, and the floor stays at `origin.y + ankleHeight`.
+ * Where a posed body goes for a camera, without laying it out: the floor, and `place` (body frame to the
+ * screen) with the anchor at `origin`. All a dumbbell's trail needs (`figure` does the rest).
  */
-export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, opts: FigureOptions | AnimationSpec['plant'] = {}): Figure {
-  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair, bike } = typeof opts === 'string' ? { plant: opts } : opts
+export function placement(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, opts: FigureOptions = {}) {
+  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair, bike } = opts
   const down = worldDown(body)
   const reach = anchor === 'floor' ? surfaceReach(body, down, hands) : []
   const seated = anchor === 'pelvis' && chair !== undefined
@@ -1206,6 +1231,20 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     return { x: q.x - a.x + origin.x, y: q.y - a.y + origin.y }
   }
   const place = (p: Vec3): Vec => placeW(toWorld(body, p))
+  return { down, reach, seated, floorY, at, a, placeW, place }
+}
+
+/** `placement` for a spec's options. */
+export const placementFor = (spec: AnimationSpec, body: Body3, view: View, origin: Vec) =>
+  placement(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands, chair: spec.chair, bike: spec.bike })
+
+/**
+ * Lay out a posed body for a camera, with the anchor at `origin`. Feet: the planted foot (or the middle
+ * of both) stays put across the floor, and the floor stays at `origin.y + ankleHeight`.
+ */
+export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, opts: FigureOptions | AnimationSpec['plant'] = {}): Figure {
+  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair, bike } = typeof opts === 'string' ? { plant: opts } : opts
+  const { down, reach, seated, floorY, at, a, placeW, place } = placement(body, view, anchor, origin, { plant, pin, hands, chair, bike })
   const depthOf = (p: Vec3) => project(toWorld(body, p), view).d
   const mid = depthOf(add(body.pelvis, mul(body.spine, BONES.torso / 2)))
   // standing with a chair: a wrist just above its seat, over it, rests there (one-arm row)
@@ -1478,36 +1517,37 @@ function patchOutline(at: SurfaceAt, t0: number, t1: number, p0: number, p1: num
   const right: Vec[] = []
   const mid = (p0 + p1) / 2
   let best = { p: v3(0, 0, 0), facing: -1 }
-  const seen: Vec[] = []
+  // every visible point, placed only if the hull is needed (rarely)
+  const seen: Vec3[] = []
   for (let i = 0; i <= NT; i++) {
     const u = i / NT
     const t = lerp(t0, t1, u)
     // full through the belly, rounding off quickly at the ends
     const spindle = 0.2 + 0.8 * Math.sin(Math.PI * u) ** 0.35
     const half = ((p1 - p0) / 2) * (1 - taper * (1 - spindle))
-    let lo: number | null = null
-    let hi: number | null = null
+    let lo: Vec3 | null = null
+    let hi: Vec3 | null = null
     for (let j = 0; j <= NP; j++) {
       const ph = mid - half + (2 * half * j) / NP
       const sp = at(t, ph)
       const facing = dot(norm(sp.n), vd)
       if (facing > 0.04) {
-        if (lo === null) lo = ph
-        hi = ph
-        seen.push(place(sp.p))
+        if (lo === null) lo = sp.p
+        hi = sp.p
+        seen.push(sp.p)
         // the highlight sits at the most camera-facing point, kept off the very ends of the spindle
         const f = facing * (0.75 + 0.25 * Math.sin(Math.PI * u))
         if (f > best.facing) best = { p: sp.p, facing: f }
       }
     }
     if (lo === null || hi === null) continue
-    left.push(place(at(t, lo).p))
-    right.push(place(at(t, hi).p))
+    left.push(place(lo))
+    right.push(place(hi))
   }
   if (left.length < 2) return null
   let pts = [...left, ...right.reverse()]
   // a patch seen end-on (a thigh pointing at the camera) can fold over itself: use the hull of what shows
-  if (selfIntersects(pts)) pts = convexHull(seen)
+  if (selfIntersects(pts)) pts = convexHull(seen.map(place))
   const xs = pts.map((q) => q.x)
   const ys = pts.map((q) => q.y)
   const r = (Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)) / 4
@@ -1561,7 +1601,7 @@ function patchRegions(fig: Figure, view: View, patches: Patch[]): Region[] {
   }
   for (const patch of patches) {
     if (patch.on === 'torso') {
-      const at: SurfaceAt = (t, ph) => torsoSurface(b, t, ph)
+      const at = torsoSurfaceAt(b)
       add1('trunk', at, patch)
       if (patch.sym) add1('trunk', at, patch, true)
       continue
@@ -1572,7 +1612,8 @@ function patchRegions(fig: Figure, view: View, patches: Patch[]): Region[] {
       const prof = PROFILES[patch.on]
       // forearm muscles turn with the forearm (`twist`): the flexors follow the palm
       const turn = patch.on === 'forearm' ? side.twist : 0
-      add1(`${part}-${name}`, (t, ph) => limbSurface(a, z, prof, t, ph + turn, sgn), patch)
+      const surface = limbSurfaceAt(a, z, prof, sgn)
+      add1(`${part}-${name}`, (t, ph) => surface(t, ph + turn), patch)
     }
   }
   return out

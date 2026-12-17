@@ -6,6 +6,7 @@
  * user's edits on top, in-use guards, the rotation moving on, a repeated session → 409), not every input
  * check: the app's forms check those first. Accounts, passwords and rest alerts are off in the demo.
  */
+import { isAnimationSpec } from '@/animations/validate'
 import { ApiError } from '../api'
 import { DEMO_STATE_KEY, DEMO_USER, endDemo, isEmptyDemo } from '../demo'
 import type { BlockItem, Exercise, PlateInventory, Rotation, Rotations, SessionLog, Tracking, Workout } from '../types'
@@ -171,6 +172,9 @@ function checkTargets(s: DemoState, id: string, tracking: Tracking) {
 /** What the server keeps of an exercise body (server-owned fields dropped, defaults filled in). */
 function exerciseBody(input: Partial<Exercise>): Exercise {
   if (!input.name?.trim() || !input.muscles?.main?.length || !input.tracking || !input.equipment) throw badRequest('missing fields')
+  if (input.animation != null && (new TextEncoder().encode(JSON.stringify(input.animation)).length > 64 * 1024 || !isAnimationSpec(input.animation))) {
+    throw badRequest("animation isn't a spec the app can draw (see AnimationSpec in web/src/lib/rig.ts)")
+  }
   return {
     id: '',
     name: input.name,

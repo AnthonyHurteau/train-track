@@ -7,6 +7,7 @@
  * down whatever the lean.
  */
 import type { AnimationSpec, Limbs } from '@/lib/rig'
+import { isAnimationSpec } from './validate'
 import { BIKE_FAMILY } from './bike'
 import { CHAIR_FAMILY } from './chair'
 import { FLOOR } from './floor'
@@ -194,9 +195,7 @@ export const BUILT_IN: Record<string, AnimationSpec> = {
   ...BIKE_FAMILY,
 }
 
-/** The exercise's own animation if it looks like a spec, else the built-in one. */
+/** The exercise's own animation if it's a spec the renderer can draw (`isAnimationSpec`), else the built-in one. */
 export function animationFor(ex: { id: string; animation: Record<string, unknown> | null }): AnimationSpec | undefined {
-  const own = ex.animation as Partial<AnimationSpec> | null
-  if (own && (own.anchor === 'feet' || own.anchor === 'pelvis' || own.anchor === 'floor') && Array.isArray(own.keyframes) && own.keyframes.length > 0) return own as AnimationSpec
-  return BUILT_IN[ex.id]
+  return isAnimationSpec(ex.animation) ? ex.animation : BUILT_IN[ex.id]
 }

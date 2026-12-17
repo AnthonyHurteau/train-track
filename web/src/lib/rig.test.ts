@@ -475,3 +475,16 @@ describe('fixed (hex) dumbbells', () => {
     expect(g.fixedKg).toBe(16)
   })
 })
+
+describe('placement (a trail without a layout)', () => {
+  it('places a point exactly as the full layout does, for every built-in and camera', async () => {
+    const { figureFor, placementFor, solve3, poseAlong } = await import('./rig')
+    for (const spec of Object.values(BUILT_IN))
+      for (const view of ['side', 'quarter', 'rear', 'front', 'back'] as const)
+        for (const d of [0, 0.5, 1]) {
+          const body = solve3(poseAlong(spec.keyframes, d))
+          const O = { x: 116, y: 206 }
+          expect(placementFor(spec, body, view, O).place(body.left.hand)).toEqual(figureFor(spec, body, view, O).place(body.left.hand))
+        }
+  })
+})

@@ -175,7 +175,9 @@ describe('demo backend', () => {
 
   it('as the API: the library is capped (own exercises, workouts, its size)', async () => {
     const input = { name: 'Mine', description: '', cues: [], muscles: { main: ['biceps'], helps: [] }, tracking: 'reps', perSide: false, equipment: 'dumbbell', status: 'active' }
-    const big = { ...input, animation: { blob: 'x'.repeat(60 * 1024) } }
+    const pose = { lean: 0, neck: 0, near: { upperArm: 0, forearm: 0, thigh: 0, shin: 0, foot: 0 } }
+    const big = { ...input, animation: { anchor: 'feet', keyframes: [pose], note: 'x'.repeat(60 * 1024) } }
+    await fails(call('POST', '/exercises', { ...input, animation: { blob: 'not a spec' } }), 400) // as the API
     let made = 0
     for (;;) {
       const r = await call('POST', '/exercises', big).then(() => null, (e: unknown) => e)
