@@ -9,6 +9,7 @@ import { Hexagon, Settings2 } from 'lucide-vue-next'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import Segmented from '@/components/ui/Segmented.vue'
 import PlateStack from './PlateStack.vue'
+import { radioKey, radioTab } from '@/lib/radio'
 import { feel } from '@/lib/haptics'
 import { formatKg, hasPair, loadOptions, nearestLoad, pairOptions, type Load } from '@/lib/plates'
 import type { PlateInventory } from '@/lib/types'
@@ -33,6 +34,11 @@ const mode = ref<'pair' | 'single'>(
 const loading = computed<1 | 2>(() => (mode.value === 'pair' && pairable.value ? 2 : 1))
 const options = computed(() => (loading.value === 2 ? pairOpts.value : singleOpts.value))
 
+/** Chosen by hand (a tap, the arrows): a select tap if it's a change. */
+function pick(o: Load) {
+  if (selected.value?.kg !== o.kg) feel.select()
+  choose(o)
+}
 function choose(o: Load) {
   weight.value = o.kg
   plates.value = [...o.platesPerSide]
@@ -100,17 +106,19 @@ const perSideLabel = computed(() => {
       ref="strip"
       role="radiogroup"
       aria-label="Weight"
+      @keydown="radioKey($event, (i) => pick(options[i]!), { preventScroll: true })"
       class="relative flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth px-[calc(50%-2.25rem)] py-2 [scrollbar-width:none]"
     >
       <button
-        v-for="o in options"
+        v-for="(o, i) in options"
         :key="o.kg"
         role="radio"
         :aria-checked="selected?.kg === o.kg"
+        :tabindex="radioTab(i, selected ? options.indexOf(selected) : -1)"
         :aria-label="`${formatKg(o.kg)} kg${o.fixed ? ', fixed' : ''}`"
         class="tabular relative h-16 w-18 shrink-0 snap-center rounded-2xl font-display transition-all duration-300 ease-[var(--ease-spring)]"
         :class="selected?.kg === o.kg ? 'scale-105 bg-gradient-accent text-white shadow-glow' : 'bg-bg-elev text-fg-muted ring-1 ring-border hover:text-fg'"
-        @click="selected?.kg !== o.kg && feel.select(), choose(o)"
+        @click="pick(o)"
       >
         <span class="text-2xl font-bold">{{ formatKg(o.kg) }}</span>
         <span class="-mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-medium">

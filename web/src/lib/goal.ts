@@ -45,6 +45,9 @@ export function setWeeklyGoal(n: number, waitMs = 600): Promise<void> {
   })
 }
 
+/** A goal waiting with its body hashed: closing the page now sends it in the same call (for tests). */
+export const goalReadyToLeave = () => !!pending?.sha
+
 /** Saves a waiting goal now (the account signs out, or the app goes to the background). */
 export function flushGoal(keepalive = false): Promise<void> {
   const p = pending

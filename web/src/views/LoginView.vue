@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { motion } from 'motion-v'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { animate, motion } from 'motion-v'
 import { ArrowRight, Sparkles } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import TextField from '@/components/ui/TextField.vue'
@@ -17,7 +18,16 @@ const username = ref('')
 const password = ref('')
 const error = ref('')
 const loading = ref(false)
-const shake = ref(0)
+const form = ref<HTMLFormElement>()
+const reduced = usePreferredReducedMotion()
+
+/** A wrong try: the form shakes in place (no remount: focus and the keyboard stay), the cursor back in the password. */
+async function refused() {
+  password.value = ''
+  await nextTick()
+  form.value?.querySelector<HTMLInputElement>('input[type=password]')?.focus()
+  if (form.value && reduced.value !== 'reduce') animate(form.value, { x: [0, -10, 10, -6, 6, 0] }, { duration: 0.4 })
+}
 
 async function submit() {
   error.value = ''
@@ -33,8 +43,7 @@ async function submit() {
         : e instanceof ApiError && e.code === 'account_disabled'
           ? 'This account is disabled. Ask your admin to turn it back on.'
           : 'Wrong username or password.'
-    password.value = ''
-    shake.value++
+    void refused()
   } finally {
     loading.value = false
   }
@@ -70,20 +79,14 @@ async function submit() {
         <p class="mt-2 text-fg-muted">Lift. Log. Get stronger.</p>
       </div>
 
-      <motion.form
-        :key="shake"
-        class="space-y-3"
-        :animate="shake ? { x: [0, -10, 10, -6, 6, 0] } : {}"
-        :transition="{ duration: 0.4 }"
-        @submit.prevent="submit"
-      >
+      <form ref="form" class="space-y-3" @submit.prevent="submit">
         <TextField v-model="username" label="Username" autocomplete="username" />
         <TextField v-model="password" label="Password" type="password" autocomplete="current-password" />
         <p v-if="error" class="px-1 text-sm text-danger" role="alert">{{ error }}</p>
         <Button type="submit" size="lg" class="mt-2 w-full" :loading="loading" :disabled="!username || !password">
           Sign in <ArrowRight class="size-5" />
         </Button>
-      </motion.form>
+      </form>
 
       <div class="mt-8 flex items-center gap-3 text-xs text-fg-muted" aria-hidden="true">
         <span class="h-px flex-1 bg-border" /> or <span class="h-px flex-1 bg-border" />

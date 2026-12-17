@@ -324,12 +324,17 @@ describe('SessionView', () => {
     t.active!.restUntil = null
     await flushPromises()
     const saved = { ...LAST, id: '2', entries: [{ exerciseId: 'press', block: 0, sets: [{ round: 1, reps: 10, weightKg: 8 }, { round: 2, reps: 9, weightKg: 8 }] }] }
-    mockFetch({ status: 201, body: { log: saved, rotations: rotations(['w1']) } })
+    const status = wrapper.find('[role="status"]').element // in place before it says anything
+    const post = mockFetch({ status: 201, body: { log: saved, rotations: rotations(['w1']) } })
     await button(wrapper, 'Skip this set').trigger('click')
     await vi.waitFor(() => expect(t.active).toBeNull())
     await flushPromises()
     expect(wrapper.text()).toContain('Workout done')
     expect(wrapper.text()).toContain('152 kg')
     expect(calls.length).toBe(2)
+    expect(post.map((c) => [c.init.method, c.url])).toEqual([['POST', '/api/logs?advance=true']])
+    expect(JSON.parse(String(post[0]!.init.body)).entries[0].sets).toHaveLength(2)
+    expect(wrapper.find('[role="status"]').element).toBe(status)
+    expect(document.activeElement).toBe(wrapper.find('h1').element) // the done screen's title, said first
   })
 })

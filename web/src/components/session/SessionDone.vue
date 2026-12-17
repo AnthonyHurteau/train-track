@@ -4,7 +4,7 @@
  * the medal (a check that draws itself, a wave of light, the finish haptic), the title, the numbers
  * counting up, the exercises one by one, then each new record with its own beat (a pop, a glint, a tap).
  */
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { motion } from 'motion-v'
 import { Check, Plus, Trophy } from 'lucide-vue-next'
@@ -64,7 +64,12 @@ const recordAt = computed(() => {
 const timers: ReturnType<typeof setTimeout>[] = []
 /** Records already given their tap: one shown later (the history came in after the save) gets its own then. */
 const tapped = new Set<string>()
-onMounted(() => cue.finish())
+const title = ref<HTMLElement>()
+onMounted(() => {
+  cue.finish()
+  // the session screen it replaces is gone: focus would fall to the page; here, it's said first
+  title.value?.focus({ preventScroll: true })
+})
 // a light tap as each record lands (the badge's pop is ~60 ms in; its delay counts from when it appears)
 watch(recordAt, (at) => {
   for (const [key, t] of at) {
@@ -108,7 +113,7 @@ onUnmounted(() => timers.forEach(clearTimeout))
       </motion.div>
     </div>
     <motion.div class="mt-6 text-center" :initial="{ opacity: 0, y: still ? 0 : 12 }" :animate="{ opacity: 1, y: 0 }" :transition="{ delay: 0.15 }">
-      <h1 class="font-display text-3xl font-bold">Workout done</h1>
+      <h1 ref="title" tabindex="-1" class="font-display text-3xl font-bold outline-none">Workout done</h1>
       <p class="mt-1 text-fg-muted">{{ log.workoutKey }} · {{ log.workoutName }}</p>
     </motion.div>
 

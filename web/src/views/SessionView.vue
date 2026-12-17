@@ -355,6 +355,8 @@ function close() {
 
 <template>
   <main class="mx-auto flex min-h-dvh max-w-lg flex-col px-5">
+    <!-- always there, so a change is said (one mounted already filled isn't) -->
+    <p class="sr-only" role="status">{{ saving ? 'Saving your workout' : '' }}</p>
     <div v-if="saved" class="flex flex-1 flex-col pt-4"><SessionDone :log="saved" @addon="startAddon" @close="close" /></div>
 
     <template v-else-if="t.active && t.workout">
@@ -510,8 +512,6 @@ function close() {
       </motion.div>
 
       <div v-else-if="t.finished" class="grid flex-1 place-items-center text-center">
-        <!-- in place before the text comes, so screen readers say it -->
-        <p class="sr-only" role="status">{{ saving ? 'Saving your workout' : '' }}</p>
         <div>
           <!-- only if the save takes a while: a quick one goes straight to the done screen, no flash -->
           <motion.span
@@ -523,7 +523,7 @@ function close() {
             aria-hidden="true"
           />
           <template v-else-if="saveError">
-            <p class="text-fg-muted">{{ saveError }}</p>
+            <p class="text-fg-muted" role="alert">{{ saveError }}</p>
             <Button class="mt-4" @click="finish">Try again</Button>
           </template>
         </div>

@@ -3,7 +3,7 @@
  * The user menu: the one place for settings. An avatar button (Home header) opens a sheet with the
  * look (theme mode, accent palette), the equipment (plates editor) and the account.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { motion } from 'motion-v'
@@ -60,6 +60,7 @@ const equipment = computed(() => {
 /** Rest alerts on this device: looked up each time the menu opens (permission can change outside the app). */
 const alerts = ref<AlertStatus | null>(null)
 const alertsBusy = ref(false)
+const alertsNote = ref<HTMLElement>()
 const alertsError = ref('')
 watch(open, async (o) => {
   if (!o) return
@@ -74,6 +75,8 @@ const alertsOn = computed({
     try {
       alerts.value = on ? await enableAlerts(name.value) : await disableAlerts()
       if (on && alerts.value === 'off') alertsError.value = 'Notifications weren’t allowed.'
+      // the switch gave way to a note (blocked, not installed…): focus goes there, not to the page
+      if (alerts.value !== 'on' && alerts.value !== 'off') void nextTick(() => alertsNote.value?.focus())
     } catch {
       alertsError.value = 'Couldn’t turn them on. Try again.'
     } finally {
@@ -202,10 +205,8 @@ async function logout() {
 
       <section v-if="!demo" aria-labelledby="menu-alerts">
         <h3 id="menu-alerts" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Rest alerts</h3>
-        <div v-if="alerts === 'on' || alerts === 'off'" :class="alertsBusy && 'pointer-events-none opacity-60'">
-          <Switch v-model="alertsOn" label="Rest’s over" :hint="ALERT_TEXT[alerts]" />
-        </div>
-        <p v-else-if="alerts" class="flex items-start gap-3 rounded-2xl bg-surface p-3 text-sm text-fg-muted ring-1 ring-border">
+        <Switch v-if="alerts === 'on' || alerts === 'off'" v-model="alertsOn" label="Rest’s over" :hint="ALERT_TEXT[alerts]" :disabled="alertsBusy" />
+        <p v-else-if="alerts" ref="alertsNote" tabindex="-1" class="flex items-start gap-3 outline-none rounded-2xl bg-surface p-3 text-sm text-fg-muted ring-1 ring-border">
           <BellRing class="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {{ ALERT_TEXT[alerts] }}
         </p>
         <p v-if="alertsError" class="mt-2 text-sm text-danger" role="alert">{{ alertsError }}</p>

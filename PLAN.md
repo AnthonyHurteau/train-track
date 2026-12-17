@@ -117,7 +117,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    subagent on its diff (findings fixed before the commit), the full `pnpm test`. **A done; B mostly done** (B1–B14
    and the A1 leftover, see the notes under B). **Next: B15–B19** (caps on own exercises/workouts and log size,
    push 401/403 as gone + sends vs the worker's timeout, dead code), then C (a11y/motion), D (perf, animation
-   validation), E (small/tests/dead code). Then phase 5. (Session 18: B15–B19 done, group B finished; next: C.)
+   validation), E (small/tests/dead code). Then phase 5. (Session 18: B15–B19 and C done; next: D.)
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
@@ -206,12 +206,20 @@ Checked against the code where marked ✓; the rest as the reviewers reported th
   1-day ttl). A fixed dummy hash. A retried log moves the rotation on if the first didn't, once (`advancedBy` on the
   ROT item, the last 20), only if the stored log is that workout's. Next in B: B15–B19.
 - **C. A11y / motion:**
-  [ ] C1 a wrong sign-in remounts the form (`:key="shake"`): focus lost, keyboard closes.
-  [ ] C2 finishing: the status region mounts filled (not said), focus falls to body; focus SessionDone's h1.
-  [ ] C3 reduced motion ignored outside the session (Home, History, Workouts, Admin, nav pill, Login) →
+  [x] C1 a wrong sign-in remounts the form (`:key="shake"`): focus lost, keyboard closes.
+  [x] C2 finishing: the status region mounts filled (not said), focus falls to body; focus SessionDone's h1.
+  [x] C3 reduced motion ignored outside the session (Home, History, Workouts, Admin, nav pill, Login) →
   `MotionConfig reduced-motion="user"`.
-  [ ] C4 radio groups (WeightPicker, Segmented, Home rotation switcher): every option a Tab stop, no arrows.
-  [ ] C5 switches "disabled" by `pointer-events-none` only (AdminView, UserMenu): Tab+Space still toggles.
+  [x] C4 radio groups (WeightPicker, Segmented, Home rotation switcher): every option a Tab stop, no arrows.
+  [x] C5 switches "disabled" by `pointer-events-none` only (AdminView, UserMenu): Tab+Space still toggles.
+  **Done (session 18, one commit):** Login shakes in place (imperative `animate`, none under reduced motion),
+  focus back in the cleared password. One `role="status"` always mounted in SessionView (saving), the save error
+  a `role="alert"`, SessionDone focuses its h1. `<MotionConfig reduced-motion="user">` in App.vue (transforms and
+  layout jump, fades stay; imperative `animate()` calls check it themselves). `lib/radio.ts`: one Tab stop,
+  arrows/Home/End (Alt/Ctrl/Meta left to the browser); Home's rotation switcher is `manual` (arrows move focus,
+  Enter/Space chooses: one save, not one per key; a superseded failure isn't shown). `Switch` `disabled` =
+  `aria-disabled`, kept focusable. Alerts refused: focus to the note that replaces the switch. axe: 44 clean
+  (one earlier run flagged 2 screens, unseen, not reproduced in two reruns). E9's "doesn't assert the POST": done.
 - **D. Perf / phase-5 prep:**
   [ ] D1 the How-to animation: ~12 ms a frame on desktop (trail lays out the figure 16×, muscle regions rebuilt).
   [ ] D2 a malformed custom animation crashes ExerciseStage: validate keyframes (web `animationFor` + Rust).

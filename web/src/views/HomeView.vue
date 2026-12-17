@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { radioKey, radioTab } from '@/lib/radio'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { motion } from 'motion-v'
@@ -28,12 +29,15 @@ const exerciseCount = computed(() => {
 const addons = computed(() => next.value?.addons.map((id) => lib.workoutById.get(id)).filter((w) => !!w) ?? [])
 const rotation = computed(() => lib.rotation.order.map((id) => lib.workoutById.get(id)))
 const switchError = ref('')
+let switches = 0
 async function switchRotation(id: string) {
+  const n = ++switches
   switchError.value = ''
   try {
     await lib.setActiveRotation(id)
   } catch {
-    switchError.value = 'Could not switch rotations.'
+    // a switch made since supersedes this one: its own outcome is what's shown
+    if (n === switches) switchError.value = 'Could not switch rotations.'
   }
 }
 
@@ -120,12 +124,13 @@ onMounted(() => training.loadLogs().catch(() => {}))
         <h3 class="text-sm font-medium tracking-wide text-fg-muted uppercase">Rotation</h3>
         <RouterLink to="/workouts" class="text-sm font-medium text-accent-ink">Edit</RouterLink>
       </div>
-      <div v-if="lib.rotations.rotations.length > 1" class="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1" role="radiogroup" aria-label="Active rotation">
+      <div v-if="lib.rotations.rotations.length > 1" class="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1" role="radiogroup" aria-label="Active rotation" @keydown="radioKey($event, () => {}, { manual: true })">
         <button
-          v-for="r in lib.rotations.rotations"
+          v-for="(r, i) in lib.rotations.rotations"
           :key="r.id"
           role="radio"
           :aria-checked="r.id === lib.rotations.active"
+          :tabindex="radioTab(i, lib.rotations.rotations.findIndex((x) => x.id === lib.rotations.active))"
           class="shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition active:scale-95"
           :class="r.id === lib.rotations.active ? 'bg-gradient-accent text-white ring-transparent' : 'bg-surface text-fg-muted ring-border hover:text-fg'"
           @click="switchRotation(r.id)"

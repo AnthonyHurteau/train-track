@@ -248,8 +248,8 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
 
         <motion.div v-else key="main" :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }" class="space-y-3 pb-5">
           <div class="space-y-2">
-            <Switch v-model="isAdmin" label="Admin" :hint="lim?.demote && current.admin ? lim.demote : 'Can manage users'" :class="(busy === 'admin' || (lim?.demote && current.admin)) && 'pointer-events-none opacity-60'" />
-            <Switch v-model="canSignIn" label="Can sign in" :hint="lim?.disable ?? (current.disabled ? 'Disabled: their data is kept' : 'Turn off to block sign-in and sign them out')" :class="(busy === 'disabled' || lim?.disable) && 'pointer-events-none opacity-60'" />
+            <Switch v-model="isAdmin" label="Admin" :hint="lim?.demote && current.admin ? lim.demote : 'Can manage users'" :disabled="busy === 'admin' || !!(lim?.demote && current.admin)" />
+            <Switch v-model="canSignIn" label="Can sign in" :hint="lim?.disable ?? (current.disabled ? 'Disabled: their data is kept' : 'Turn off to block sign-in and sign them out')" :disabled="busy === 'disabled' || !!lim?.disable" />
           </div>
           <div class="divide-y divide-border overflow-hidden rounded-2xl bg-surface ring-1 ring-border">
             <button

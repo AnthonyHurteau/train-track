@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockFetch } from '@/__tests__/helpers'
-import { defaultGoal, flushGoal, forgetGoal, receivedGoal, setWeeklyGoal, weeklyGoal } from './goal'
+import { defaultGoal, flushGoal, forgetGoal, goalReadyToLeave, receivedGoal, setWeeklyGoal, weeklyGoal } from './goal'
 
 afterEach(() => forgetGoal())
 
@@ -27,7 +27,7 @@ describe('weekly goal', () => {
   it('closing the page within the wait sends it in the same call, in a request that outlives the page', async () => {
     const calls = mockFetch({ status: 200, body: {} })
     const saved = setWeeklyGoal(5, 60_000)
-    await new Promise((r) => setTimeout(r, 0)) // its hash, made ahead
+    await vi.waitFor(() => expect(goalReadyToLeave()).toBe(true)) // its hash, made ahead
     window.dispatchEvent(new Event('pagehide'))
     expect(calls.map((c) => [c.init.method, c.url, c.init.body, c.init.keepalive])).toEqual([['PUT', '/api/preferences', JSON.stringify({ weeklyGoal: 5 }), true]])
     expect((calls[0]!.init.headers as Record<string, string>)['x-amz-content-sha256']).toMatch(/^[0-9a-f]{64}$/)
