@@ -104,19 +104,25 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-17, session 19)
 
-**Start of next session (handoff, end of session 18):**
-0. ~~The failed deploy~~ (session 19): CI timed out `infra/test/github-deploy.test.ts`'s first synth (7.3 s on the
-   runner vs vitest's 5 s default); `infra/vitest.config.ts` sets `testTimeout: 30_000`. Ask if the next deploy went green.
-1. **Pushes are the user's**: commit only, never `git push`; say when it's ready to push. The user pushed all of
-   session 18 at its end (`d844c97`, `3270310`, `b0b2976`, `8e62973` + this plan commit): ask if the deploy went
-   green. No infra change in session 18. Worth a look once deployed, on the Android phone: a side plank (the
-   timer waits after the first side: "Switch sides, then tap start"), the weekly goal stepped right before
-   leaving, an equipment/workout save from a second device (409 "Changed on another device…"), reduced motion if
-   it's on. Still unasked (sessions 16–17): how the motion feels (the rest's "Go", done screen, stepper roll,
-   sheet drag, "This week" card).
-2. **Now: roadmap step 5, French** (see the roadmap; decisions in session 18's plan commit), then phase 5. Roadmap
-   step 4, the full-codebase review, is done (A–E). Ask the user how the bike looks now (session 19: cranks and
-   pedals layered by their leg) on the phone.
+**Start of next session (handoff, end of session 19):**
+0. **First: did the deploy go green?** The user pushes at the end of session 19: `18fcd1f` (infra tests: a 30 s
+   timeout; session 18's deploy failed only on `infra/test/github-deploy.test.ts`'s first synth, 7.3 s on the
+   runner vs vitest's 5 s), `dba734b` (group E) and this plan commit. Session 18's commits were never deployed
+   (its run failed), so this deploy carries sessions 18 and 19 together. Check with `gh run list --workflow
+   deploy.yml` (outside the sandbox: the TLS check fails inside); a failure: `gh run view <id> --log-failed`.
+   Nothing new is deployed until it's green. No infra change in either session.
+1. **Pushes are the user's**: commit only, never `git push`; say when it's ready to push. Worth a look once
+   deployed, on the Android phone (ask): the bike animation (session 19: cranks and pedals layered by their own
+   leg, the near pedal under the shoe now); Edit on an exercise (it threw before session 19, since phase 2);
+   going back to a logged set in a session; a side plank (the timer waits after the first side); the weekly goal
+   stepped right before leaving; a save from a second device (409 "Changed on another device…"). Still unasked
+   (sessions 16–17): how the motion feels (the rest's "Go", done screen, stepper roll, sheet drag, "This week").
+2. **Now: roadmap step 5, French** (see the roadmap; decisions in session 18's plan commit: the device language
+   until one is chosen in Settings, API message codes), then phase 5. Roadmap step 4, the full-codebase review, is
+   done (A–E, below). Same way of working: a commit per piece, a reviewer subagent on its diff (findings fixed
+   before the commit), the full `pnpm test`; the axe sweep (`ui:check axe`, both looks) after UI changes. The last
+   clean axe run (44 screens) was on the build just before the final small change of session 19 (the demo
+   importing the rotation limits from `lib/rotations`): rerun it once at the start.
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
