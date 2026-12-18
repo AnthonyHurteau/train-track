@@ -102,12 +102,15 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-17, session 20)
+## Status (updated 2026-12-18, session 21)
 
-**Start of next session (handoff, end of session 20; stopped early: the user's weekly limit):**
-0. Deploy of session 19 went green. Session 20's commits are not pushed yet (the user pushes).
+**Start of next session (handoff, end of session 21, a short one):**
+0. Deploy of session 19 went green. Sessions 20–21's commits (up to `1712b73`) were not pushed at the end of
+   session 21 (the user pushes): check `git status` / the deploy run first.
+   Session 21: the review of part 2's last files (history, sign-in, admin, shell) + its fixes (`1712b73`),
+   `VIEW_LABEL` removed. **Next: (a) API message codes**, below.
 1. **Pushes are the user's**: commit only, never `git push`.
-2. **Now: French (roadmap step 5), in progress.** Done in session 20:
+2. **Now: French (roadmap step 5), in progress.** Done in sessions 20–21:
    - Timed sets no longer auto-log when the timer ends (the user's ask): the Log button pulses, "Time's up" is said.
    - Part 1 (`2119683`): `lib/i18n.ts` (`t(key, vars)`, `{name}` values, plural `{one, other}` by `vars.count ?? vars.n`,
      `num`/`date`/`list` via Intl in the app's language; device language until chosen in Settings → Language;
