@@ -7,6 +7,7 @@ import UserMenu from './UserMenu.vue'
 import { useAuth } from '@/stores/auth'
 import { useTraining } from '@/stores/training'
 import { useTheme } from '@/lib/theme'
+import { locale } from '@/lib/i18n'
 import { mockFetch } from '@/__tests__/helpers'
 
 const Stub = defineComponent({ render: () => null })
@@ -59,6 +60,17 @@ describe('UserMenu', () => {
     await click(buttonWith(dialog()!, 'Dark'))
     expect([useTheme().mode.value, document.documentElement.classList.contains('dark')]).toEqual(['dark', true])
     expect(buttonWith(dialog()!, 'Dark')!.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('picks the language: each named in itself, the menu changes at once', async () => {
+    const { dialog } = await mountMenu()
+    const fr = buttonWith(dialog()!, 'Français')!
+    expect([fr.getAttribute('lang'), fr.getAttribute('aria-checked')]).toEqual(['fr', 'false'])
+    expect(buttonWith(dialog()!, 'English')!.getAttribute('aria-checked')).toBe('true')
+    await click(fr)
+    expect(locale.value).toBe('fr')
+    expect(dialog()!.querySelector('#menu-language')!.textContent).toBe('Langue')
+    expect(localStorage.getItem('tt-lang')).toBe('fr')
   })
 
   it('picks the accent; each swatch previews its own palette', async () => {

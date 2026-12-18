@@ -285,6 +285,10 @@ async fn preferences_round_trip_and_are_validated() {
     assert_eq!((s, v), (StatusCode::OK, json!({"theme": "dark", "accent": "jade", "weeklyGoal": 4})));
     h.send(Method::PUT, "/api/preferences", json!({"theme": "light", "accent": "iris"})).await;
     assert_eq!(h.get("/api/preferences").await.1, json!({"theme": "light", "accent": "iris", "weeklyGoal": 4}));
+    // the language on its own keeps the rest
+    let (s, v) = h.send(Method::PUT, "/api/preferences", json!({"language": "fr"})).await;
+    assert_eq!((s, v), (StatusCode::OK, json!({"theme": "light", "accent": "iris", "weeklyGoal": 4, "language": "fr"})));
+    assert_eq!(h.send(Method::PUT, "/api/preferences", json!({"language": "de"})).await.0, StatusCode::BAD_REQUEST);
     for bad in [json!({"weeklyGoal": 0}), json!({"weeklyGoal": 8}), json!({}), json!({"accent": "iris", "weeklyGoal": 2})] {
         assert_eq!(h.send(Method::PUT, "/api/preferences", bad.clone()).await.0, StatusCode::BAD_REQUEST, "{bad}");
     }

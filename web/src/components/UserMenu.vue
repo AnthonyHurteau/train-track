@@ -16,6 +16,7 @@ import Stepper from '@/components/ui/Stepper.vue'
 import { defaultGoal, setWeeklyGoal, weeklyGoal } from '@/lib/goal'
 import { useLibrary } from '@/stores/library'
 import { alertStatus, disableAlerts, enableAlerts, type AlertStatus } from '@/lib/rest-alerts'
+import { locale, setLanguage, t, type Locale } from '@/lib/i18n'
 import { ACCENTS, useTheme, type AccentId, type ThemeMode } from '@/lib/theme'
 import { formatKg } from '@/lib/plates'
 import { isDemo, startDemo } from '@/lib/demo'
@@ -46,6 +47,12 @@ const modes: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
   { value: 'system', label: 'System', icon: Monitor },
 ]
 const mode = computed({ get: () => theme.mode.value, set: theme.setMode })
+/** Each language named in itself (and marked so, for screen readers). */
+const languages: { value: Locale; label: string; lang: Locale }[] = [
+  { value: 'en', label: 'English', lang: 'en' },
+  { value: 'fr', label: 'Français', lang: 'fr' },
+]
+const language = computed({ get: () => locale.value, set: (l: Locale) => void setLanguage(l) })
 const accent = computed({ get: () => theme.accent.value, set: (a: AccentId) => theme.setAccent(a) })
 
 /** "Handle 2 kg · 12 plates", once the inventory is loaded (it is after a session or a visit to the editor). */
@@ -181,6 +188,11 @@ async function logout() {
             >{{ a.label }}</span>
           </RadioGroupItem>
         </RadioGroupRoot>
+      </section>
+
+      <section aria-labelledby="menu-language">
+        <h3 id="menu-language" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('settings.language') }}</h3>
+        <Segmented v-model="language" :options="languages" :label="t('settings.language')" />
       </section>
 
       <section aria-labelledby="menu-goal">

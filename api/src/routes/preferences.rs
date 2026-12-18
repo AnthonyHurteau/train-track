@@ -1,4 +1,4 @@
-//! The account's preferences (theme mode, accent, weekly goal). Needs a session.
+//! The account's preferences (theme mode, accent, weekly goal, language). Needs a session.
 
 use super::library::Strict;
 use crate::auth::CurrentUser;
@@ -18,7 +18,7 @@ async fn get_prefs(State(s): State<AppState>, user: CurrentUser) -> ApiResult<Js
     Ok(Json(Prefs::new(s.store.as_ref(), &user.username).get().await?))
 }
 
-/// Saves what the body sets (the look, the goal, or both) over what is stored; answers with the whole.
+/// Saves what the body sets (the look, the goal, the language) over what is stored; answers with the whole.
 async fn put_prefs(State(s): State<AppState>, user: CurrentUser, Strict(p): Strict<Preferences>) -> ApiResult<Json<Preferences>> {
     p.validate().map_err(ApiError::BadRequest)?;
     Ok(Json(Prefs::new(s.store.as_ref(), &user.username).merge(&p).await?))

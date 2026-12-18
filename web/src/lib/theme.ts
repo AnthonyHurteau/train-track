@@ -2,6 +2,7 @@ import { computed, ref, watchEffect } from 'vue'
 import { usePreferredDark } from '@vueuse/core'
 import { api } from './api'
 import { forgetGoal, goalEdits, receivedGoal } from './goal'
+import { languageEdits, linkLanguage, receivedLanguage, unlinkLanguage } from './i18n'
 import { queuePrefs } from './prefs-queue'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -77,6 +78,8 @@ interface AccountPrefs {
   accent?: string
   /** Not the look: handed to `lib/goal`. */
   weeklyGoal?: number
+  /** Not the look: handed to `lib/i18n`. */
+  language?: string
 }
 
 let linked = false
@@ -98,8 +101,10 @@ function save(): Promise<unknown> {
  */
 export async function linkAccount(): Promise<void> {
   linked = true
+  linkLanguage()
   const before = edits
   const goalBefore = goalEdits()
+  const languageBefore = languageEdits()
   let prefs: AccountPrefs
   try {
     prefs = await api.get<AccountPrefs>('/preferences')
@@ -109,6 +114,7 @@ export async function linkAccount(): Promise<void> {
   if (!linked) return // signed out meanwhile
   // a goal changed here meanwhile is newer than the one fetched
   if (goalEdits() === goalBefore) receivedGoal(prefs?.weeklyGoal)
+  void receivedLanguage(prefs?.language, languageBefore)
   if (edits !== before) return // the user's newer change was saved
   const m = valid(prefs?.theme, MODES)
   const a = valid(prefs?.accent, ACCENT_IDS)
@@ -121,6 +127,7 @@ export async function linkAccount(): Promise<void> {
 /** Signed out: keep the look, stop saving it to an account. */
 export function unlinkAccount() {
   linked = false
+  unlinkLanguage()
   forgetGoal()
 }
 

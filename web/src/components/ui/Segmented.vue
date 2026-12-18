@@ -4,7 +4,7 @@ import { computed, type Component } from 'vue'
 import { feel } from '@/lib/haptics'
 import { radioKey, radioTab } from '@/lib/radio'
 
-const props = defineProps<{ options: { value: T; label: string; icon?: Component }[]; label: string }>()
+const props = defineProps<{ options: { value: T; label: string; icon?: Component; lang?: string }[]; label: string }>()
 const model = defineModel<T>({ required: true })
 const checked = computed(() => props.options.findIndex((o) => o.value === model.value))
 const index = computed(() => Math.max(0, checked.value))
@@ -24,6 +24,7 @@ function choose(i: number) {
     <button
       v-for="(o, i) in options"
       :key="o.value"
+      :lang="o.lang"
       type="button"
       role="radio"
       :aria-checked="o.value === model"

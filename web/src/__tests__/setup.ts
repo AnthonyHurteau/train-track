@@ -12,3 +12,10 @@ const offline = (input: RequestInfo | URL) => {
 }
 Object.defineProperty(globalThis, 'fetch', { value: offline, writable: true, configurable: true })
 if (typeof window !== 'undefined') Object.defineProperty(window, 'fetch', { value: offline, writable: true, configurable: true })
+
+// Tests read the English words: the device says English, and each test starts with no language chosen
+// (a test of French chooses it, `setLanguage('fr')`).
+import { beforeEach } from 'vitest'
+import { resetLanguage } from '@/lib/i18n'
+Object.defineProperty(navigator, 'languages', { value: ['en-US'], configurable: true })
+beforeEach(() => resetLanguage(['en-US']))

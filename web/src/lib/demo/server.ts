@@ -9,6 +9,7 @@
 import { isAnimationSpec } from '@/animations/validate'
 import { ApiError } from '../api'
 import { DEMO_STATE_KEY, DEMO_USER, endDemo, isEmptyDemo } from '../demo'
+import { LOCALES, type Locale } from '../i18n'
 import { MAX_ROTATION_LENGTH, MAX_ROTATION_NAME, MAX_ROTATIONS } from '../rotations'
 import type { BlockItem, Exercise, PlateInventory, Rotation, Rotations, SessionLog, Tracking, Workout } from '../types'
 import { catalog, seedRotations, seedWorkouts } from './catalog'
@@ -25,7 +26,7 @@ interface DemoState {
   /** Newest first. */
   logs: SessionLog[]
   inventory: PlateInventory
-  prefs: { theme?: string; accent?: string; weeklyGoal?: number }
+  prefs: { theme?: string; accent?: string; weeklyGoal?: number; language?: string }
 }
 
 const EDITABLE = ['name', 'description', 'cues', 'muscles', 'tracking', 'perSide', 'equipment', 'animation', 'status'] as const
@@ -326,15 +327,16 @@ on('POST', '/auth/password', () => {
   throw forbidden()
 })
 on('GET', '/preferences', (s) => s.prefs)
-// like the API: the look (both together), the goal (1–7), or both; what's left out is kept
+// like the API: the look (both together), the goal (1–7), the language, or several; what's left out is kept
 on('PUT', '/preferences', (s, _, body) => {
-  const b = known(body, ['theme', 'accent', 'weeklyGoal']) as { theme?: string; accent?: string; weeklyGoal?: number }
+  const b = known(body, ['theme', 'accent', 'weeklyGoal', 'language']) as { theme?: string; accent?: string; weeklyGoal?: number; language?: string }
   if (b.theme !== undefined && !THEMES.includes(b.theme)) throw badRequest(`unknown variant \`${String(b.theme)}\` for theme`)
   if (b.accent !== undefined && !ACCENT_IDS.includes(b.accent)) throw badRequest(`unknown variant \`${String(b.accent)}\` for accent`)
+  if (b.language !== undefined && !LOCALES.includes(b.language as Locale)) throw badRequest(`unknown variant \`${String(b.language)}\` for language`)
   const goal = b.weeklyGoal
-  if (!!b.theme !== !!b.accent || (!b.theme && goal === undefined)) throw badRequest('nothing to save')
+  if (!!b.theme !== !!b.accent || (!b.theme && goal === undefined && b.language === undefined)) throw badRequest('nothing to save')
   if (goal !== undefined && !(Number.isInteger(goal) && goal >= 1 && goal <= 7)) throw badRequest('weeklyGoal must be 1 to 7')
-  s.prefs = { ...s.prefs, ...(b.theme ? { theme: b.theme, accent: b.accent } : {}), ...(goal !== undefined ? { weeklyGoal: goal } : {}) }
+  s.prefs = { ...s.prefs, ...(b.theme ? { theme: b.theme, accent: b.accent } : {}), ...(goal !== undefined ? { weeklyGoal: goal } : {}), ...(b.language ? { language: b.language } : {}) }
   return s.prefs
 })
 
