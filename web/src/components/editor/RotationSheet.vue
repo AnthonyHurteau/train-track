@@ -9,6 +9,7 @@ import TextField from '@/components/ui/TextField.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
 import { useLibrary } from '@/stores/library'
 import { ApiError } from '@/lib/api'
+import { t } from '@/lib/i18n'
 import { keyOf } from '@/lib/workout-edit'
 import { cleanName, MAX_ROTATION_LENGTH, newRotationId, newRotationName } from '@/lib/rotations'
 
@@ -68,7 +69,7 @@ async function run(call: () => Promise<void>) {
     await call()
     open.value = false
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'Could not save.'
+    error.value = e instanceof ApiError ? e.message : t('error.save')
   } finally {
     saving.value = false
   }
@@ -90,11 +91,11 @@ function del() {
 </script>
 
 <template>
-  <Sheet v-model:open="open" :title="editing ? 'Rotation' : 'New rotation'" description="Workouts repeat in this order. Tap one to make it next.">
+  <Sheet v-model:open="open" :title="editing ? t('home.rotation') : t('rotation.new')" :description="t('rotation.body')">
     <div class="mb-4 space-y-3">
-      <TextField v-model="name" label="Name" :error="name && !cleanedName ? 'Up to 40 characters' : undefined" />
-      <p v-if="isActive" class="px-1 text-sm text-fg-muted">This is your active rotation: Home follows it.</p>
-      <Switch v-else-if="!first" v-model="makeActive" label="Make it active" hint="Home follows it, and finishing its next workout moves it on" />
+      <TextField v-model="name" :label="t('rotation.name')" :error="name && !cleanedName ? t('rotation.nameLong') : undefined" />
+      <p v-if="isActive" class="px-1 text-sm text-fg-muted">{{ t('rotation.isActive') }}</p>
+      <Switch v-else-if="!first" v-model="makeActive" :label="t('rotation.makeActive')" :hint="t('rotation.makeActiveHint')" />
     </div>
     <TransitionGroup tag="ol" class="relative space-y-2" move-class="transition-transform duration-300 ease-[var(--ease-spring)]"
       enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-x-4"
@@ -110,23 +111,23 @@ function del() {
           <span class="min-w-0">
             <span class="block truncate font-medium">{{ lib.workoutById.get(e.id)?.name }}</span>
             <span class="block text-xs" :class="i === pointer ? 'text-accent-ink' : 'text-fg-muted'">
-              {{ i === pointer ? 'Next up' : `Day ${i + 1}` }}
+              {{ i === pointer ? t('home.nextUp') : t('home.day', { n: i + 1 }) }}
             </span>
           </span>
         </button>
-        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg disabled:opacity-30" :disabled="i === 0" aria-label="Move up" @click="move(i, -1)">
+        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg disabled:opacity-30" :disabled="i === 0" :aria-label="t('action.moveUp')" @click="move(i, -1)">
           <ArrowUp class="size-4" />
         </button>
-        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg disabled:opacity-30" :disabled="i === entries.length - 1" aria-label="Move down" @click="move(i, 1)">
+        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg disabled:opacity-30" :disabled="i === entries.length - 1" :aria-label="t('action.moveDown')" @click="move(i, 1)">
           <ArrowDown class="size-4" />
         </button>
-        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-danger" aria-label="Remove" @click="remove(i)">
+        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-danger" :aria-label="t('action.remove')" @click="remove(i)">
           <X class="size-4" />
         </button>
       </li>
     </TransitionGroup>
 
-    <p class="mt-5 mb-2 text-sm font-medium text-fg-muted">Add</p>
+    <p class="mt-5 mb-2 text-sm font-medium text-fg-muted">{{ t('action.add') }}</p>
     <div class="flex flex-wrap gap-2 pb-2">
       <button
         v-for="w in lib.workouts"
@@ -144,22 +145,22 @@ function del() {
       <div v-if="confirming" class="mt-4 rounded-2xl bg-danger/10 p-4 ring-1 ring-danger/30">
         <p class="flex gap-3 text-sm">
           <Trash2 class="mt-0.5 size-5 shrink-0 text-danger" />
-          <span>Delete “{{ editing.name }}”? Its order is gone for good; the workouts stay.</span>
+          <span>{{ t('rotation.confirmDelete', { name: editing.name }) }}</span>
         </p>
         <div class="mt-3 grid grid-cols-2 gap-3">
-          <Button variant="secondary" @click="confirming = false">Keep it</Button>
-          <Button class="bg-none! bg-danger! text-bg! shadow-none!" :loading="saving" @click="del">Delete</Button>
+          <Button variant="secondary" @click="confirming = false">{{ t('action.keep') }}</Button>
+          <Button class="bg-none! bg-danger! text-bg! shadow-none!" :loading="saving" @click="del">{{ t('action.delete') }}</Button>
         </div>
       </div>
       <Button v-else variant="ghost" class="mt-4 w-full text-danger" :disabled="saving" @click="confirming = true">
-        <Trash2 class="size-4" /> Delete rotation
+        <Trash2 class="size-4" /> {{ t('rotation.delete') }}
       </Button>
     </template>
     <p v-if="error" class="mt-2 text-sm text-danger" role="alert">{{ error }}</p>
 
     <template #footer>
-      <Button variant="secondary" class="flex-1" @click="open = false">Cancel</Button>
-      <Button class="flex-1" :loading="saving" :disabled="entries.length === 0 || !cleanedName" @click="save">Save</Button>
+      <Button variant="secondary" class="flex-1" @click="open = false">{{ t('action.cancel') }}</Button>
+      <Button class="flex-1" :loading="saving" :disabled="entries.length === 0 || !cleanedName" @click="save">{{ t('action.save') }}</Button>
     </template>
   </Sheet>
 </template>

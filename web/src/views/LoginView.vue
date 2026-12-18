@@ -10,6 +10,7 @@ import ThemeToggle from '@/components/ThemeToggle.vue'
 import { useAuth } from '@/stores/auth'
 import { ApiError } from '@/lib/api'
 import { startDemo } from '@/lib/demo'
+import { t } from '@/lib/i18n'
 
 const auth = useAuth()
 const router = useRouter()
@@ -39,10 +40,10 @@ async function submit() {
   } catch (e) {
     error.value =
       e instanceof ApiError && e.status === 429
-        ? `Too many attempts. Try again in ${Math.ceil((e.retryAfter ?? 900) / 60)} min.`
+        ? t('login.tooMany', { n: Math.ceil((e.retryAfter ?? 900) / 60) })
         : e instanceof ApiError && e.code === 'account_disabled'
-          ? 'This account is disabled. Ask your admin to turn it back on.'
-          : 'Wrong username or password.'
+          ? t('login.disabled')
+          : t('login.wrong')
     void refused()
   } finally {
     loading.value = false
@@ -76,25 +77,25 @@ async function submit() {
           </svg>
         </motion.div>
         <h1 class="font-display text-4xl font-bold tracking-tight">Train <span class="text-gradient">Track</span></h1>
-        <p class="mt-2 text-fg-muted">Lift. Log. Get stronger.</p>
+        <p class="mt-2 text-fg-muted">{{ t('login.tagline') }}</p>
       </div>
 
       <form ref="form" class="space-y-3" @submit.prevent="submit">
-        <TextField v-model="username" label="Username" autocomplete="username" />
-        <TextField v-model="password" label="Password" type="password" autocomplete="current-password" />
+        <TextField v-model="username" :label="t('login.username')" autocomplete="username" />
+        <TextField v-model="password" :label="t('login.password')" type="password" autocomplete="current-password" />
         <p v-if="error" class="px-1 text-sm text-danger" role="alert">{{ error }}</p>
         <Button type="submit" size="lg" class="mt-2 w-full" :loading="loading" :disabled="!username || !password">
-          Sign in <ArrowRight class="size-5" />
+          {{ t('login.signIn') }} <ArrowRight class="size-5" />
         </Button>
       </form>
 
       <div class="mt-8 flex items-center gap-3 text-xs text-fg-muted" aria-hidden="true">
-        <span class="h-px flex-1 bg-border" /> or <span class="h-px flex-1 bg-border" />
+        <span class="h-px flex-1 bg-border" /> {{ t('login.or') }} <span class="h-px flex-1 bg-border" />
       </div>
       <Button variant="secondary" size="lg" class="mt-4 w-full" @click="startDemo()">
-        <Sparkles class="size-5 text-accent-ink" /> Try the demo
+        <Sparkles class="size-5 text-accent-ink" /> {{ t('settings.demoTry') }}
       </Button>
-      <p class="mt-2 text-center text-xs text-fg-muted">No account needed. Nothing leaves your browser.</p>
+      <p class="mt-2 text-center text-xs text-fg-muted">{{ t('login.demoHint') }}</p>
     </motion.div>
   </main>
 </template>

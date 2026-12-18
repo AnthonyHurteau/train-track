@@ -16,10 +16,11 @@ import ExerciseProgress from '@/components/history/ExerciseProgress.vue'
 import ExerciseStage from '@/components/exercise/ExerciseStage.vue'
 import MuscleMap from '@/components/MuscleMap.vue'
 import { useLibrary } from '@/stores/library'
-import { ApiError, isStale, STALE_MESSAGE } from '@/lib/api'
+import { ApiError, isStale, staleMessage } from '@/lib/api'
 import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
 import type { Equipment, ExerciseInput, Tracking } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
+import { list, t } from '@/lib/i18n'
 
 const props = defineProps<{ id: string }>()
 const lib = useLibrary()
@@ -49,16 +50,13 @@ const dirty = computed(() => {
 })
 const problem = computed(() => (draft.value ? exerciseProblem(draft.value) : ''))
 
-const trackingOptions: { value: Tracking; label: string }[] = [
-  { value: 'reps', label: 'Reps' },
-  { value: 'time', label: 'Time' },
-]
-const equipmentOptions: { value: Equipment; label: string }[] = [
-  { value: 'dumbbell', label: 'Dumbbell' },
-  { value: 'bodyweight', label: 'Body' },
-  { value: 'bike', label: 'Bike' },
-  { value: 'gripper', label: 'Gripper' },
-]
+const trackingOptions = computed<{ value: Tracking; label: string }[]>(() => [
+  { value: 'reps', label: t('session.reps') },
+  { value: 'time', label: t('exercise.time') },
+])
+const equipmentOptions = computed<{ value: Equipment; label: string }[]>(() =>
+  (['dumbbell', 'bodyweight', 'bike', 'gripper'] as const).map((value) => ({ value, label: t(`equipment.${value}`) })),
+)
 
 /** The version the edit started from: a save refuses to undo another device's newer one. */
 let base: number | undefined
@@ -94,12 +92,12 @@ async function save() {
   } catch (e) {
     // changed elsewhere: the library has the newer one now; saving again keeps this draft over it
     if (isStale(e)) base = saved.value?.updatedAt
-    error.value = isStale(e) ? STALE_MESSAGE : e instanceof ApiError ? e.message : 'Could not save.'
+    error.value = isStale(e) ? staleMessage() : e instanceof ApiError ? e.message : t('error.save')
   } finally {
     saving.value = false
   }
 }
-onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm('Discard unsaved changes?') : true))
+onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('editor.discardChanges')) : true))
 
 const deleteOpen = ref(false)
 const deleteError = ref('')
@@ -110,7 +108,7 @@ async function confirmDelete() {
     deleteOpen.value = false
     router.replace('/exercises')
   } catch (e) {
-    deleteError.value = e instanceof ApiError ? e.message : 'Could not delete.'
+    deleteError.value = e instanceof ApiError ? e.message : t('error.delete')
   }
 }
 
@@ -123,7 +121,7 @@ async function confirmReset() {
     await lib.resetExercise(props.id)
     resetOpen.value = false
   } catch (e) {
-    resetError.value = e instanceof ApiError ? e.message : 'Could not reset.'
+    resetError.value = e instanceof ApiError ? e.message : t('error.reset')
   }
 }
 // opened by a link from outside (or a reload of the first page): no page of ours to go back to
@@ -133,28 +131,28 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
 <template>
   <main class="mx-auto max-w-lg px-5 pt-4" :class="editing ? 'pb-36' : 'pb-16'">
     <nav class="mb-4 flex items-center justify-between">
-      <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back" @click="back">
+      <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" :aria-label="t('action.back')" @click="back">
         <ArrowLeft class="size-5" />
       </button>
       <div class="flex items-center gap-2">
         <div v-if="saved && !editing" class="flex gap-1">
-          <Button v-if="!saved.builtIn" variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
-          <Button v-else-if="saved.edited" variant="ghost" size="icon" aria-label="Reset to default" @click="resetOpen = true"><RotateCcw class="size-5" /></Button>
-          <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
+          <Button v-if="!saved.builtIn" variant="ghost" size="icon" :aria-label="t('action.delete')" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
+          <Button v-else-if="saved.edited" variant="ghost" size="icon" :aria-label="t('exercise.resetLabel')" @click="resetOpen = true"><RotateCcw class="size-5" /></Button>
+          <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> {{ t('action.edit') }}</Button>
         </div>
         <UserMenu />
       </div>
     </nav>
 
     <div v-if="!editing && !saved" class="py-24 text-center text-fg-muted">
-      Exercise not found. <RouterLink to="/exercises" class="font-semibold text-accent-ink">Back</RouterLink>
+      {{ t('exercise.notFound') }} <RouterLink to="/exercises" class="font-semibold text-accent-ink">{{ t('action.back') }}</RouterLink>
     </div>
 
     <!-- View -->
     <motion.article v-else-if="!editing && saved" :initial="{ opacity: 0, y: 12 }" :animate="{ opacity: 1, y: 0 }">
       <h1 class="font-display text-3xl leading-tight font-bold tracking-tight">{{ saved.name }}</h1>
-      <p class="mt-1 text-sm text-fg-muted capitalize">
-        {{ saved.equipment }} · {{ saved.tracking === 'time' ? 'timed' : 'reps' }}<template v-if="saved.perSide"> · per side</template>
+      <p class="mt-1 text-sm text-fg-muted first-letter:uppercase">
+        {{ t(`equipment.lower.${saved.equipment}`) }} · {{ saved.tracking === 'time' ? t('exercise.timed') : t('exercise.reps') }}<template v-if="saved.perSide"> · {{ t('exercise.perSide') }}</template>
       </p>
 
       <ExerciseStage :exercise="saved" :tempo="tempo" class="mt-5" />
@@ -164,7 +162,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
       <ExerciseProgress :exercise="saved" />
 
       <section v-if="saved.cues.length" class="mt-6">
-        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Cues</h2>
+        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('exercise.cues') }}</h2>
         <ul class="space-y-2">
           <li v-for="c in saved.cues" :key="c" class="flex gap-3 rounded-2xl bg-bg-elev px-4 py-3 ring-1 ring-border">
             <span class="mt-2 size-1.5 shrink-0 rounded-full bg-gradient-accent" />{{ c }}
@@ -173,7 +171,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
       </section>
 
       <section class="mt-6">
-        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Muscles</h2>
+        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('muscles') }}</h2>
         <div class="rounded-[24px] bg-bg-elev p-4 ring-1 ring-border">
           <MuscleMap :main="saved.muscles.main" :helps="saved.muscles.helps" />
         </div>
@@ -181,7 +179,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
       </section>
 
       <section v-if="usedIn.length" class="mt-6">
-        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Used in</h2>
+        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('exercise.usedIn') }}</h2>
         <div class="space-y-2">
           <RouterLink v-for="w in usedIn" :key="w.id" :to="`/workouts/${w.id}`" class="group flex items-center gap-3 rounded-[22px] bg-bg-elev p-3 ring-1 ring-border transition hover:ring-accent/40">
             <KeyBadge :letter="w.key" size="sm" />
@@ -194,35 +192,35 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
 
     <!-- Edit -->
     <form v-else-if="draft" class="space-y-4" @submit.prevent="save">
-      <h1 class="font-display text-2xl font-bold">{{ isNew ? 'New exercise' : 'Edit exercise' }}</h1>
-      <TextField v-model="draft.name" label="Name" />
-      <TextArea v-model="draft.description" label="How to do it" :maxlength="600" />
+      <h1 class="font-display text-2xl font-bold">{{ isNew ? t('exercises.new') : t('exercise.edit') }}</h1>
+      <TextField v-model="draft.name" :label="t('rotation.name')" />
+      <TextArea v-model="draft.description" :label="t('exercise.description')" :maxlength="600" />
 
       <div>
-        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">Cues</p>
+        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">{{ t('exercise.cues') }}</p>
         <TransitionGroup tag="ul" class="space-y-2" enter-active-class="transition duration-200" enter-from-class="opacity-0 -translate-y-1" leave-active-class="transition duration-150" leave-to-class="opacity-0">
           <li v-for="(_, i) in draft.cues" :key="i" class="flex items-center gap-2">
-            <input v-model="draft.cues[i]" maxlength="140" class="h-12 flex-1 rounded-2xl bg-surface px-4 ring-1 ring-border outline-none focus:bg-bg-elev focus:ring-2 focus:ring-accent" :aria-label="`Cue ${i + 1}`" />
-            <button type="button" class="grid size-10 place-items-center rounded-xl text-fg-muted hover:text-danger" aria-label="Remove cue" @click="draft.cues.splice(i, 1)"><X class="size-4" /></button>
+            <input v-model="draft.cues[i]" maxlength="140" class="h-12 flex-1 rounded-2xl bg-surface px-4 ring-1 ring-border outline-none focus:bg-bg-elev focus:ring-2 focus:ring-accent" :aria-label="t('exercise.cue', { n: i + 1 })" />
+            <button type="button" class="grid size-10 place-items-center rounded-xl text-fg-muted hover:text-danger" :aria-label="t('exercise.removeCue')" @click="draft.cues.splice(i, 1)"><X class="size-4" /></button>
           </li>
         </TransitionGroup>
         <button v-if="draft.cues.length < 8" type="button" class="mt-2 inline-flex items-center gap-1.5 px-1 text-sm font-medium text-accent-ink" @click="draft.cues.push('')">
-          <Plus class="size-4" /> Add cue
+          <Plus class="size-4" /> {{ t('exercise.addCue') }}
         </button>
       </div>
 
       <div>
-        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">Tracked by</p>
-        <Segmented v-model="draft.tracking" :options="trackingOptions" label="Tracked by" />
+        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">{{ t('exercise.trackedBy') }}</p>
+        <Segmented v-model="draft.tracking" :options="trackingOptions" :label="t('exercise.trackedBy')" />
       </div>
       <div>
-        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">Equipment</p>
-        <Segmented v-model="draft.equipment" :options="equipmentOptions" label="Equipment" />
+        <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">{{ t('gear') }}</p>
+        <Segmented v-model="draft.equipment" :options="equipmentOptions" :label="t('gear')" />
       </div>
-      <Switch v-model="draft.perSide" label="One side at a time" hint="Reps or time are per arm / leg" />
+      <Switch v-model="draft.perSide" :label="t('exercise.oneSide')" :hint="t('exercise.oneSideHint')" />
 
       <div>
-        <p class="mb-2 px-1 text-sm font-medium text-fg-muted">Muscles</p>
+        <p class="mb-2 px-1 text-sm font-medium text-fg-muted">{{ t('muscles') }}</p>
         <MusclePicker v-model="draft.muscles" />
       </div>
     </form>
@@ -233,26 +231,26 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
         style="bottom: max(1rem, env(safe-area-inset-bottom))">
         <p v-if="error || (dirty && problem)" class="px-3 pt-1 pb-2 text-sm" :class="error ? 'text-danger' : 'text-fg-muted'" role="status">{{ error || problem }}</p>
         <div class="flex gap-2">
-          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty ? 'Discard' : 'Done' }}</Button>
-          <Button class="flex-1" :loading="saving" :disabled="!dirty || !!problem" @click="save">Save</Button>
+          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty ? t('action.discard') : t('action.done') }}</Button>
+          <Button class="flex-1" :loading="saving" :disabled="!dirty || !!problem" @click="save">{{ t('action.save') }}</Button>
         </div>
       </div>
     </Transition>
 
-    <Sheet v-model:open="deleteOpen" :title="`Delete ${saved?.name ?? 'exercise'}?`">
-      <p v-if="usedIn.length" class="pb-2 text-sm text-fg-muted">Remove it from {{ usedIn.map((w) => w.name).join(', ') }} first.</p>
+    <Sheet v-model:open="deleteOpen" :title="t('exercise.deleteTitle', { name: saved?.name ?? t('exercise.it') })">
+      <p v-if="usedIn.length" class="pb-2 text-sm text-fg-muted">{{ t('exercise.removeFirst', { names: list(usedIn.map((w) => w.name)) }) }}</p>
       <p v-if="deleteError" class="pb-2 text-sm text-danger" role="alert">{{ deleteError }}</p>
       <template #footer>
-        <Button variant="secondary" class="flex-1" @click="deleteOpen = false">Cancel</Button>
-        <Button class="flex-1" :disabled="usedIn.length > 0" @click="confirmDelete">Delete</Button>
+        <Button variant="secondary" class="flex-1" @click="deleteOpen = false">{{ t('action.cancel') }}</Button>
+        <Button class="flex-1" :disabled="usedIn.length > 0" @click="confirmDelete">{{ t('action.delete') }}</Button>
       </template>
     </Sheet>
 
-    <Sheet v-model:open="resetOpen" :title="`Reset ${saved?.name ?? 'exercise'}?`" description="Back to the built-in version. Your changes to it are removed.">
+    <Sheet v-model:open="resetOpen" :title="t('exercise.resetTitle', { name: saved?.name ?? t('exercise.it') })" :description="t('exercise.resetBody')">
       <p v-if="resetError" class="pb-2 text-sm text-danger" role="alert">{{ resetError }}</p>
       <template #footer>
-        <Button variant="secondary" class="flex-1" @click="resetOpen = false">Cancel</Button>
-        <Button class="flex-1" @click="confirmReset">Reset</Button>
+        <Button variant="secondary" class="flex-1" @click="resetOpen = false">{{ t('action.cancel') }}</Button>
+        <Button class="flex-1" @click="confirmReset">{{ t('action.reset') }}</Button>
       </template>
     </Sheet>
   </main>

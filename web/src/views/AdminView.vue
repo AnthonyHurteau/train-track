@@ -13,6 +13,7 @@ import Switch from '@/components/ui/Switch.vue'
 import TextField from '@/components/ui/TextField.vue'
 import { ApiError } from '@/lib/api'
 import { adminApi, lastSeen, limits, usernameProblem, type Account } from '@/lib/admin'
+import { t } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
 
 const router = useRouter()
@@ -27,7 +28,7 @@ async function load() {
   try {
     users.value = await adminApi.list()
   } catch (e) {
-    loadError.value = e instanceof ApiError ? e.message : 'Could not load the accounts.'
+    loadError.value = e instanceof ApiError ? e.message : t('admin.loadFailed')
   } finally {
     loading.value = false
   }
@@ -38,7 +39,7 @@ function put(a: Account) {
   if (i >= 0) users.value[i] = a
   else users.value = [...users.value, a].sort((x, y) => x.username.localeCompare(y.username))
 }
-const message = (e: unknown) => (e instanceof ApiError ? e.message.charAt(0).toUpperCase() + e.message.slice(1) : 'Something went wrong.')
+const message = (e: unknown) => (e instanceof ApiError ? e.message.charAt(0).toUpperCase() + e.message.slice(1) : t('error.generic'))
 
 // ── The generated password, shown once (after creating or resetting) ─────────────────────────────
 const shown = ref<{ username: string; password: string; created: boolean } | null>(null)
@@ -70,7 +71,7 @@ function openAdd() {
 }
 async function add() {
   addError.value = ''
-  if (!newName.value.trim() || nameProblem.value) return (addError.value = nameProblem.value ?? 'Pick a username.')
+  if (!newName.value.trim() || nameProblem.value) return (addError.value = nameProblem.value ?? t('admin.pickName'))
   adding.value = true
   try {
     const r = await adminApi.create(newName.value, newAdmin.value)
@@ -138,13 +139,13 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
 <template>
   <main class="mx-auto max-w-lg px-5 pt-6 pb-24">
     <header class="mb-6 flex items-center gap-2">
-      <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back" @click="back">
+      <button class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" :aria-label="t('action.back')" @click="back">
         <ChevronLeft class="size-6" />
       </button>
-      <h1 class="flex-1 font-display text-3xl font-bold tracking-tight">Users</h1>
+      <h1 class="flex-1 font-display text-3xl font-bold tracking-tight">{{ t('settings.users') }}</h1>
       <button
         class="grid size-11 place-items-center rounded-2xl bg-gradient-accent text-white shadow-glow transition hover:brightness-110 active:scale-95"
-        aria-label="Add user"
+        :aria-label="t('admin.add')"
         @click="openAdd"
       >
         <Plus class="size-5" />
@@ -156,7 +157,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
     </div>
     <div v-else-if="loadError" class="rounded-2xl bg-surface p-5 text-center ring-1 ring-border">
       <p class="text-fg-muted">{{ loadError }}</p>
-      <Button variant="secondary" class="mt-4" @click="load">Try again</Button>
+      <Button variant="secondary" class="mt-4" @click="load">{{ t('action.tryAgain') }}</Button>
     </div>
     <ul v-else class="space-y-2">
       <motion.li
@@ -179,12 +180,12 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
           <span class="min-w-0 flex-1">
             <span class="flex items-center gap-1.5">
               <span class="truncate font-medium">{{ a.username }}</span>
-              <span v-if="a.username === me" class="rounded-full bg-bg-elev px-2 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-border">You</span>
-              <span v-if="a.admin" class="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent-ink">Admin</span>
-              <span v-if="a.disabled" class="rounded-full bg-danger/15 px-2 py-0.5 text-[11px] font-semibold text-danger">Disabled</span>
+              <span v-if="a.username === me" class="rounded-full bg-bg-elev px-2 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-border">{{ t('admin.you') }}</span>
+              <span v-if="a.admin" class="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent-ink">{{ t('settings.admin') }}</span>
+              <span v-if="a.disabled" class="rounded-full bg-danger/15 px-2 py-0.5 text-[11px] font-semibold text-danger">{{ t('admin.disabled') }}</span>
             </span>
             <span class="block truncate text-sm text-fg-muted">
-              {{ lastSeen(a) }}<template v-if="a.mustChangePassword && a.lastLoginAt"> · password reset</template>
+              {{ lastSeen(a) }}<template v-if="a.mustChangePassword && a.lastLoginAt"> · {{ t('admin.wasReset') }}</template>
             </span>
           </span>
           <ChevronRight class="size-5 shrink-0 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
@@ -193,25 +194,25 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
     </ul>
 
     <!-- Add a user, then its one-time password -->
-    <Sheet v-model:open="addOpen" :title="shown ? 'Account created' : 'Add user'" :description="shown ? undefined : 'They set their own password at the first sign-in.'">
+    <Sheet v-model:open="addOpen" :title="shown ? t('admin.created') : t('admin.add')" :description="shown ? undefined : t('admin.addBody')">
       <AnimatePresence mode="wait">
         <motion.div v-if="shown" key="pw" :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }" class="space-y-4 pb-5">
           <p class="text-fg-muted">
-            Give <span class="font-medium text-fg">{{ shown.username }}</span> this password. They'll replace it when they first sign in. It won't be shown again.
+            {{ t('admin.give.before') }}<span class="font-medium text-fg">{{ shown.username }}</span>{{ t('admin.give.after') }}
           </p>
           <div class="flex items-center gap-2 rounded-2xl bg-surface p-2 pl-4 ring-1 ring-border">
             <code class="min-w-0 flex-1 font-mono text-[15px] break-all select-all" data-password>{{ shown.password }}</code>
-            <Button variant="secondary" size="sm" :aria-label="copied ? 'Copied' : 'Copy password'" @click="copy">
-              <Check v-if="copied" class="size-4 text-accent-ink" /><Copy v-else class="size-4" />{{ copied ? 'Copied' : 'Copy' }}
+            <Button variant="secondary" size="sm" :aria-label="copied ? t('admin.copied') : t('admin.copyPw')" @click="copy">
+              <Check v-if="copied" class="size-4 text-accent-ink" /><Copy v-else class="size-4" />{{ copied ? t('admin.copied') : t('admin.copy') }}
             </Button>
           </div>
-          <Button class="w-full" @click="addOpen = false">Done</Button>
+          <Button class="w-full" @click="addOpen = false">{{ t('action.done') }}</Button>
         </motion.div>
         <motion.form v-else key="form" class="space-y-3 pb-5" :exit="{ opacity: 0, y: -8 }" @submit.prevent="add">
-          <TextField v-model="newName" label="Username" autocomplete="off" :error="nameProblem ?? undefined" />
-          <Switch v-model="newAdmin" label="Admin" hint="Can manage users, like you" />
+          <TextField v-model="newName" :label="t('login.username')" autocomplete="off" :error="nameProblem ?? undefined" />
+          <Switch v-model="newAdmin" :label="t('settings.admin')" :hint="t('admin.canManageLikeYou')" />
           <p v-if="addError" class="px-1 text-sm text-danger" role="alert">{{ addError }}</p>
-          <Button type="submit" class="w-full" :loading="adding" :disabled="!newName.trim() || !!nameProblem">Create account</Button>
+          <Button type="submit" class="w-full" :loading="adding" :disabled="!newName.trim() || !!nameProblem">{{ t('admin.create') }}</Button>
         </motion.form>
       </AnimatePresence>
     </Sheet>
@@ -221,35 +222,35 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
       <AnimatePresence mode="wait">
         <motion.div v-if="shown" key="pw" :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }" class="space-y-4 pb-5">
           <p class="text-fg-muted">
-            New password for <span class="font-medium text-fg">{{ shown.username }}</span>. They're signed out everywhere and set their own at the next sign-in. It won't be shown again.
+            {{ t('admin.newPw.before') }}<span class="font-medium text-fg">{{ shown.username }}</span>{{ t('admin.newPw.after') }}
           </p>
           <div class="flex items-center gap-2 rounded-2xl bg-surface p-2 pl-4 ring-1 ring-border">
             <code class="min-w-0 flex-1 font-mono text-[15px] break-all select-all" data-password>{{ shown.password }}</code>
-            <Button variant="secondary" size="sm" :aria-label="copied ? 'Copied' : 'Copy password'" @click="copy">
-              <Check v-if="copied" class="size-4 text-accent-ink" /><Copy v-else class="size-4" />{{ copied ? 'Copied' : 'Copy' }}
+            <Button variant="secondary" size="sm" :aria-label="copied ? t('admin.copied') : t('admin.copyPw')" @click="copy">
+              <Check v-if="copied" class="size-4 text-accent-ink" /><Copy v-else class="size-4" />{{ copied ? t('admin.copied') : t('admin.copy') }}
             </Button>
           </div>
-          <Button class="w-full" @click="shown = null">Done</Button>
+          <Button class="w-full" @click="shown = null">{{ t('action.done') }}</Button>
         </motion.div>
 
         <motion.div v-else-if="confirmDelete" key="del" :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }" class="space-y-4 pb-5">
           <div class="flex gap-3 rounded-2xl bg-danger/10 p-4 ring-1 ring-danger/30">
             <Trash2 class="mt-0.5 size-5 shrink-0 text-danger" />
             <p class="text-sm">
-              Delete <span class="font-semibold">{{ current.username }}</span> and all their workouts, exercises and history? This can't be undone.
+              {{ t('admin.del.before') }}<span class="font-semibold">{{ current.username }}</span>{{ t('admin.del.after') }}
             </p>
           </div>
           <p v-if="userError" class="px-1 text-sm text-danger" role="alert">{{ userError }}</p>
           <div class="grid grid-cols-2 gap-3">
-            <Button variant="secondary" @click="confirmDelete = false">Keep</Button>
-            <Button class="bg-none! bg-danger! text-bg! shadow-none!" :loading="busy === 'delete'" @click="remove">Delete</Button>
+            <Button variant="secondary" @click="confirmDelete = false">{{ t('action.keepShort') }}</Button>
+            <Button class="bg-none! bg-danger! text-bg! shadow-none!" :loading="busy === 'delete'" @click="remove">{{ t('action.delete') }}</Button>
           </div>
         </motion.div>
 
         <motion.div v-else key="main" :initial="{ opacity: 0, y: 8 }" :animate="{ opacity: 1, y: 0 }" class="space-y-3 pb-5">
           <div class="space-y-2">
-            <Switch v-model="isAdmin" label="Admin" :hint="lim?.demote && current.admin ? lim.demote : 'Can manage users'" :disabled="busy === 'admin' || !!(lim?.demote && current.admin)" />
-            <Switch v-model="canSignIn" label="Can sign in" :hint="lim?.disable ?? (current.disabled ? 'Disabled: their data is kept' : 'Turn off to block sign-in and sign them out')" :disabled="busy === 'disabled' || !!lim?.disable" />
+            <Switch v-model="isAdmin" :label="t('settings.admin')" :hint="lim?.demote && current.admin ? lim.demote : t('admin.canManage')" :disabled="busy === 'admin' || !!(lim?.demote && current.admin)" />
+            <Switch v-model="canSignIn" :label="t('admin.canSignIn')" :hint="lim?.disable ?? (current.disabled ? t('admin.disabledHint') : t('admin.disableHint'))" :disabled="busy === 'disabled' || !!lim?.disable" />
           </div>
           <div class="divide-y divide-border overflow-hidden rounded-2xl bg-surface ring-1 ring-border">
             <button
@@ -259,8 +260,8 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
             >
               <KeyRound class="size-5 text-fg-muted" />
               <span class="flex-1">
-                <span class="block font-medium">Reset password</span>
-                <span class="block text-xs text-fg-muted">{{ lim?.reset ?? 'A new one-time password; signs them out' }}</span>
+                <span class="block font-medium">{{ t('admin.reset') }}</span>
+                <span class="block text-xs text-fg-muted">{{ lim?.reset ?? t('admin.resetHint') }}</span>
               </span>
               <span v-if="busy === 'reset'" class="size-5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
               <ChevronRight v-else-if="!lim?.reset" class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
@@ -272,12 +273,12 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
             >
               <UserX class="size-5" />
               <span class="flex-1">
-                <span class="block font-medium">Delete user</span>
-                <span class="block text-xs" :class="lim?.remove ? 'text-fg-muted' : 'text-danger/80'">{{ lim?.remove ?? 'Removes the account and all its data' }}</span>
+                <span class="block font-medium">{{ t('admin.delete') }}</span>
+                <span class="block text-xs" :class="lim?.remove ? 'text-fg-muted' : 'text-danger/80'">{{ lim?.remove ?? t('admin.deleteHint') }}</span>
               </span>
             </button>
           </div>
-          <p v-if="current.builtin" class="flex items-center gap-1.5 px-1 text-xs text-fg-muted"><ShieldCheck class="size-3.5" /> Built-in admin: always keeps the app reachable.</p>
+          <p v-if="current.builtin" class="flex items-center gap-1.5 px-1 text-xs text-fg-muted"><ShieldCheck class="size-3.5" /> {{ t('admin.builtin') }}</p>
           <p v-if="userError" class="px-1 text-sm text-danger" role="alert">{{ userError }}</p>
         </motion.div>
       </AnimatePresence>

@@ -24,6 +24,7 @@ import { useTraining } from '@/stores/training'
 import { blockLabel, describeTempo, formatTarget } from '@/lib/format'
 import { draftFor, formatClock, nextInSuperset, prefill, upNext } from '@/lib/session'
 import { itemsInRound } from '@/lib/session-plan'
+import { t as tr } from '@/lib/i18n' // `t` is the training store here
 import SessionEditSheet from '@/components/session/SessionEditSheet.vue'
 import SessionPlanSheet from '@/components/session/SessionPlanSheet.vue'
 import { dumbbellsUsed, formatKg } from '@/lib/plates'
@@ -113,10 +114,10 @@ const reps = computed({ get: () => draft.value.reps ?? 0, set: (v) => (draft.val
 const seconds = computed({ get: () => draft.value.durationSec ?? 0, set: (v) => (draft.value.durationSec = v) })
 /** The set (logging) or how to do it (animation, cues, muscles): tabs you swipe between; each step opens on the set. */
 const tab = ref<'set' | 'howto'>('set')
-const TABS = [
-  { value: 'set' as const, label: 'Set', icon: Dumbbell },
-  { value: 'howto' as const, label: 'How to', icon: PlayCircle },
-]
+const TABS = computed(() => [
+  { value: 'set' as const, label: tr('session.tab.set'), icon: Dumbbell },
+  { value: 'howto' as const, label: tr('session.tab.howto'), icon: PlayCircle },
+])
 const difficulty = computed({ get: () => draft.value.difficulty ?? 3, set: (v) => (draft.value.difficulty = v) })
 const weight = computed({ get: () => draft.value.weightKg, set: (v) => (draft.value.weightKg = v) })
 const plates = computed({ get: () => draft.value.platesPerSide, set: (v) => (draft.value.platesPerSide = v) })
@@ -139,7 +140,7 @@ function applyHint() {
 const lastText = computed(() => {
   const l = last.value
   if (!l) return ''
-  const parts = [l.weightKg !== undefined ? `${formatKg(l.weightKg)} kg` : '', l.reps !== undefined ? `${l.reps} reps` : '', l.durationSec !== undefined ? formatClock(l.durationSec) : '']
+  const parts = [l.weightKg !== undefined ? `${formatKg(l.weightKg)} kg` : '', l.reps !== undefined ? tr('unit.reps', { n: l.reps }) : '', l.durationSec !== undefined ? formatClock(l.durationSec) : '']
   return parts.filter(Boolean).join(' × ') + (l.difficulty !== undefined ? ` · ${l.difficulty}/5` : '')
 })
 
@@ -152,7 +153,7 @@ function stepInfo(index: number) {
   const s = t.steps[index]!
   const ex = lib.exerciseById.get(s.exerciseId)
   const l = prefill(t.logs, t.active!.workoutId, s.exerciseId, s.round)
-  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${formatKg(l.weightKg)} kg last time` : ''
+  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${tr('session.kgLastTime', { kg: formatKg(l.weightKg) })}` : ''
   return { index, name: ex?.name ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
 }
 /** What comes after the rest: the whole superset. */
@@ -179,8 +180,8 @@ const alarm = alarmSync({
   rest: () => {
     const n = nextUp.value
     const names = n.map((x) => x.name).join(' + ')
-    const body = n.length ? `Next: ${names}${n.length === 1 ? ` · ${n[0]!.detail}` : ''}` : ''
-    return { until: t.active?.restUntil ?? null, title: newBlock.value ? 'Rest’s over · next block' : 'Rest’s over', body: body.slice(0, 200) }
+    const body = n.length ? tr('session.next', { names: `${names}${n.length === 1 ? ` · ${n[0]!.detail}` : ''}` }) : ''
+    return { until: t.active?.restUntil ?? null, title: newBlock.value ? tr('alert.restOverBlock') : tr('alert.restOver'), body: body.slice(0, 200) }
   },
 })
 void alertStatus().catch(() => {})
@@ -218,9 +219,9 @@ watch(
     if (!prev || !step.value || !exercise.value) return
     if (rest && !prev[1]) {
       const names = nextUp.value.map((n) => n.name).join(', ')
-      said.value = `Rest, ${formatClock(t.active!.restTotal)}.${names ? ` Next: ${names}.` : ''}`
+      said.value = tr(names ? 'said.restNext' : 'said.rest', { time: formatClock(t.active!.restTotal), names })
     } else if (!rest && (key !== prev[0] || prev[1])) {
-      said.value = `${exercise.value.name}: ${formatTarget(step.value.target, exercise.value, { reps: true })}${block.value && block.value.rounds > 1 ? `, round ${step.value.round} of ${block.value.rounds}` : ''}.`
+      said.value = tr(block.value && block.value.rounds > 1 ? 'said.setRound' : 'said.set', { name: exercise.value.name, target: formatTarget(step.value.target, exercise.value, { reps: true }), round: step.value.round, rounds: block.value?.rounds ?? 1 })
       // not behind a sheet opened from the rest (its focus trap would only pull focus back)
       if (prev[1] && !infoOpen.value) focusTitle()
     }
@@ -329,7 +330,7 @@ function timedDone(sec: number) {
   draft.value.durationSec = sec
   touched = true // a late history doesn't refill the set
   ready.value++
-  said.value = "Time's up. Rate the difficulty, then log the set."
+  said.value = tr('said.timeUp')
 }
 
 async function finish() {
@@ -340,7 +341,7 @@ async function finish() {
     leaving.value = false
     if (!saved.value) router.replace('/')
   } catch (e) {
-    saveError.value = e instanceof Error ? e.message : 'Could not save. Your session is kept.'
+    saveError.value = e instanceof Error ? e.message : tr('session.saveFailed')
   } finally {
     saving.value = false
   }
@@ -363,7 +364,7 @@ function close() {
 <template>
   <main class="mx-auto flex min-h-dvh max-w-lg flex-col px-5">
     <!-- always there, so a change is said (one mounted already filled isn't) -->
-    <p class="sr-only" role="status">{{ saving ? 'Saving your workout' : '' }}</p>
+    <p class="sr-only" role="status">{{ saving ? tr('session.saving') : '' }}</p>
     <div v-if="saved" class="flex flex-1 flex-col pt-4"><SessionDone :log="saved" @addon="startAddon" @close="close" /></div>
 
     <template v-else-if="t.active && t.workout">
@@ -375,7 +376,7 @@ function close() {
         :class="scrolled ? 'bg-bg/85 shadow-[0_1px_0_var(--border)] backdrop-blur-md' : 'bg-transparent'"
       >
         <header class="flex items-center gap-3">
-          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg" aria-label="Leave session" @click="leaving = true">
+          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg" :aria-label="tr('session.leave')" @click="leaving = true">
             <X class="size-5" />
           </button>
           <div class="min-w-0 flex-1">
@@ -387,7 +388,7 @@ function close() {
           <button
             class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30"
             :disabled="t.active.index === 0"
-            aria-label="Previous set"
+            :aria-label="tr('session.previous')"
             @click="backSet()"
           >
             <ChevronLeft class="size-5" />
@@ -395,7 +396,7 @@ function close() {
           <UserMenu />
         </header>
 
-        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label="Session progress" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`Set ${Math.min(t.active.index + 1, t.steps.length)} of ${t.steps.length}`">
+        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" :aria-label="tr('session.progress')" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="tr('session.setOf', { n: Math.min(t.active.index + 1, t.steps.length), total: t.steps.length })">
           <div class="relative h-full rounded-full bg-gradient-accent transition-[width] duration-700 ease-[var(--ease-spring)]" :style="{ width: `${progress * 100}%` }">
             <!-- a glint at the leading edge each time the bar moves on -->
             <motion.span
@@ -411,7 +412,7 @@ function close() {
         </div>
         <div v-if="step && block" class="mt-3 flex items-center gap-3 text-xs font-medium">
           <span class="truncate rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">
-            {{ blockLabel({ ...block, items: round }) }}<template v-if="block.rounds > 1"> · Round {{ step.round }} of {{ block.rounds }}</template>
+            {{ blockLabel({ ...block, items: round }) }}<template v-if="block.rounds > 1"> · {{ tr('session.round', { n: step.round, total: block.rounds }) }}</template>
           </span>
           <span class="flex flex-1 justify-end gap-1">
             <template v-if="roundItems.length > 1">
@@ -426,18 +427,18 @@ function close() {
           </span>
           <button
             class="grid size-[26px] shrink-0 place-items-center rounded-full bg-surface text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
-            aria-label="Plan of this session"
-            title="Plan of this session"
+            :aria-label="tr('session.plan')"
+            :title="tr('session.plan')"
             @click="planOpen = true"
           >
             <ListOrdered class="size-3.5" aria-hidden="true" />
           </button>
           <button
             class="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
-            aria-label="Edit this session"
+            :aria-label="tr('session.edit')"
             @click="editOpen = true"
           >
-            <ListPlus class="size-3.5" aria-hidden="true" /> Edit
+            <ListPlus class="size-3.5" aria-hidden="true" /> {{ tr('action.edit') }}
             <span v-if="t.edited" class="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent" aria-hidden="true" />
           </button>
         </div>
@@ -469,7 +470,7 @@ function close() {
             </h1>
             <div class="mt-3 flex flex-wrap gap-2 text-sm">
               <span class="rounded-full bg-gradient-accent px-3 py-1 font-semibold text-white">{{ formatTarget(step.target, exercise, { reps: true }) }}</span>
-              <span v-if="step.target.tempo" class="flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 ring-1 ring-border" :aria-label="`Tempo: ${describeTempo(step.target.tempo)}`">
+              <span v-if="step.target.tempo" class="flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 ring-1 ring-border" :aria-label="tr('session.tempo', { tempo: describeTempo(step.target.tempo) })">
                 <Timer class="size-3.5 text-fg-muted" aria-hidden="true" />{{ describeTempo(step.target.tempo) }}
               </span>
               <span v-if="step.target.note" class="rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border">{{ step.target.note }}</span>
@@ -480,15 +481,15 @@ function close() {
               data-next
               @click="planOpen = true"
             >
-              <span class="shrink-0 text-xs font-semibold tracking-wide text-accent-ink uppercase">Next</span>
+              <span class="shrink-0 text-xs font-semibold tracking-wide text-accent-ink uppercase">{{ tr('session.nextLabel') }}</span>
               <span class="min-w-0 flex-1 truncate"><span class="font-medium">{{ supersetNext.name }}</span><span class="text-fg-muted"> · {{ supersetNext.detail }}</span></span>
               <ChevronRight class="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
             </button>
 
-            <SwipeTabs v-model="tab" :tabs="TABS" label="Set or how to" :sticky-top="stickyHeight" class="mt-3">
+            <SwipeTabs v-model="tab" :tabs="TABS" :label="tr('session.tabs')" :sticky-top="stickyHeight" class="mt-3">
               <template #set>
                 <div class="space-y-3" @pointerup.capture="touched = true" @keydown.capture="touched = true">
-                  <p v-if="lastText" class="flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> Last time: {{ lastText }}</p>
+                  <p v-if="lastText" class="flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> {{ tr('session.lastTime', { text: lastText }) }}</p>
                   <div v-if="hint" class="flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
                     <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent-ink" />
                     <p class="flex-1 text-sm">{{ hint.text }}</p>
@@ -497,14 +498,14 @@ function close() {
                       class="shrink-0 rounded-xl bg-gradient-accent px-3 py-1 text-sm font-semibold text-white transition active:scale-95"
                       @click="applyHint"
                     >
-                      Use {{ formatKg(hint.load.kg) }} kg
+                      {{ tr('session.useKg', { kg: formatKg(hint.load.kg) }) }}
                     </button>
                   </div>
                   <div class="space-y-3" :class="(lastText || hint) && 'pt-2'">
                     <TimedSet v-if="timed" ref="timer" :duration-sec="seconds || 30" :per-side="exercise.perSide" @done="timedDone" />
                     <template v-else>
                       <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" v-model:fixed="fixed" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
-                      <Stepper v-model="reps" :label="exercise.perSide ? 'Reps per side' : 'Reps'" :min="0" :max="200" />
+                      <Stepper v-model="reps" :label="exercise.perSide ? tr('session.repsPerSide') : tr('session.reps')" :min="0" :max="200" />
                     </template>
                     <DifficultySlider v-model="difficulty" />
                   </div>
@@ -531,14 +532,14 @@ function close() {
           />
           <template v-else-if="saveError">
             <p class="text-fg-muted" role="alert">{{ saveError }}</p>
-            <Button class="mt-4" @click="finish">Try again</Button>
+            <Button class="mt-4" @click="finish">{{ tr('action.tryAgain') }}</Button>
           </template>
         </div>
       </div>
 
       <footer v-if="step" class="glass fixed inset-x-0 bottom-0 z-30 border-t border-border" :inert="resting || undefined">
         <div class="mx-auto flex max-w-lg gap-3 px-5 pt-3 pb-safe">
-          <Button variant="secondary" size="lg" class="px-4" aria-label="Skip this set" @click="skipSet()"><SkipForward class="size-5" /></Button>
+          <Button variant="secondary" size="lg" class="px-4" :aria-label="tr('session.skip')" @click="skipSet()"><SkipForward class="size-5" /></Button>
           <div class="relative flex-1">
             <!-- a ring of glow out of the button as the set is logged -->
             <!-- the rest ran out: one soft pulse round the button, it's your turn -->
@@ -577,7 +578,7 @@ function close() {
                     <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <motion.path d="M4.5 12.5l5 5L19.5 7" :initial="{ pathLength: reduced === 'reduce' ? 1 : 0 }" :animate="{ pathLength: 1 }" :transition="{ duration: 0.3, ease: 'easeOut', delay: 0.04 }" />
                     </svg>
-                    Logged
+                    {{ tr('session.logged') }}
                   </motion.span>
                   <motion.span
                     v-else
@@ -588,7 +589,7 @@ function close() {
                     :exit="{ opacity: 0, y: reduced === 'reduce' ? 0 : -10 }"
                     :transition="{ type: 'spring', stiffness: 500, damping: 30 }"
                   >
-                    <Check class="size-5" /> {{ timed && !timer?.running ? 'Log' : timed ? 'Stop & log' : 'Log set' }}
+                    <Check class="size-5" /> {{ timed && !timer?.running ? tr('session.log') : timed ? tr('session.stopLog') : tr('session.logSet') }}
                   </motion.span>
                 </AnimatePresence>
               </span>
@@ -620,19 +621,19 @@ function close() {
       <Sheet
         v-model:open="infoOpen"
         :title="infoExercise?.name ?? ''"
-        :description="infoStep ? `${formatTarget(infoStep.target, infoExercise, { reps: true })} · ${restLeft ? `rest ${formatClock(restLeft)}` : 'rest is over'}` : undefined"
+        :description="infoStep ? `${formatTarget(infoStep.target, infoExercise, { reps: true })} · ${restLeft ? tr('session.restLeft', { time: formatClock(restLeft) }) : tr('session.restDone')}` : undefined"
       >
         <div class="pb-4">
           <ExerciseHowTo v-if="infoExercise && infoStep" :exercise="infoExercise" :tempo="infoStep.target.tempo" />
         </div>
       </Sheet>
 
-      <Sheet v-model:open="leaving" title="Leave the session?" description="Your progress is kept on this device.">
+      <Sheet v-model:open="leaving" :title="tr('session.leaveTitle')" :description="tr('session.leaveBody')">
         <div class="space-y-3 pb-4">
-          <Button variant="secondary" class="w-full" @click="close">Keep it for later</Button>
-          <Button class="w-full" :loading="saving" @click="finish">Finish and save now</Button>
+          <Button variant="secondary" class="w-full" @click="close">{{ tr('session.keep') }}</Button>
+          <Button class="w-full" :loading="saving" @click="finish">{{ tr('session.finishNow') }}</Button>
           <p v-if="saveError" class="text-sm text-danger" role="alert">{{ saveError }}</p>
-          <Button variant="ghost" class="w-full text-danger" @click="t.discard(); close()">Discard session</Button>
+          <Button variant="ghost" class="w-full text-danger" @click="t.discard(); close()">{{ tr('session.discard') }}</Button>
         </div>
       </Sheet>
       <EquipmentSheet v-model:open="platesOpen" />

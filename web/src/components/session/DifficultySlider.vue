@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** 0–5 effort scale on a green → red track. Tap, drag or use the arrow keys. */
 import { computed, ref } from 'vue'
-import { DIFFICULTY_GRADIENT, DIFFICULTY_LABELS as LABELS, difficultyColor as color, difficultyTextColor } from '@/lib/difficulty'
+import { DIFFICULTY_GRADIENT, difficultyColor as color, difficultyLabel, difficultyTextColor } from '@/lib/difficulty'
+import { t } from '@/lib/i18n'
 
 const model = defineModel<number>({ required: true })
 const track = ref<HTMLElement>()
@@ -29,10 +30,10 @@ function key(e: KeyboardEvent) {
 <template>
   <div class="rounded-2xl bg-surface px-4 pt-3 pb-4 ring-1 ring-border">
     <div class="mb-3 flex items-baseline justify-between">
-      <span class="text-sm font-medium text-fg-muted">Difficulty</span>
+      <span class="text-sm font-medium text-fg-muted">{{ t('difficulty') }}</span>
       <Transition mode="out-in" enter-active-class="transition duration-200" enter-from-class="opacity-0 translate-y-1" leave-active-class="transition duration-100" leave-to-class="opacity-0">
         <span :key="model" class="font-display text-sm font-semibold" :style="{ color: difficultyTextColor(model) }">
-          {{ model }} · {{ LABELS[model] }}
+          {{ model }} · {{ difficultyLabel(model) }}
         </span>
       </Transition>
     </div>
@@ -40,11 +41,11 @@ function key(e: KeyboardEvent) {
       ref="track"
       role="slider"
       tabindex="0"
-      aria-label="Difficulty"
+      :aria-label="t('difficulty')"
       aria-valuemin="0"
       aria-valuemax="5"
       :aria-valuenow="model"
-      :aria-valuetext="LABELS[model]"
+      :aria-valuetext="difficultyLabel(model)"
       class="relative mx-3 h-8 cursor-pointer touch-none select-none"
       @pointerdown="down"
       @pointermove="dragging && fromPointer($event)"

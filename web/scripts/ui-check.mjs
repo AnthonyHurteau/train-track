@@ -102,7 +102,7 @@ async function startPreview() {
 async function main() {
   const [mode, ...rest] = process.argv.slice(2)
   if (mode !== 'axe' && mode !== 'run') {
-    console.log('usage: ui-check.mjs axe [--light] [--dark] [--accents] | run <out-dir> [--light] [--empty] <step>...')
+    console.log('usage: ui-check.mjs axe [--light] [--dark] [--accents] [--fr] | run <out-dir> [--light] [--empty] [--fr] <step>...')
     process.exit(2)
   }
   const flags = new Set(rest.filter((a) => a.startsWith('--')))
@@ -111,8 +111,10 @@ async function main() {
   const base = await startPreview()
   const cdp = await freePort()
   const profile = mkdtempSync(join(tmpdir(), 'ui-check-'))
+  // the app follows the device's language: English unless --fr (steps tap by English labels)
+  const lang = flags.has('--fr') ? 'fr-FR' : 'en-US'
   const chrome = spawn(CHROME, [
-    '--headless=new', `--remote-debugging-port=${cdp}`, `--user-data-dir=${profile}`,
+    '--headless=new', `--remote-debugging-port=${cdp}`, `--user-data-dir=${profile}`, `--lang=${lang}`, `--accept-lang=${lang}`,
     '--no-first-run', '--hide-scrollbars', '--force-color-profile=srgb', 'about:blank',
   ], { stdio: 'ignore' })
   cleanup.push(() => chrome.kill(), () => rmSync(profile, { recursive: true, force: true }))

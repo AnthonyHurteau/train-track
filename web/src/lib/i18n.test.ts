@@ -37,7 +37,7 @@ describe('i18n', () => {
   it('fills values, picks plural forms the language’s way, writes numbers its way', () => {
     setLanguage('fr')
     expect(num(12.5)).toBe('12,5')
-    expect(num(1000)).toBe('1000')
+    expect(num(1200)).toBe('1\u202f200') // a narrow no-break space between thousands
     expect(list(['a', 'b', 'c'])).toBe('a, b et c')
     expect(date(new Date(2026, 11, 17), { weekday: 'long' })).toBe('jeudi')
     setLanguage('en')

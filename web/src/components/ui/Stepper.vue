@@ -8,6 +8,7 @@ import { usePreferredReducedMotion } from '@vueuse/core'
 import { AnimatePresence, animate, motion } from 'motion-v'
 import { Minus, Plus } from 'lucide-vue-next'
 import { feel } from '@/lib/haptics'
+import { t } from '@/lib/i18n'
 
 const props = withDefaults(defineProps<{ label: string; min?: number; max?: number; step?: number; suffix?: string }>(), {
   min: 0,
@@ -87,7 +88,7 @@ onBeforeUnmount(release)
         type="button"
         class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 disabled:opacity-30"
         :disabled="atMin"
-        :aria-label="`Decrease ${label}`"
+        :aria-label="t('stepper.less', { label })"
         @pointerdown.prevent="press(-1)"
         @pointerup="release"
         @pointerleave="release"
@@ -121,7 +122,7 @@ onBeforeUnmount(release)
         type="button"
         class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 disabled:opacity-30"
         :disabled="atMax"
-        :aria-label="`Increase ${label}`"
+        :aria-label="t('stepper.more', { label })"
         @pointerdown.prevent="press(1)"
         @pointerup="release"
         @pointerleave="release"

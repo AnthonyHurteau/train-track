@@ -8,6 +8,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { X } from 'lucide-vue-next'
 import { feel } from '@/lib/haptics'
+import { t } from '@/lib/i18n'
 
 defineProps<{ title: string; description?: string }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -129,7 +130,7 @@ function up() {
               </div>
               <button
                 class="-mr-2 grid size-10 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-surface hover:text-fg"
-                aria-label="Close"
+                :aria-label="t('action.close')"
                 @click="open = false"
               >
                 <X class="size-5" />

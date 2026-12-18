@@ -12,6 +12,7 @@ import PlateStack from './PlateStack.vue'
 import { radioKey, radioTab } from '@/lib/radio'
 import { feel } from '@/lib/haptics'
 import { formatKg, hasPair, loadOptions, nearestLoad, pairOptions, type Load } from '@/lib/plates'
+import { t } from '@/lib/i18n'
 import type { PlateInventory } from '@/lib/types'
 
 const props = withDefaults(defineProps<{ inventory: PlateInventory; bells?: 1 | 2 }>(), { bells: 2 })
@@ -84,28 +85,28 @@ onMounted(() => {
 
 const selected = computed(() => options.value.find((o) => Math.abs(o.kg - (weight.value ?? -1)) < 1e-6))
 const perSideLabel = computed(() => {
-  if (selected.value?.fixed) return loading.value === 2 ? 'Fixed pair' : 'Fixed dumbbell'
+  if (selected.value?.fixed) return loading.value === 2 ? t('weight.fixedPair') : t('weight.fixedOne')
   const p = selected.value?.platesPerSide ?? []
-  if (!p.length) return 'Empty handle'
+  if (!p.length) return t('weight.emptyHandle')
   const counts = new Map<number, number>()
   for (const kg of p) counts.set(kg, (counts.get(kg) ?? 0) + 1)
-  return [...counts].map(([kg, n]) => `${n} × ${formatKg(kg)} kg`).join(' + ') + (loading.value === 2 ? ' per side, on each bell' : ' per side')
+  return t(loading.value === 2 ? 'weight.perSideEach' : 'weight.perSide', { plates: [...counts].map(([kg, n]) => `${n} × ${formatKg(kg)} kg`).join(' + ') })
 })
 </script>
 
 <template>
   <div class="rounded-2xl bg-surface pt-3 pb-3 ring-1 ring-border">
     <div class="mb-1 flex items-center justify-between px-4">
-      <span class="text-sm font-medium text-fg-muted">Weight <span class="text-xs">({{ loading === 2 ? 'each dumbbell' : 'one dumbbell' }})</span></span>
+      <span class="text-sm font-medium text-fg-muted">{{ t('weight') }} <span class="text-xs">({{ loading === 2 ? t('weight.each') : t('weight.one') }})</span></span>
       <button class="-mr-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-fg-muted transition hover:text-fg" @click="$emit('editPlates')">
-        <Settings2 class="size-3.5" /> Plates
+        <Settings2 class="size-3.5" /> {{ t('weight.plates') }}
       </button>
     </div>
 
     <div
       ref="strip"
       role="radiogroup"
-      aria-label="Weight"
+      :aria-label="t('weight')"
       @keydown="radioKey($event, (i) => pick(options[i]!), { preventScroll: true })"
       class="relative flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth px-[calc(50%-2.25rem)] py-2 [scrollbar-width:none]"
     >
@@ -115,7 +116,7 @@ const perSideLabel = computed(() => {
         role="radio"
         :aria-checked="selected?.kg === o.kg"
         :tabindex="radioTab(i, selected ? options.indexOf(selected) : -1)"
-        :aria-label="`${formatKg(o.kg)} kg${o.fixed ? ', fixed' : ''}`"
+        :aria-label="`${formatKg(o.kg)} kg${o.fixed ? t('weight.fixedSuffix') : ''}`"
         class="tabular relative h-16 w-18 shrink-0 snap-center rounded-2xl font-display transition-all duration-300 ease-[var(--ease-spring)]"
         :class="selected?.kg === o.kg ? 'scale-105 bg-gradient-accent text-white shadow-glow' : 'bg-bg-elev text-fg-muted ring-1 ring-border hover:text-fg'"
         @click="pick(o)"
@@ -133,8 +134,8 @@ const perSideLabel = computed(() => {
     <div v-if="pairable" class="mx-4 mt-3">
       <Segmented
         v-model="mode"
-        label="Dumbbells"
-        :options="[{ value: 'pair', label: `Pair (${pairCount})` }, { value: 'single', label: 'One dumbbell' }]"
+        :label="t('weight.dumbbells')"
+        :options="[{ value: 'pair', label: t('weight.pair', { n: pairCount }) }, { value: 'single', label: t('weight.oneDumbbell') }]"
       />
     </div>
   </div>

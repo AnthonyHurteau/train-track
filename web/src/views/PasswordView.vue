@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button.vue'
 import TextField from '@/components/ui/TextField.vue'
 import { useAuth } from '@/stores/auth'
 import { ApiError } from '@/lib/api'
+import { t } from '@/lib/i18n'
 
 const auth = useAuth()
 const router = useRouter()
@@ -34,14 +35,14 @@ const cancel = () => (window.history.state?.back ? router.back() : router.replac
 
 async function submit() {
   error.value = ''
-  if (next.value.length < 12) return (error.value = 'Use at least 12 characters.')
+  if (next.value.length < 12) return (error.value = t('password.short'))
   if (!confirmed.value) return
   loading.value = true
   try {
     await auth.changePassword(current.value, next.value)
     router.replace('/')
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : 'Something went wrong.'
+    error.value = e instanceof ApiError ? e.message : t('error.generic')
   } finally {
     loading.value = false
   }
@@ -55,14 +56,14 @@ async function submit() {
         <div class="mb-5 grid size-16 place-items-center rounded-3xl bg-surface ring-1 ring-border">
           <ShieldCheck class="size-8 text-accent-ink" />
         </div>
-        <h1 class="font-display text-3xl font-bold tracking-tight">Set your password</h1>
+        <h1 class="font-display text-3xl font-bold tracking-tight">{{ t('password.title') }}</h1>
         <p class="mt-2 text-fg-muted">
-          {{ auth.me?.mustChangePassword ? 'Replace the generated one before you start.' : 'Pick something long.' }}
+          {{ auth.me?.mustChangePassword ? t('password.replace') : t('password.long') }}
         </p>
       </div>
       <form class="space-y-3" @submit.prevent="submit">
-        <TextField v-model="current" label="Current password" type="password" autocomplete="current-password" />
-        <TextField v-model="next" label="New password" type="password" autocomplete="new-password" />
+        <TextField v-model="current" :label="t('password.current')" type="password" autocomplete="current-password" />
+        <TextField v-model="next" :label="t('password.new')" type="password" autocomplete="new-password" />
         <div class="flex gap-1.5 px-1" aria-hidden="true">
           <div
             v-for="i in 4"
@@ -73,16 +74,16 @@ async function submit() {
         </div>
         <TextField
           v-model="confirm"
-          label="Confirm new password"
+          :label="t('password.confirm')"
           type="password"
           autocomplete="new-password"
-          :error="mismatch ? 'Passwords don’t match' : ''"
+          :error="mismatch ? t('password.mismatch') : ''"
         />
         <p v-if="error" class="px-1 text-sm text-danger" role="alert">{{ error }}</p>
         <Button type="submit" size="lg" class="mt-2 w-full" :loading="loading" :disabled="!current || !confirmed">
-          Save password
+          {{ t('password.save') }}
         </Button>
-        <Button v-if="!auth.me?.mustChangePassword" variant="ghost" class="w-full" @click="cancel">Cancel</Button>
+        <Button v-if="!auth.me?.mustChangePassword" variant="ghost" class="w-full" @click="cancel">{{ t('action.cancel') }}</Button>
       </form>
     </motion.div>
   </main>

@@ -12,6 +12,7 @@ import { ChevronRight, Info } from 'lucide-vue-next'
 import Ring from './Ring.vue'
 import { cue } from '@/lib/haptics'
 import { formatClock } from '@/lib/session'
+import { t } from '@/lib/i18n'
 
 export interface UpNext {
   /** Step index. */
@@ -64,7 +65,7 @@ watch(leftMs, (ms) => {
   const s = Math.ceil(ms / 1000)
   if (s === 10 && !warned && props.total > 15) {
     warned = true
-    said.value = '10 seconds left'
+    said.value = t('rest.tenLeft')
   }
   if (s <= 3 && s > 0 && s !== last) {
     last = s
@@ -108,7 +109,7 @@ const exit = computed(() =>
     :animate="{ opacity: 1 }"
     :exit="exit"
     role="dialog"
-    aria-label="Rest"
+    :aria-label="t('rest')"
   >
     <p class="sr-only" aria-live="polite">{{ said }}</p>
     <motion.div class="flex flex-1 shrink-0 flex-col items-center justify-center py-6" :initial="{ scale: 0.85, y: 20 }" :animate="{ scale: 1, y: 0 }" :transition="{ type: 'spring', stiffness: 260, damping: 22 }">
@@ -139,7 +140,7 @@ const exit = computed(() =>
               :animate="phase === 'go' ? { opacity: 0, scale: still ? 1 : 0.85 } : { opacity: 1, scale: 1 }"
               :transition="{ duration: 0.16 }"
             >
-              <span class="block text-xs font-semibold tracking-[0.25em] text-fg-muted uppercase">Rest</span>
+              <span class="block text-xs font-semibold tracking-[0.25em] text-fg-muted uppercase">{{ t('rest') }}</span>
               <span class="tabular block font-display text-7xl font-bold" aria-live="off">
                 <!-- the last three seconds each land with a small beat -->
                 <motion.span
@@ -160,15 +161,15 @@ const exit = computed(() =>
               :animate="{ opacity: 1, scale: 1 }"
               :transition="still ? { duration: 0.2 } : { type: 'spring', stiffness: 420, damping: 16, delay: 0.06 }"
               data-go
-            >Go</motion.span>
+            >{{ t('rest.go') }}</motion.span>
           </span>
         </Ring>
       </div>
       <div class="mt-8 flex gap-3">
-        <button class="h-12 rounded-2xl bg-surface px-5 font-semibold ring-1 ring-border transition active:scale-95" @click="add(-15)">−15 s</button>
-        <button class="h-12 rounded-2xl bg-surface px-5 font-semibold ring-1 ring-border transition active:scale-95" @click="add(15)">+15 s</button>
-        <button ref="skipButton" class="flex h-12 items-center gap-1 rounded-2xl bg-fg px-5 font-semibold text-bg transition active:scale-95" aria-label="Skip the rest" @click="skip">
-          Skip <ChevronRight class="size-4" />
+        <button class="h-12 rounded-2xl bg-surface px-5 font-semibold ring-1 ring-border transition active:scale-95" @click="add(-15)">{{ t('rest.minus') }}</button>
+        <button class="h-12 rounded-2xl bg-surface px-5 font-semibold ring-1 ring-border transition active:scale-95" @click="add(15)">{{ t('rest.plus') }}</button>
+        <button ref="skipButton" class="flex h-12 items-center gap-1 rounded-2xl bg-fg px-5 font-semibold text-bg transition active:scale-95" :aria-label="t('rest.skipLabel')" @click="skip">
+          {{ t('rest.skip') }} <ChevronRight class="size-4" />
         </button>
       </div>
     </motion.div>
@@ -181,10 +182,10 @@ const exit = computed(() =>
       aria-labelledby="up-next-title"
     >
       <p id="up-next-title" class="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-accent-ink uppercase">
-        {{ newBlock ? 'Next block' : 'Up next' }}<template v-if="kind"> · {{ kind }}</template>
+        {{ newBlock ? t('rest.nextBlock') : t('rest.upNext') }}<template v-if="kind"> · {{ kind }}</template>
       </p>
       <div v-if="round && rounds && rounds > 1" class="flex items-center gap-2 px-3 pb-1" data-round>
-        <span class="tabular shrink-0 font-display text-2xl font-bold whitespace-nowrap">Round {{ round }} <span class="text-fg-muted">of {{ rounds }}</span></span>
+        <span class="tabular shrink-0 font-display text-2xl font-bold whitespace-nowrap">{{ t('rest.round', { n: round }) }} <span class="text-fg-muted">{{ t('rest.ofRounds', { n: rounds }) }}</span></span>
         <span class="flex min-w-0 flex-1 flex-wrap justify-end gap-1" aria-hidden="true">
           <span
             v-for="r in rounds"
@@ -203,7 +204,7 @@ const exit = computed(() =>
           >
             <span v-if="next.length > 1" class="grid size-6 shrink-0 place-items-center rounded-full bg-surface text-xs font-semibold text-fg-muted ring-1 ring-border">{{ i + 1 }}</span>
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-display text-lg font-semibold"><span class="sr-only">How to: </span>{{ n.name }}</span>
+              <span class="block truncate font-display text-lg font-semibold"><span class="sr-only">{{ t('howto.prefix') }}</span>{{ n.name }}</span>
               <span class="block truncate text-sm text-fg-muted">{{ n.detail }}</span>
             </span>
             <Info class="size-5 shrink-0 text-fg-muted" aria-hidden="true" />

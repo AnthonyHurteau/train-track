@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Tap a muscle to cycle: none → main → helps → none. */
-import { MUSCLE_GROUPS, MUSCLE_LABEL } from '@/lib/muscles'
+import { groupLabel, MUSCLE_GROUPS, muscleLabel } from '@/lib/muscles'
+import { t } from '@/lib/i18n'
 import type { Muscle } from '@/lib/types'
 import { cycleMuscle } from '@/lib/exercise-edit'
 
@@ -11,12 +12,12 @@ const state = (m: Muscle) => (model.value.main.includes(m) ? 'main' : model.valu
 <template>
   <div class="space-y-3">
     <div class="flex gap-4 px-1 text-xs text-fg-muted">
-      <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-accent" /> Main</span>
-      <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-accent/30" /> Helps</span>
-      <span>Tap to cycle</span>
+      <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-accent" /> {{ t('muscles.main') }}</span>
+      <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-accent/30" /> {{ t('muscles.helps') }}</span>
+      <span>{{ t('muscles.tapToCycle') }}</span>
     </div>
-    <div v-for="g in MUSCLE_GROUPS" :key="g.label">
-      <p class="mb-1.5 px-1 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ g.label }}</p>
+    <div v-for="g in MUSCLE_GROUPS" :key="g.id">
+      <p class="mb-1.5 px-1 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ groupLabel(g.id) }}</p>
       <div class="flex flex-wrap gap-2">
         <button
           v-for="m in g.muscles"
@@ -28,10 +29,10 @@ const state = (m: Muscle) => (model.value.main.includes(m) ? 'main' : model.valu
             'bg-accent/15 text-accent-ink ring-accent/30': state(m) === 'helps',
             'bg-surface text-fg-muted ring-border hover:text-fg': state(m) === 'none',
           }"
-          :aria-label="`${MUSCLE_LABEL[m]}: ${state(m)}`"
+          :aria-label="`${muscleLabel(m)}: ${t(`muscles.state.${state(m)}`)}`"
           @click="model = cycleMuscle(model, m)"
         >
-          {{ MUSCLE_LABEL[m] }}
+          {{ muscleLabel(m) }}
         </button>
       </div>
     </div>

@@ -11,6 +11,7 @@ import Button from '@/components/ui/Button.vue'
 import type { BlockItem, Exercise } from '@/lib/types'
 import { setTargetMode, targetMode } from '@/lib/workout-edit'
 import { formatTempo } from '@/lib/format'
+import { t } from '@/lib/i18n'
 
 const props = defineProps<{ item: BlockItem | null; exercise?: Exercise }>()
 const emit = defineEmits<{ remove: [] }>()
@@ -18,11 +19,11 @@ const open = defineModel<boolean>('open', { default: false })
 
 const modes = computed(() =>
   props.exercise?.tracking === 'time'
-    ? [{ value: 'time' as const, label: 'Timed' }]
+    ? [{ value: 'time' as const, label: t('item.timed') }]
     : [
-        { value: 'range' as const, label: 'Reps' },
-        { value: 'failure' as const, label: 'To failure' },
-        { value: 'time' as const, label: 'Timed' },
+        { value: 'range' as const, label: t('session.reps') },
+        { value: 'failure' as const, label: t('target.failure') },
+        { value: 'time' as const, label: t('item.timed') },
       ],
 )
 const mode = computed({
@@ -74,36 +75,36 @@ const note = computed({
 </script>
 
 <template>
-  <Sheet v-model:open="open" :title="exercise?.name ?? 'Exercise'" description="Target for each round">
+  <Sheet v-model:open="open" :title="exercise?.name ?? t('item.exercise')" :description="t('item.body')">
     <div v-if="item" class="space-y-3 pb-4">
-      <Segmented v-if="modes.length > 1" v-model="mode" :options="modes" label="Target type" />
+      <Segmented v-if="modes.length > 1" v-model="mode" :options="modes" :label="t('item.type')" />
 
       <Transition mode="out-in" enter-active-class="transition duration-200" enter-from-class="opacity-0 translate-y-1" leave-active-class="transition duration-100" leave-to-class="opacity-0">
         <div v-if="mode === 'range'" key="range" class="space-y-2">
-          <Stepper v-model="repMin" label="Min reps" :min="1" :max="100" />
-          <Stepper v-model="repMax" label="Max reps" :min="1" :max="100" />
+          <Stepper v-model="repMin" :label="t('item.min')" :min="1" :max="100" />
+          <Stepper v-model="repMax" :label="t('item.max')" :min="1" :max="100" />
         </div>
         <p v-else-if="mode === 'failure'" key="failure" class="rounded-2xl bg-surface px-4 py-3 text-sm text-fg-muted ring-1 ring-border">
-          Stop 1–2 reps before your form breaks.
+          {{ t('item.failureHint') }}
         </p>
-        <Stepper v-else key="time" v-model="duration" label="Duration" :min="5" :max="3600" :step="5" suffix="sec" />
+        <Stepper v-else key="time" v-model="duration" :label="t('item.duration')" :min="5" :max="3600" :step="5" :suffix="t('unit.secSuffix')" />
       </Transition>
 
-      <Switch v-if="mode !== 'time'" v-model="hasTempo" label="Tempo" :hint="item.tempo ? `${formatTempo(item.tempo)} · down, pause, up, pause` : 'Seconds per phase of a rep'" />
+      <Switch v-if="mode !== 'time'" v-model="hasTempo" :label="t('item.tempo')" :hint="item.tempo ? t('item.tempoHint', { tempo: formatTempo(item.tempo) }) : t('item.tempoOff')" />
       <div v-if="item.tempo && mode !== 'time'" class="grid grid-cols-2 gap-2">
-        <Stepper v-model="item.tempo.down" label="Down" :max="10" suffix="s" />
-        <Stepper v-model="item.tempo.pauseBottom" label="Pause" :max="10" suffix="s" />
-        <Stepper v-model="item.tempo.up" label="Up" :max="10" suffix="s" />
-        <Stepper v-model="item.tempo.pauseTop" label="Pause" :max="10" suffix="s" />
+        <Stepper v-model="item.tempo.down" :label="t('item.down')" :max="10" :suffix="t('unit.sSuffix')" />
+        <Stepper v-model="item.tempo.pauseBottom" :label="t('item.pauseBottom')" :max="10" :suffix="t('unit.sSuffix')" />
+        <Stepper v-model="item.tempo.up" :label="t('item.up')" :max="10" :suffix="t('unit.sSuffix')" />
+        <Stepper v-model="item.tempo.pauseTop" :label="t('item.pauseTop')" :max="10" :suffix="t('unit.sSuffix')" />
       </div>
 
-      <Switch v-model="hasRest" label="Rest after" hint="Before the next exercise in the round" />
-      <Stepper v-if="hasRest" v-model="restAfter" label="Rest" :max="600" :step="5" suffix="sec" />
+      <Switch v-model="hasRest" :label="t('item.restAfter')" :hint="t('item.restAfterHint')" />
+      <Stepper v-if="hasRest" v-model="restAfter" :label="t('rest')" :max="600" :step="5" :suffix="t('unit.secSuffix')" />
 
-      <TextField v-model="note" label="Note (optional)" />
+      <TextField v-model="note" :label="t('item.note')" />
 
       <Button variant="ghost" class="w-full text-danger hover:text-danger" @click="emit('remove')">
-        <Trash2 class="size-4" /> Remove from workout
+        <Trash2 class="size-4" /> {{ t('item.remove') }}
       </Button>
     </div>
   </Sheet>

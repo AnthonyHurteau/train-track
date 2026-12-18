@@ -1,11 +1,12 @@
 import type { Block, BlockItem, Exercise, Tempo, Workout } from './types'
 import { restAfterOf } from './session-plan'
+import { t, type Key } from './i18n'
 
 export function formatDuration(sec: number): string {
-  if (sec < 60) return `${sec} sec`
+  if (sec < 60) return t('unit.sec', { n: sec })
   const m = Math.floor(sec / 60)
   const s = sec % 60
-  return s ? `${m}:${String(s).padStart(2, '0')} min` : `${m} min`
+  return t('unit.min', { n: s ? `${m}:${String(s).padStart(2, '0')}` : m })
 }
 
 export function formatTempo(t: Tempo): string {
@@ -13,12 +14,12 @@ export function formatTempo(t: Tempo): string {
 }
 
 /** What one tempo means, for a workout in progress: "3s down · 1s hold · 1s up" (phases of 0 left out). */
-export function describeTempo(t: Tempo): string {
+export function describeTempo(tempo: Tempo): string {
   return [
-    t.down && `${t.down}s down`,
-    t.pauseBottom && `${t.pauseBottom}s hold`,
-    t.up && `${t.up}s up`,
-    t.pauseTop && `${t.pauseTop}s pause at top`,
+    tempo.down && t('tempo.down', { n: tempo.down }),
+    tempo.pauseBottom && t('tempo.hold', { n: tempo.pauseBottom }),
+    tempo.up && t('tempo.up', { n: tempo.up }),
+    tempo.pauseTop && t('tempo.top', { n: tempo.pauseTop }),
   ].filter(Boolean).join(' · ')
 }
 
@@ -27,23 +28,25 @@ export function describeTempo(t: Tempo): string {
  * count ("12–15 reps"), where they stand alone (the workout in progress).
  */
 export function formatTarget(item: BlockItem, ex?: Pick<Exercise, 'perSide'>, opts?: { reps?: boolean }): string {
-  let t: string
-  const unit = opts?.reps ? ' reps' : ''
-  if (item.durationSec !== undefined) t = formatDuration(item.durationSec)
-  else if (item.toFailure) t = 'To failure'
+  let s: string
+  const reps = (n: number | string, count: number) => (opts?.reps ? t('unit.reps', { n, count }) : String(n))
+  if (item.durationSec !== undefined) s = formatDuration(item.durationSec)
+  else if (item.toFailure) s = t('target.failure')
   else if (item.repMin !== undefined && item.repMax !== undefined && item.repMax !== item.repMin)
-    t = `${item.repMin}–${item.repMax}${unit}`
-  else if (item.repMin !== undefined) t = `${item.repMin}${item.repMin === 1 && unit ? ' rep' : unit}`
-  else t = '—'
-  return ex?.perSide && t !== '—' ? `${t} / side` : t
+    s = reps(`${item.repMin}–${item.repMax}`, item.repMax)
+  else if (item.repMin !== undefined) s = reps(item.repMin, item.repMin)
+  else s = '—'
+  return ex?.perSide && s !== '—' ? t('target.perSide', { target: s }) : s
 }
 
 export function blockLabel(b: Block): string {
-  if (b.kind === 'warmup') return 'Warm-up'
-  if (b.kind === 'finisher') return 'Finisher'
-  if (b.items.length >= 3) return 'Circuit'
-  if (b.items.length === 2) return 'Superset'
-  return 'Straight sets'
+  return t(`block.${blockKind(b)}`)
+}
+
+/** What kind of block it is, for its label. */
+function blockKind(b: Block): 'warmup' | 'finisher' | 'circuit' | 'superset' | 'straight' {
+  if (b.kind === 'warmup' || b.kind === 'finisher') return b.kind
+  return b.items.length >= 3 ? 'circuit' : b.items.length === 2 ? 'superset' : 'straight'
 }
 
 const DEFAULT_SEC_PER_REP = 3
@@ -79,13 +82,12 @@ export function estimateWorkoutMin(w: Workout, exercises: Map<string, Exercise>)
 
 /** "3 supersets · finisher", "1 circuit · finisher", "6 exercises". Warm-ups are left out. */
 export function summarizeBlocks(w: Pick<Workout, 'blocks'>): string {
-  const counts = new Map<string, number>()
+  const counts = new Map<'finisher' | 'exercise' | 'superset' | 'circuit', number>()
   for (const b of w.blocks) {
     if (b.kind === 'warmup') continue
-    const label = b.kind === 'finisher' ? 'finisher' : b.items.length === 1 ? 'exercise' : blockLabel(b).toLowerCase()
+    const kind = blockKind(b)
+    const label = kind === 'straight' ? 'exercise' : (kind as 'finisher' | 'superset' | 'circuit')
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
-  return [...counts]
-    .map(([label, n]) => (label === 'finisher' && n === 1 ? label : `${n} ${label}${n === 1 ? '' : 's'}`))
-    .join(' · ')
+  return [...counts].map(([label, n]) => t(`summary.${label}` as Key, { n })).join(' · ')
 }

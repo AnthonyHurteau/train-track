@@ -1,5 +1,6 @@
 /** Account management (admins only): the API calls and how an account reads in the list. */
 import { api } from './api'
+import { t } from './i18n'
 
 export interface Account {
   username: string
@@ -31,10 +32,10 @@ export const adminApi = {
 export function usernameProblem(raw: string): string | null {
   const u = raw.trim().toLowerCase()
   if (!u) return null
-  if (u.length < 3) return 'At least 3 characters.'
-  if (u.length > 32) return 'At most 32 characters.'
-  if (!/^[a-z0-9]/.test(u)) return 'Start with a letter or a digit.'
-  if (!/^[a-z0-9._-]+$/.test(u)) return "Letters, digits, '.', '_' or '-' only."
+  if (u.length < 3) return t('username.short')
+  if (u.length > 32) return t('username.long')
+  if (!/^[a-z0-9]/.test(u)) return t('username.start')
+  if (!/^[a-z0-9._-]+$/.test(u)) return t('username.chars')
   return null
 }
 
@@ -43,21 +44,21 @@ export function limits(a: Account, me: string) {
   const self = a.username === me
   return {
     self,
-    demote: a.builtin ? 'The built-in admin is always an admin.' : self ? "You can't remove your own admin role." : null,
-    disable: a.builtin ? "The built-in admin can't be disabled." : self ? "You can't disable your own account." : null,
-    remove: a.builtin ? "The built-in admin can't be deleted." : self ? "You can't delete your own account." : null,
-    reset: a.builtin && !self ? 'Only the built-in admin can reset its own password.' : null,
+    demote: a.builtin ? t('limit.demoteBuiltin') : self ? t('limit.demoteSelf') : null,
+    disable: a.builtin ? t('limit.disableBuiltin') : self ? t('limit.disableSelf') : null,
+    remove: a.builtin ? t('limit.removeBuiltin') : self ? t('limit.removeSelf') : null,
+    reset: a.builtin && !self ? t('limit.resetBuiltin') : null,
   }
 }
 
 /** "Signed in today" / "Signed in 3 days ago" / "Never signed in". `now` in seconds. */
 export function lastSeen(a: Pick<Account, 'lastLoginAt'>, now = Date.now() / 1000): string {
-  if (!a.lastLoginAt) return 'Never signed in'
+  if (!a.lastLoginAt) return t('seen.never')
   const days = Math.floor((now - a.lastLoginAt) / 86400)
-  if (days <= 0) return 'Signed in today'
-  if (days === 1) return 'Signed in yesterday'
-  if (days < 30) return `Signed in ${days} days ago`
+  if (days <= 0) return t('seen.today')
+  if (days === 1) return t('seen.yesterday')
+  if (days < 30) return t('seen.days', { n: days })
   const months = Math.floor(days / 30)
-  if (months < 12) return `Signed in ${months} month${months === 1 ? '' : 's'} ago`
-  return 'Signed in over a year ago'
+  if (months < 12) return t('seen.months', { n: months })
+  return t('seen.year')
 }

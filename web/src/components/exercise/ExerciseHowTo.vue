@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** How to do the exercise: animation at the workout's tempo, description, cues, muscles. */
+import { t } from '@/lib/i18n'
 import MuscleMap from '@/components/MuscleMap.vue'
 import MuscleChips from '@/components/MuscleChips.vue'
 import ExerciseStage from './ExerciseStage.vue'
@@ -19,7 +20,7 @@ withDefaults(defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[];
       </li>
     </ul>
     <section>
-      <component :is="`h${level}`" class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Muscles</component>
+      <component :is="`h${level}`" class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('muscles') }}</component>
       <div class="rounded-[24px] bg-surface p-4 ring-1 ring-border">
         <MuscleMap :main="exercise.muscles.main" :helps="exercise.muscles.helps" />
       </div>

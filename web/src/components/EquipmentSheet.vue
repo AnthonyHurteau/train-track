@@ -7,8 +7,9 @@ import Stepper from '@/components/ui/Stepper.vue'
 import Button from '@/components/ui/Button.vue'
 import { formatKg, pairOptions } from '@/lib/plates'
 import { useTraining } from '@/stores/training'
-import { isStale, STALE_MESSAGE } from '@/lib/api'
+import { isStale, staleMessage } from '@/lib/api'
 import type { PlateInventory } from '@/lib/types'
+import { t } from '@/lib/i18n'
 
 const open = defineModel<boolean>('open', { default: false })
 const training = useTraining()
@@ -27,7 +28,7 @@ watch(open, async (o) => {
     const inv = structuredClone(toRaw(training.inventory!))
     draft.value = { ...inv, fixed: inv.fixed ?? [] }
   } catch {
-    error.value = 'Could not load your plates.'
+    error.value = t('gear.loadFailed')
   }
 })
 
@@ -63,7 +64,7 @@ async function save() {
   } catch (e) {
     // changed elsewhere: reloaded; saving again keeps this draft over it
     if (isStale(e) && draft.value) draft.value.updatedAt = training.inventory?.updatedAt
-    error.value = isStale(e) ? STALE_MESSAGE : e instanceof Error ? e.message : 'Could not save.'
+    error.value = isStale(e) ? staleMessage() : e instanceof Error ? e.message : t('error.save')
   } finally {
     saving.value = false
   }
@@ -71,63 +72,63 @@ async function save() {
 </script>
 
 <template>
-  <Sheet v-model:open="open" title="Equipment" description="What you own. Only weights you can build or hold are offered.">
+  <Sheet v-model:open="open" :title="t('gear')" :description="t('gear.body')">
     <div v-if="draft" class="space-y-3 pb-4">
       <div class="grid grid-cols-2 gap-3">
         <label class="rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-border">
-          <span class="block text-xs text-fg-muted">Handle (kg)</span>
+          <span class="block text-xs text-fg-muted">{{ t('gear.handleKg') }}</span>
           <input v-model.number="draft.handleKg" type="number" step="0.1" min="0" inputmode="decimal" class="tabular w-full bg-transparent font-display text-lg font-semibold outline-none" />
         </label>
         <label class="rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-border">
-          <span class="block text-xs text-fg-muted">Collars, both (kg)</span>
+          <span class="block text-xs text-fg-muted">{{ t('gear.collarsKg') }}</span>
           <input v-model.number="draft.collarsKg" type="number" step="0.1" min="0" inputmode="decimal" class="tabular w-full bg-transparent font-display text-lg font-semibold outline-none" />
         </label>
       </div>
-      <Stepper v-model="draft.dumbbells" label="Dumbbells" :min="1" :max="4" />
+      <Stepper v-model="draft.dumbbells" :label="t('weight.dumbbells')" :min="1" :max="4" />
 
-      <h3 class="pt-2 text-xs font-medium tracking-wide text-fg-muted uppercase">Plates</h3>
+      <h3 class="pt-2 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('weight.plates') }}</h3>
       <TransitionGroup tag="div" class="space-y-2" enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-y-2" leave-active-class="transition duration-150" leave-to-class="opacity-0">
         <div v-for="p in draft.plates" :key="p.kg" class="flex items-center gap-2">
           <Stepper v-model="p.count" :label="`${formatKg(p.kg)} kg`" :max="100" class="flex-1" />
-          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:text-danger" :aria-label="`Remove ${p.kg} kg plates`" @click="draft.plates = draft.plates.filter((x) => x !== p)">
+          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:text-danger" :aria-label="t('gear.removePlates', { kg: formatKg(p.kg) })" @click="draft.plates = draft.plates.filter((x) => x !== p)">
             <Trash2 class="size-4" />
           </button>
         </div>
       </TransitionGroup>
       <div class="flex items-center gap-2">
         <label class="flex-1 rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-border">
-          <span class="block text-xs text-fg-muted">New plate size (kg)</span>
+          <span class="block text-xs text-fg-muted">{{ t('gear.newPlate') }}</span>
           <input v-model.number="newKg" type="number" step="0.25" min="0.25" inputmode="decimal" class="tabular w-full bg-transparent font-display text-lg font-semibold outline-none" />
         </label>
-        <Button variant="secondary" size="icon" aria-label="Add plate size" @click="addSize"><Plus class="size-5" /></Button>
+        <Button variant="secondary" size="icon" :aria-label="t('gear.addPlate')" @click="addSize"><Plus class="size-5" /></Button>
       </div>
 
-      <h3 class="pt-4 text-xs font-medium tracking-wide text-fg-muted uppercase">Fixed dumbbells</h3>
-      <p v-if="!draft.fixed?.length" class="text-sm text-fg-muted">One-piece (hex) dumbbells you own, if any.</p>
+      <h3 class="pt-4 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('gear.fixedTitle') }}</h3>
+      <p v-if="!draft.fixed?.length" class="text-sm text-fg-muted">{{ t('gear.fixedHint') }}</p>
       <TransitionGroup tag="div" class="space-y-2" enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-y-2" leave-active-class="transition duration-150" leave-to-class="opacity-0">
         <div v-for="f in draft.fixed" :key="f.kg" class="flex items-center gap-2">
           <Stepper v-model="f.count" :label="`${formatKg(f.kg)} kg`" :max="10" class="flex-1" />
-          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:text-danger" :aria-label="`Remove ${f.kg} kg fixed dumbbells`" @click="draft.fixed = draft.fixed!.filter((x) => x !== f)">
+          <button class="grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:text-danger" :aria-label="t('gear.removeFixed', { kg: formatKg(f.kg) })" @click="draft.fixed = draft.fixed!.filter((x) => x !== f)">
             <Trash2 class="size-4" />
           </button>
         </div>
       </TransitionGroup>
       <div class="flex items-center gap-2">
         <label class="flex-1 rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-border">
-          <span class="block text-xs text-fg-muted">New fixed dumbbell (kg)</span>
+          <span class="block text-xs text-fg-muted">{{ t('gear.newFixed') }}</span>
           <input v-model.number="newFixedKg" type="number" step="0.5" min="0.5" inputmode="decimal" class="tabular w-full bg-transparent font-display text-lg font-semibold outline-none" />
         </label>
-        <Button variant="secondary" size="icon" aria-label="Add fixed dumbbell" @click="addFixed"><Plus class="size-5" /></Button>
+        <Button variant="secondary" size="icon" :aria-label="t('gear.addFixed')" @click="addFixed"><Plus class="size-5" /></Button>
       </div>
 
       <p class="pt-2 text-xs text-fg-muted">
-        Pair weights: {{ pairOptions(draft).map((o) => formatKg(o.kg)).join(' · ') || 'none' }} kg
+        {{ pairOptions(draft).length ? t('gear.pairs', { kg: pairOptions(draft).map((o) => formatKg(o.kg)).join(' · ') }) : t('gear.pairsNone') }}
       </p>
     </div>
     <p v-if="error" class="pb-3 text-sm text-danger" role="alert">{{ error }}</p>
     <template #footer>
-      <Button variant="secondary" class="flex-1" @click="open = false">Cancel</Button>
-      <Button class="flex-1" :loading="saving" :disabled="!draft" @click="save">Save</Button>
+      <Button variant="secondary" class="flex-1" @click="open = false">{{ t('action.cancel') }}</Button>
+      <Button class="flex-1" :loading="saving" :disabled="!draft" @click="save">{{ t('action.save') }}</Button>
     </template>
   </Sheet>
 </template>

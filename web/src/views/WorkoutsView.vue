@@ -7,6 +7,7 @@ import KeyBadge from '@/components/KeyBadge.vue'
 import RotationSheet from '@/components/editor/RotationSheet.vue'
 import { useLibrary } from '@/stores/library'
 import { estimateWorkoutMin, summarizeBlocks } from '@/lib/format'
+import { t } from '@/lib/i18n'
 import UserMenu from '@/components/UserMenu.vue'
 
 const lib = useLibrary()
@@ -23,12 +24,12 @@ function openRotation(id: string | null) {
 <template>
   <main class="mx-auto max-w-lg px-5 pt-6 pb-32">
     <header class="mb-6 flex items-center justify-between">
-      <h1 class="font-display text-3xl font-bold tracking-tight">Workouts</h1>
+      <h1 class="font-display text-3xl font-bold tracking-tight">{{ t('nav.workouts') }}</h1>
       <div class="flex gap-2">
         <RouterLink
           to="/workouts/new"
           class="grid size-11 place-items-center rounded-2xl bg-surface text-fg ring-1 ring-border transition hover:ring-accent/50 active:scale-95"
-          aria-label="New workout"
+          :aria-label="t('workouts.new')"
         >
           <Plus class="size-5" />
         </RouterLink>
@@ -39,14 +40,14 @@ function openRotation(id: string | null) {
     <section class="mb-8" aria-labelledby="rotations-title">
       <div class="mb-3 flex items-center justify-between">
         <h2 id="rotations-title" class="text-sm font-medium tracking-wide text-fg-muted uppercase">
-          {{ lib.rotations.rotations.length > 1 ? 'Rotations' : 'Rotation' }}
+          {{ lib.rotations.rotations.length > 1 ? t('workouts.rotations') : t('home.rotation') }}
         </h2>
         <button
           v-if="lib.rotations.rotations.length && lib.rotations.rotations.length < MAX_ROTATIONS"
           class="inline-flex items-center gap-1 text-sm font-medium text-accent-ink transition active:scale-95"
           @click="openRotation(null)"
         >
-          <Plus class="size-4" /> New rotation
+          <Plus class="size-4" /> {{ t('rotation.new') }}
         </button>
       </div>
       <ul class="space-y-3">
@@ -60,7 +61,7 @@ function openRotation(id: string | null) {
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2 text-sm text-fg-muted">
                 <span class="truncate">{{ r.name }}</span>
-                <span v-if="r.id === lib.rotations.active && lib.rotations.rotations.length > 1" class="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent-ink">Active</span>
+                <span v-if="r.id === lib.rotations.active && lib.rotations.rotations.length > 1" class="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent-ink">{{ t('workouts.active') }}</span>
               </span>
               <span class="flex flex-wrap items-center gap-x-1.5 font-display text-xl font-semibold">
                 <template v-for="(id, i) in r.order" :key="i">
@@ -79,8 +80,8 @@ function openRotation(id: string | null) {
           >
             <span class="grid size-12 place-items-center rounded-2xl bg-surface text-accent-ink ring-1 ring-border"><Repeat class="size-5" /></span>
             <span class="flex-1">
-              <span class="block text-sm text-fg-muted">Rotation</span>
-              <span class="block text-base text-fg-muted">Not set</span>
+              <span class="block text-sm text-fg-muted">{{ t('home.rotation') }}</span>
+              <span class="block text-base text-fg-muted">{{ t('workouts.notSet') }}</span>
             </span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5" />
           </button>
@@ -105,9 +106,9 @@ function openRotation(id: string | null) {
             <h2 class="truncate font-display text-lg font-semibold">{{ w.name }}</h2>
             <p class="truncate text-sm text-fg-muted">{{ w.focus }}</p>
             <p class="mt-1.5 flex items-center gap-3 text-xs text-fg-muted">
-              <span class="inline-flex items-center gap-1"><Clock class="size-3" /> ≈ {{ estimateWorkoutMin(w, lib.exerciseById) }} min</span>
+              <span class="inline-flex items-center gap-1"><Clock class="size-3" /> ≈ {{ t('unit.min', { n: estimateWorkoutMin(w, lib.exerciseById) }) }}</span>
               <span>{{ summarizeBlocks(w) }}</span>
-              <span v-if="w.status === 'draft'" class="rounded-full bg-accent/15 px-2 py-0.5 font-medium text-accent-ink">Draft</span>
+              <span v-if="w.status === 'draft'" class="rounded-full bg-accent/15 px-2 py-0.5 font-medium text-accent-ink">{{ t('status.draft') }}</span>
             </p>
           </div>
           <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5" />

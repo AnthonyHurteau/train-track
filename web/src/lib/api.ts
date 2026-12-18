@@ -1,5 +1,6 @@
 /** Thin fetch wrapper. Same-origin only; the session lives in an HttpOnly cookie. */
 import { isDemo } from './demo'
+import { t } from './i18n' // a cycle (i18n saves through api): each only calls the other in functions
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public retryAfter?: number) {
@@ -9,7 +10,8 @@ export class ApiError extends Error {
 
 /** A save made from an older version than the stored one: another device saved in between (409 `stale`). */
 export const isStale = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === 'stale'
-export const STALE_MESSAGE = 'Changed on another device since you opened it. Save again to keep your version.'
+/** What a stale save says. */
+export const staleMessage = () => t('error.stale')
 
 /** CloudFront OAC signs requests to the Lambda URL; for bodies it needs the payload hash from the client. */
 export async function sha256Hex(text: string): Promise<string> {

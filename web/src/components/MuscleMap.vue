@@ -6,6 +6,7 @@
 import { computed, useId } from 'vue'
 import { chart, muscleWeights, type ChartView } from '@/lib/anatomy'
 import type { Muscle } from '@/lib/types'
+import { t } from '@/lib/i18n'
 
 const props = defineProps<{ main: Muscle[]; helps: Muscle[]; weights?: Partial<Record<Muscle, number>> }>()
 const uid = useId()
@@ -18,10 +19,7 @@ const TONES = {
   '--mm-groove': 'color-mix(in oklch, var(--fg) 9%, var(--bg-elev))',
   '--mm-edge': 'color-mix(in oklch, var(--fg) 4%, var(--bg-elev))',
 }
-const views: { view: ChartView; label: string }[] = [
-  { view: 'front', label: 'Front' },
-  { view: 'back', label: 'Back' },
-]
+const views: { view: ChartView }[] = [{ view: 'front' }, { view: 'back' }]
 /** Accent mixed into the muscle tone: a pale tint for light work, the full accent for the main movers. */
 const fillFor = (w: number) => (w > 0 ? `color-mix(in oklab, var(--accent) ${Math.round(30 + 70 * w)}%, var(--mm-muscle))` : 'var(--mm-muscle)')
 </script>
@@ -73,13 +71,13 @@ const fillFor = (w: number) => (w > 0 ? `color-mix(in oklab, var(--accent) ${Mat
             <path v-for="(d, i) in charts[v.view].body" :key="i" :d="d" />
           </g>
         </svg>
-        <figcaption class="mt-1.5 text-center text-[11px] tracking-wide text-fg-muted uppercase">{{ v.label }}</figcaption>
+        <figcaption class="mt-1.5 text-center text-[11px] tracking-wide text-fg-muted uppercase">{{ t(`view.${v.view}`) }}</figcaption>
       </figure>
     </div>
     <ul class="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
-      <li class="flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-accent" /> Main</li>
+      <li class="flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-accent" /> {{ t('muscles.main') }}</li>
       <li v-if="helps.length" class="flex items-center gap-1.5 text-fg-muted">
-        <span class="size-2.5 rounded-full" :style="{ background: fillFor(0.4) }" /> Helps
+        <span class="size-2.5 rounded-full" :style="{ background: fillFor(0.4) }" /> {{ t('muscles.helps') }}
       </li>
     </ul>
   </div>

@@ -102,27 +102,33 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-17, session 19)
+## Status (updated 2026-12-17, session 20)
 
-**Start of next session (handoff, end of session 19):**
-0. **First: did the deploy go green?** The user pushes at the end of session 19: `18fcd1f` (infra tests: a 30 s
-   timeout; session 18's deploy failed only on `infra/test/github-deploy.test.ts`'s first synth, 7.3 s on the
-   runner vs vitest's 5 s), `dba734b` (group E) and this plan commit. Session 18's commits were never deployed
-   (its run failed), so this deploy carries sessions 18 and 19 together. Check with `gh run list --workflow
-   deploy.yml` (outside the sandbox: the TLS check fails inside); a failure: `gh run view <id> --log-failed`.
-   Nothing new is deployed until it's green. No infra change in either session.
-1. **Pushes are the user's**: commit only, never `git push`; say when it's ready to push. Worth a look once
-   deployed, on the Android phone (ask): the bike animation (session 19: cranks and pedals layered by their own
-   leg, the near pedal under the shoe now); Edit on an exercise (it threw before session 19, since phase 2);
-   going back to a logged set in a session; a side plank (the timer waits after the first side); the weekly goal
-   stepped right before leaving; a save from a second device (409 "Changed on another device…"). Still unasked
-   (sessions 16–17): how the motion feels (the rest's "Go", done screen, stepper roll, sheet drag, "This week").
-2. **Now: roadmap step 5, French** (see the roadmap; decisions in session 18's plan commit: the device language
-   until one is chosen in Settings, API message codes), then phase 5. Roadmap step 4, the full-codebase review, is
-   done (A–E, below). Same way of working: a commit per piece, a reviewer subagent on its diff (findings fixed
-   before the commit), the full `pnpm test`; the axe sweep (`ui:check axe`, both looks) after UI changes. The last
-   clean axe run (44 screens) was on the build just before the final small change of session 19 (the demo
-   importing the rotation limits from `lib/rotations`): rerun it once at the start.
+**Start of next session (handoff, end of session 20; stopped early: the user's weekly limit):**
+0. Deploy of session 19 went green. Session 20's commits are not pushed yet (the user pushes).
+1. **Pushes are the user's**: commit only, never `git push`.
+2. **Now: French (roadmap step 5), in progress.** Done in session 20:
+   - Timed sets no longer auto-log when the timer ends (the user's ask): the Log button pulses, "Time's up" is said.
+   - Part 1 (`2119683`): `lib/i18n.ts` (`t(key, vars)`, `{name}` values, plural `{one, other}` by `vars.count ?? vars.n`,
+     `num`/`date`/`list` via Intl in the app's language; device language until chosen in Settings → Language;
+     `tt-lang` + the account's `language` preference (API + demo twin); `<html lang>` pre-paint in `theme-init.js`).
+     Messages: `lib/i18n/en.ts` (reference) / `fr.ts` (typed to the same keys; `i18n.test.ts` checks plural forms and
+     `{values}` match). Tests read English (`__tests__/setup.ts` pins the device to en-US, resets before each test).
+     `ui:check`/screenshots launch Chrome in English (`--fr` for French runs).
+   - Part 2 (the next commit): every screen and component's text (~620 keys). Where `t` is the training store (or a
+     template loop var) i18n's `t` is imported as `tr`. Label tables became functions/computeds (`muscleLabel`,
+     `groupLabel`, `MUSCLE_GROUPS` by id, `difficultyLabel`, `staleMessage()`, accents `accent.<id>`). Dates/numbers
+     use the app's language (were `undefined` = browser's). Terms: workout = séance, set = série, rep = rép., round =
+     tour, rest = repos, cue = consigne, plates = disques, dumbbell = haltère, handle = poignée.
+     Reviewed by subagents up to the editors (findings fixed); **not yet reviewed: HistoryView, components/history/*,
+     LoginView, PasswordView, AppShell, AdminView** → first thing: a reviewer on those files' part of that commit.
+   - Left: (a) API messages → codes + values, the web words them (~40 `BadRequest`/`format!` in api/src; demo twin;
+     `ApiError.message` shown as-is today in editors/admin/rotation sheet); (b) the built-in catalog in French (26
+     exercises: name, description, cues in `api/seed/program.json`; built-ins shown in the chosen language, users'
+     own edits as typed; search should match the shown name); (c) the demo's data, the PWA manifest, push
+     notification text (built client-side in SessionView's `alarmSync`, already translated); (d) ui:check in French
+     (`--fr`) + axe both looks (French runs longer); (e) seed workout names/focus are per-user data: leave as typed.
+   Then phase 5.
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:

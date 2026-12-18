@@ -4,6 +4,7 @@
  * crosshair + tooltip on hover/touch, and a screen-reader table.
  */
 import { computed, ref, useId } from 'vue'
+import { date as fmtDate, num, t } from '@/lib/i18n'
 import { useElementSize } from '@vueuse/core'
 
 export interface ChartPoint {
@@ -21,7 +22,7 @@ const props = withDefaults(defineProps<{
     integer?: boolean
   }>(), {
   height: 200,
-  format: (v: number) => String(Math.round(v * 100) / 100),
+  format: (v: number) => num(Math.round(v * 100) / 100),
 })
 
 /** For the area gradient's id (the title has spaces: no good in `url(#…)`). */
@@ -60,8 +61,8 @@ const line = computed(() => xy.value.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixe
 const area = computed(() =>
   xy.value.length > 1 ? `${line.value}L${xy.value.at(-1)!.x},${H.value - PAD.b}L${xy.value[0]!.x},${H.value - PAD.b}Z` : '',
 )
-const date = (t: number, long = false) =>
-  new Date(t * 1000).toLocaleDateString(undefined, long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' })
+const date = (at: number, long = false) =>
+  fmtDate(at * 1000, long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' })
 
 const hover = ref<number | null>(null)
 function move(e: PointerEvent) {
@@ -119,7 +120,7 @@ const peak = computed(() => xy.value.reduce((b, p, i) => (p.value >= xy.value[b]
     </div>
     <table class="sr-only">
       <caption>{{ title }}</caption>
-      <thead><tr><th>Date</th><th>{{ unit }}</th></tr></thead>
+      <thead><tr><th>{{ t('chart.date') }}</th><th>{{ unit }}</th></tr></thead>
       <tbody><tr v-for="p in points" :key="p.t"><td>{{ date(p.t, true) }}</td><td>{{ p.label }}</td></tr></tbody>
     </table>
   </figure>

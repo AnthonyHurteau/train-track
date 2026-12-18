@@ -41,11 +41,11 @@ const theme = useTheme()
 const name = computed(() => auth.me?.username ?? '')
 const initial = computed(() => name.value.charAt(0).toUpperCase() || '?')
 
-const modes: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
-  { value: 'system', label: 'System', icon: Monitor },
-]
+const modes = computed<{ value: ThemeMode; label: string; icon: typeof Sun }[]>(() => [
+  { value: 'light', label: t('theme.light'), icon: Sun },
+  { value: 'dark', label: t('theme.dark'), icon: Moon },
+  { value: 'system', label: t('theme.system'), icon: Monitor },
+])
 const mode = computed({ get: () => theme.mode.value, set: theme.setMode })
 /** Each language named in itself (and marked so, for screen readers). */
 const languages: { value: Locale; label: string; lang: Locale }[] = [
@@ -58,10 +58,10 @@ const accent = computed({ get: () => theme.accent.value, set: (a: AccentId) => t
 /** "Handle 2 kg · 12 plates", once the inventory is loaded (it is after a session or a visit to the editor). */
 const equipment = computed(() => {
   const inv = training.inventory
-  if (!inv) return 'Plates and fixed dumbbells you own'
+  if (!inv) return t('gear.summaryNone')
   const plates = inv.plates.reduce((n, p) => n + p.count, 0)
   const fixed = (inv.fixed ?? []).reduce((n, f) => n + f.count, 0)
-  return `Handle ${formatKg(inv.handleKg)} kg · ${plates} plate${plates === 1 ? '' : 's'}` + (fixed ? ` · ${fixed} fixed` : '')
+  return [t('gear.handle', { kg: formatKg(inv.handleKg) }), t('gear.plates', { n: plates }), fixed ? t('gear.fixed', { n: fixed }) : ''].filter(Boolean).join(' · ')
 })
 
 /** Rest alerts on this device: looked up each time the menu opens (permission can change outside the app). */
@@ -81,24 +81,17 @@ const alertsOn = computed({
     alertsError.value = ''
     try {
       alerts.value = on ? await enableAlerts(name.value) : await disableAlerts()
-      if (on && alerts.value === 'off') alertsError.value = 'Notifications weren’t allowed.'
+      if (on && alerts.value === 'off') alertsError.value = t('alerts.notAllowed')
       // the switch gave way to a note (blocked, not installed…): focus goes there, not to the page
       if (alerts.value !== 'on' && alerts.value !== 'off') void nextTick(() => alertsNote.value?.focus())
     } catch {
-      alertsError.value = 'Couldn’t turn them on. Try again.'
+      alertsError.value = t('alerts.failed')
     } finally {
       alertsBusy.value = false
     }
   },
 })
-const ALERT_TEXT: Record<AlertStatus, string> = {
-  on: 'A notification when a rest is over, even with the phone locked',
-  off: 'A notification when a rest is over, even with the phone locked',
-  install: 'Add the app to your Home Screen first (Share, then Add to Home Screen), and open it from there',
-  denied: 'Notifications are blocked for this app: allow them in your phone’s settings',
-  unsupported: 'This browser can’t show them',
-  unavailable: 'Not available here yet',
-}
+const alertText = (s: AlertStatus) => t(`alerts.${s === 'off' ? 'on' : s}`)
 
 /** Hand over to another sheet once this one has slid away, so they don't stack. */
 function then(go: () => void) {
@@ -125,7 +118,7 @@ async function logout() {
 <template>
   <button
     class="group relative grid size-11 place-items-center rounded-2xl ring-1 ring-border transition hover:ring-accent/50 active:scale-95"
-    aria-label="Settings"
+    :aria-label="t('settings')"
     aria-haspopup="dialog"
     :aria-expanded="open"
     @click="open = true"
@@ -135,7 +128,7 @@ async function logout() {
     </span>
   </button>
 
-  <Sheet v-model:open="open" title="Settings">
+  <Sheet v-model:open="open" :title="t('settings')">
     <div class="space-y-7 pb-5">
       <div class="flex items-center gap-3">
         <span class="grid size-12 place-items-center rounded-2xl bg-gradient-accent font-display text-xl font-bold text-white shadow-glow">
@@ -143,16 +136,16 @@ async function logout() {
         </span>
         <div class="min-w-0">
           <p class="truncate font-display text-lg font-semibold capitalize">{{ name }}</p>
-          <p class="text-sm text-fg-muted">{{ demo ? 'Nothing leaves this browser' : auth.me?.admin ? 'Admin' : 'Signed in' }}</p>
+          <p class="text-sm text-fg-muted">{{ demo ? t('settings.demo') : auth.me?.admin ? t('settings.admin') : t('settings.signedIn') }}</p>
         </div>
       </div>
 
       <section aria-labelledby="menu-look">
-        <h3 id="menu-look" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Appearance</h3>
-        <Segmented v-model="mode" :options="modes" label="Theme" />
+        <h3 id="menu-look" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('settings.look') }}</h3>
+        <Segmented v-model="mode" :options="modes" :label="t('settings.theme')" />
         <RadioGroupRoot
           v-model="accent"
-          aria-label="Accent colour"
+          :aria-label="t('settings.accent')"
           orientation="horizontal"
           class="mt-3 grid grid-cols-5 gap-2 rounded-2xl bg-surface p-2 ring-1 ring-border"
         >
@@ -185,7 +178,7 @@ async function logout() {
             <span
               class="text-[11px] font-medium transition-colors"
               :class="accent === a.id ? 'text-fg' : 'text-fg-muted group-hover:text-fg'"
-            >{{ a.label }}</span>
+            >{{ t(`accent.${a.id}`) }}</span>
           </RadioGroupItem>
         </RadioGroupRoot>
       </section>
@@ -196,19 +189,19 @@ async function logout() {
       </section>
 
       <section aria-labelledby="menu-goal">
-        <h3 id="menu-goal" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Weekly goal</h3>
-        <Stepper v-model="goal" label="Days a week" :min="1" :max="7" />
+        <h3 id="menu-goal" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('settings.goal') }}</h3>
+        <Stepper v-model="goal" :label="t('settings.daysAWeek')" :min="1" :max="7" />
       </section>
 
       <section aria-labelledby="menu-gear">
-        <h3 id="menu-gear" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Equipment</h3>
+        <h3 id="menu-gear" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('gear') }}</h3>
         <button
           class="group flex w-full items-center gap-3 rounded-2xl bg-surface p-3 text-left ring-1 ring-border transition hover:ring-accent/50"
           @click="editPlates"
         >
           <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-bg-elev text-accent-ink ring-1 ring-border"><Dumbbell class="size-5" /></span>
           <span class="min-w-0 flex-1">
-            <span class="block font-medium">Equipment</span>
+            <span class="block font-medium">{{ t('gear') }}</span>
             <span class="block truncate text-sm text-fg-muted">{{ equipment }}</span>
           </span>
           <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
@@ -216,43 +209,43 @@ async function logout() {
       </section>
 
       <section v-if="!demo" aria-labelledby="menu-alerts">
-        <h3 id="menu-alerts" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Rest alerts</h3>
-        <Switch v-if="alerts === 'on' || alerts === 'off'" v-model="alertsOn" label="Rest’s over" :hint="ALERT_TEXT[alerts]" :disabled="alertsBusy" />
+        <h3 id="menu-alerts" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('alerts') }}</h3>
+        <Switch v-if="alerts === 'on' || alerts === 'off'" v-model="alertsOn" :label="t('alert.restOver')" :hint="alertText(alerts)" :disabled="alertsBusy" />
         <p v-else-if="alerts" ref="alertsNote" tabindex="-1" class="flex items-start gap-3 outline-none rounded-2xl bg-surface p-3 text-sm text-fg-muted ring-1 ring-border">
-          <BellRing class="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {{ ALERT_TEXT[alerts] }}
+          <BellRing class="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {{ alertText(alerts) }}
         </p>
         <p v-if="alertsError" class="mt-2 text-sm text-danger" role="alert">{{ alertsError }}</p>
       </section>
 
       <section aria-labelledby="menu-account">
-        <h3 id="menu-account" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">Account</h3>
+        <h3 id="menu-account" class="mb-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase">{{ t('settings.account') }}</h3>
         <div class="divide-y divide-border overflow-hidden rounded-2xl bg-surface ring-1 ring-border">
           <button v-if="auth.me?.admin && !demo" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="tryDemo">
             <Sparkles class="size-5 text-fg-muted" />
-            <span class="flex-1 font-medium">Try the demo</span>
+            <span class="flex-1 font-medium">{{ t('settings.demoTry') }}</span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
           </button>
           <button v-if="auth.me?.admin && !demo" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="tryEmptyDemo">
             <SquareDashed class="size-5 text-fg-muted" />
             <span class="flex-1">
-              <span class="block font-medium">Try the demo, empty</span>
-              <span class="block text-xs text-fg-muted">No history, as a new account sees it</span>
+              <span class="block font-medium">{{ t('settings.demoEmpty') }}</span>
+              <span class="block text-xs text-fg-muted">{{ t('settings.demoEmptyHint') }}</span>
             </span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
           </button>
           <button v-if="auth.me?.admin" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="manageUsers">
             <Users class="size-5 text-fg-muted" />
-            <span class="flex-1 font-medium">Users</span>
+            <span class="flex-1 font-medium">{{ t('settings.users') }}</span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
           </button>
           <button v-if="!demo" class="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-bg-elev" @click="changePassword">
             <KeyRound class="size-5 text-fg-muted" />
-            <span class="flex-1 font-medium">Change password</span>
+            <span class="flex-1 font-medium">{{ t('settings.password') }}</span>
             <ChevronRight class="size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
           </button>
           <button class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-danger transition hover:bg-bg-elev" @click="logout">
             <LogOut class="size-5" />
-            <span class="flex-1 font-medium">{{ demo ? 'Leave demo' : 'Sign out' }}</span>
+            <span class="flex-1 font-medium">{{ demo ? t('settings.leaveDemo') : t('settings.signOut') }}</span>
           </button>
         </div>
       </section>

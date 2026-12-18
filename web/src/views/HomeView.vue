@@ -15,6 +15,7 @@ import { estimateWorkoutMin } from '@/lib/format'
 import { useStartWorkout } from '@/lib/start'
 import WeekGoal from '@/components/WeekGoal.vue'
 import { defaultGoal, weeklyGoal } from '@/lib/goal'
+import { t } from '@/lib/i18n'
 
 const auth = useAuth()
 const lib = useLibrary()
@@ -37,13 +38,13 @@ async function switchRotation(id: string) {
     await lib.setActiveRotation(id)
   } catch {
     // a switch made since supersedes this one: its own outcome is what's shown
-    if (n === switches) switchError.value = 'Could not switch rotations.'
+    if (n === switches) switchError.value = t('home.switchFailed')
   }
 }
 
 const greeting = computed(() => {
   const h = new Date().getHours()
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+  return t(h < 12 ? 'home.morning' : h < 18 ? 'home.afternoon' : 'home.evening')
 })
 
 const training = useTraining()
@@ -74,8 +75,8 @@ onMounted(() => training.loadLogs().catch(() => {}))
     >
       <span class="relative grid size-10 place-items-center rounded-2xl bg-white/20"><Play class="size-5 fill-current" /></span>
       <span class="flex-1">
-        <span class="block font-semibold">Resume {{ resume.key }} · {{ resume.name }}</span>
-        <span class="block text-sm opacity-85">{{ training.active!.index }} of {{ training.steps.length }} sets done</span>
+        <span class="block font-semibold">{{ t('home.resume', { key: resume.key, name: resume.name }) }}</span>
+        <span class="block text-sm opacity-85">{{ t('home.setsDone', { n: training.active!.index, total: training.steps.length }) }}</span>
       </span>
       <ChevronRight class="size-5" />
     </motion.button>
@@ -88,7 +89,7 @@ onMounted(() => training.loadLogs().catch(() => {}))
       :transition="{ type: 'spring', stiffness: 200, damping: 22 }"
     >
       <div class="absolute -top-24 -right-24 size-64 rounded-full bg-gradient-accent opacity-20 blur-3xl" />
-      <p class="flex items-center gap-1.5 text-sm font-medium text-accent-ink"><Flame class="size-4" /> Next up</p>
+      <p class="flex items-center gap-1.5 text-sm font-medium text-accent-ink"><Flame class="size-4" /> {{ t('home.nextUp') }}</p>
       <RouterLink :to="`/workouts/${next.id}`" class="group mt-3 flex items-end gap-4">
         <span class="font-display text-8xl leading-none font-bold text-gradient">{{ next.key }}</span>
         <div class="min-w-0 flex-1 pb-2">
@@ -99,20 +100,20 @@ onMounted(() => training.loadLogs().catch(() => {}))
       </RouterLink>
       <div class="mt-5 flex flex-wrap gap-2 text-sm text-fg-muted">
         <span class="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 ring-1 ring-border">
-          <Clock class="size-3.5" /> ≈ {{ minutes }} min
+          <Clock class="size-3.5" /> ≈ {{ t('unit.min', { n: minutes }) }}
         </span>
-        <span class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">{{ exerciseCount }} exercises</span>
+        <span class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">{{ t('home.exercises', { n: exerciseCount }) }}</span>
         <span v-for="a in addons" :key="a.id" class="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 ring-1 ring-border">
           <Plus class="size-3.5" /> {{ a.name }}
         </span>
       </div>
-      <Button size="lg" class="mt-6 w-full" @click="start(next.id)"><Play class="size-5 fill-current" /> Start workout</Button>
+      <Button size="lg" class="mt-6 w-full" @click="start(next.id)"><Play class="size-5 fill-current" /> {{ t('home.start') }}</Button>
     </motion.section>
 
     <section v-else class="rounded-[32px] bg-bg-elev ring-1 ring-border">
-      <EmptyState :icon="Repeat" title="Your rotation is empty" body="Line up your workouts in the order you do them: Today then always shows the next one.">
+      <EmptyState :icon="Repeat" :title="t('home.emptyTitle')" :body="t('home.emptyBody')">
         <RouterLink to="/workouts" class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-surface font-semibold ring-1 ring-border transition hover:ring-accent/50 active:scale-[0.97]">
-          Set it up <ChevronRight class="size-4" aria-hidden="true" />
+          {{ t('home.setUp') }} <ChevronRight class="size-4" aria-hidden="true" />
         </RouterLink>
       </EmptyState>
     </section>
@@ -121,10 +122,10 @@ onMounted(() => training.loadLogs().catch(() => {}))
 
     <section v-if="rotation.length" class="mt-8">
       <div class="mb-3 flex items-baseline justify-between">
-        <h3 class="text-sm font-medium tracking-wide text-fg-muted uppercase">Rotation</h3>
-        <RouterLink to="/workouts" class="text-sm font-medium text-accent-ink">Edit</RouterLink>
+        <h3 class="text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('home.rotation') }}</h3>
+        <RouterLink to="/workouts" class="text-sm font-medium text-accent-ink">{{ t('action.edit') }}</RouterLink>
       </div>
-      <div v-if="lib.rotations.rotations.length > 1" class="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1" role="radiogroup" aria-label="Active rotation" @keydown="radioKey($event, () => {}, { manual: true })">
+      <div v-if="lib.rotations.rotations.length > 1" class="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1" role="radiogroup" :aria-label="t('home.activeRotation')" @keydown="radioKey($event, () => {}, { manual: true })">
         <button
           v-for="(r, i) in lib.rotations.rotations"
           :key="r.id"
@@ -150,7 +151,7 @@ onMounted(() => training.loadLogs().catch(() => {}))
           :transition="{ delay: 0.15 + i * 0.06 }"
         >
           <span class="font-display text-2xl font-bold" :class="i === lib.rotation.pointer && 'text-gradient'">{{ w?.key ?? '?' }}</span>
-          <span class="mt-0.5 text-[11px] text-fg-muted">Day {{ i + 1 }}</span>
+          <span class="mt-0.5 text-[11px] text-fg-muted">{{ t('home.day', { n: i + 1 }) }}</span>
         </motion.div>
       </div>
     </section>

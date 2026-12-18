@@ -6,6 +6,7 @@ import FigureSvg from './FigureSvg.vue'
 import { useClock } from '@/lib/clock'
 import { PHASES, bells, effort, heldItems, figureFor, placementFor, frameBox, frameAt, loopFrame, phaseDurations, poseAlong, solve3, type AnimationSpec, type Phase, type Vec, type View } from '@/lib/rig'
 import type { Muscle, Tempo } from '@/lib/types'
+import { t } from '@/lib/i18n'
 
 const props = withDefaults(
   defineProps<{
@@ -88,12 +89,12 @@ const FIG_TONES = {
   '--fig-muscle': 'color-mix(in oklch, var(--fg) 36%, var(--bg-elev))',
   '--fig-groove': 'color-mix(in oklch, var(--fg) 9%, var(--bg-elev))',
 }
-const PHASE_LABEL: Record<Phase, string> = { down: 'Lower', pauseBottom: 'Hold', up: 'Drive', pauseTop: 'Reset' }
+const phaseLabel = (p: Phase) => t(`phase.${p}`)
 const bars = computed(() =>
   PHASES.filter((p) => p === 'down' || p === 'up' || tempo.value[p] > 0).map((p) => ({
     p,
     flex: durations.value[p],
-    label: PHASE_LABEL[p],
+    label: phaseLabel(p),
     sec: tempo.value[p],
     fill: frame.value.phase === p ? frame.value.phaseT : PHASES.indexOf(p) < PHASES.indexOf(frame.value.phase) ? 1 : 0,
     active: frame.value.phase === p,
@@ -104,7 +105,7 @@ defineExpose({ frame })
 
 <template>
   <figure ref="root" class="relative select-none" :style="FIG_TONES">
-    <button type="button" class="block w-full cursor-pointer" :aria-label="paused ? 'Play animation' : 'Pause animation'" @click="paused = !paused">
+    <button type="button" class="block w-full cursor-pointer" :aria-label="paused ? t('anim.play') : t('anim.pause')" @click="paused = !paused">
       <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trails="trails" :view-box="viewBox" />
     </button>
     <div v-if="timeline && !spec.loop" class="mt-2 flex gap-1.5" aria-hidden="true">

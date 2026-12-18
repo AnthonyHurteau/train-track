@@ -1,5 +1,6 @@
 /** History: per-exercise series, personal records, and calendar helpers. Logs come newest first. */
 import type { Exercise, LoggedSet, SessionLog } from './types'
+import { num, t } from './i18n'
 
 /** `volume`: the session's reps × kg, summed. */
 export type Metric = 'weight' | 'reps' | 'time' | 'volume'
@@ -80,11 +81,11 @@ export function personalRecords(logs: SessionLog[], exerciseId: string): Record[
     const sets = setsOf(l, exerciseId)
     if (!sets.length) continue
     for (const s of sets) {
-      take({ kind: 'weight', label: 'Heaviest', value: s.weightKg ?? 0, set: s, t: l.startedAt })
-      take({ kind: 'reps', label: 'Most reps', value: s.reps ?? 0, set: s, t: l.startedAt })
-      take({ kind: 'time', label: 'Longest', value: s.durationSec ?? 0, set: s, t: l.startedAt })
+      take({ kind: 'weight', label: t('record.weight'), value: s.weightKg ?? 0, set: s, t: l.startedAt })
+      take({ kind: 'reps', label: t('record.reps'), value: s.reps ?? 0, set: s, t: l.startedAt })
+      take({ kind: 'time', label: t('record.time'), value: s.durationSec ?? 0, set: s, t: l.startedAt })
     }
-    take({ kind: 'volume', label: 'Best session', value: volumeOf(sets), t: l.startedAt })
+    take({ kind: 'volume', label: t('record.volume'), value: volumeOf(sets), t: l.startedAt })
   }
   return (['weight', 'reps', 'time', 'volume'] as const).map((k) => out.get(k)).filter((r): r is Record => !!r)
 }
@@ -154,11 +155,11 @@ export function weekStreak(logs: SessionLog[], now = new Date()): number {
 
 /** "8 kg × 12", "12 reps", "0:45", "Skipped". */
 export function formatSet(s: LoggedSet): string {
-  if (s.skipped) return 'Skipped'
-  const kg = s.weightKg !== undefined ? `${Math.round(s.weightKg * 100) / 100} kg` : ''
+  if (s.skipped) return t('set.skipped')
+  const kg = s.weightKg !== undefined ? `${num(Math.round(s.weightKg * 100) / 100)} kg` : ''
   const time = s.durationSec !== undefined ? `${Math.floor(s.durationSec / 60)}:${String(s.durationSec % 60).padStart(2, '0')}` : ''
   if (kg && s.reps !== undefined) return `${kg} × ${s.reps}`
-  return [kg, s.reps !== undefined ? `${s.reps} reps` : '', time].filter(Boolean).join(' · ')
+  return [kg, s.reps !== undefined ? t('unit.reps', { n: s.reps }) : '', time].filter(Boolean).join(' · ')
 }
 
 const DAY = 86400
@@ -184,21 +185,20 @@ export function trendOf(series: Pick<Point, 't' | 'value'>[]): Trend | null {
   return { delta: Math.round((last.value - base.value) * 100) / 100, days: Math.round((last.t - base.t) / DAY) }
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-
-/** "in 9 days", "in 4 weeks", "today". */
-export function spanText(days: number): string {
-  if (days < 1) return 'today'
-  return days < 14 ? `in ${plural(days, 'day')}` : `in ${plural(Math.round(days / 7), 'week')}`
+/** "in 9 days", "in 4 weeks", "today" (`steady`: "for 9 days"). */
+export function spanText(days: number, steady = false): string {
+  if (days < 1) return t('span.today')
+  const weeks = days >= 14
+  return t(`span.${steady ? 'for' : 'in'}.${weeks ? 'weeks' : 'days'}`, { n: weeks ? Math.round(days / 7) : days })
 }
 
 /** "+2 kg in 4 weeks", "−1 rep in 9 days", "+0:15 in 3 weeks", "Steady for 3 weeks". */
 export function trendText(tr: Trend, metric: Metric): string {
-  if (tr.delta === 0) return tr.days < 1 ? 'Same as earlier today' : `Steady ${spanText(tr.days).replace(/^in/, 'for')}`
+  if (tr.delta === 0) return tr.days < 1 ? t('trend.sameToday') : t('trend.steady', { span: spanText(tr.days, true) })
   const sign = tr.delta > 0 ? '+' : '−'
   const a = Math.abs(tr.delta)
   const amount =
-    metric === 'weight' || metric === 'volume' ? `${a.toLocaleString()} kg` : metric === 'reps' ? plural(a, 'rep') : `${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`
+    metric === 'weight' || metric === 'volume' ? `${num(a)} kg` : metric === 'reps' ? t('unit.reps', { n: a }) : `${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`
   return `${sign}${amount} ${spanText(tr.days)}`
 }
 

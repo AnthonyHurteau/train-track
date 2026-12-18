@@ -1,5 +1,6 @@
 import { animationFor } from '@/animations'
 import type { Exercise, PlateInventory } from './types'
+import { num } from './i18n'
 
 /** A dumbbell you can use: its weight and the plates on each side, heaviest first; or a fixed one (no plates). */
 export interface Load {
@@ -65,7 +66,7 @@ export function nearestLoad(options: Load[], kg: number): Load | undefined {
 }
 
 export function formatKg(kg: number): string {
-  return `${round2(kg).toLocaleString('en', { maximumFractionDigits: 2 })}`
+  return num(round2(kg))
 }
 
 /**

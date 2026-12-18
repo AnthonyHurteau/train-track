@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTraining } from '@/stores/training'
+import { t } from './i18n'
 
 export function useStartWorkout() {
   const router = useRouter()
@@ -9,7 +10,7 @@ export function useStartWorkout() {
   /** True once leaving for /session (Home hides its "resume" card meanwhile, or it flashes). */
   const starting = ref(false)
   function start(id: string) {
-    if (training.active && !confirm('Discard the unfinished session and start a new one?')) return
+    if (training.active && !confirm(t('start.discard'))) return
     starting.value = true
     training.start(id)
     void router.push('/session')

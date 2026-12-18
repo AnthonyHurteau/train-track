@@ -10,6 +10,7 @@ import { useTraining } from '@/stores/training'
 import { formatSet } from '@/lib/history'
 import { formatClock, summarize } from '@/lib/session'
 import type { SessionLog } from '@/lib/types'
+import { date, num, t } from '@/lib/i18n'
 
 const props = defineProps<{ log: SessionLog | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -23,7 +24,7 @@ const open = computed({ get: () => !!props.log, set: (v) => !v && (emit('close')
 const title = computed(() => (props.log ? `${props.log.workoutKey} · ${props.log.workoutName}` : ''))
 const when = computed(() =>
   props.log
-    ? `${new Date(props.log.startedAt * 1000).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} · ${formatClock(props.log.endedAt - props.log.startedAt)}`
+    ? `${date(props.log.startedAt * 1000, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} · ${formatClock(props.log.endedAt - props.log.startedAt)}`
     : '',
 )
 const stats = computed(() => (props.log ? summarize(props.log.entries) : null))
@@ -46,7 +47,7 @@ async function remove() {
     await training.deleteLog(id)
     if (props.log?.id === id) emit('close')
   } catch {
-    if (props.log?.id === id) error.value = 'Could not delete this session.'
+    if (props.log?.id === id) error.value = t('history.deleteFailed')
   } finally {
     busy.value = false
     confirming.value = false
@@ -57,7 +58,7 @@ async function remove() {
 <template>
   <Sheet v-model:open="open" :title="title" :description="when">
     <div v-if="log" class="space-y-3 pb-4">
-      <p v-if="stats" class="text-sm text-fg-muted">{{ stats.sets }} sets · {{ stats.reps }} reps · {{ stats.volumeKg }} kg lifted</p>
+      <p v-if="stats" class="text-sm text-fg-muted">{{ t('history.sets', { n: stats.sets }) }} · {{ t('unit.reps', { n: stats.reps }) }} · {{ t('history.lifted', { kg: num(stats.volumeKg) }) }}</p>
       <div v-for="e in log.entries" :key="`${e.block}-${e.exerciseId}`" class="rounded-2xl bg-surface p-3 ring-1 ring-border">
         <RouterLink :to="`/exercises/${e.exerciseId}`" class="font-semibold hover:text-accent-ink">
           {{ lib.exerciseById.get(e.exerciseId)?.name ?? e.exerciseId }}
@@ -73,7 +74,7 @@ async function remove() {
             <!-- difficulty under the reps: five pips up to the logged effort, in the slider's green → red -->
             <span
               v-if="s.difficulty !== undefined && !s.skipped" class="mt-1 flex items-center gap-1.5 text-[10px] font-medium"
-              :style="{ '--dc': difficultyColor(s.difficulty), color: difficultyTextColor(s.difficulty) }" :aria-label="`Difficulty ${s.difficulty} of 5, ${difficultyLabel(s.difficulty)}`"
+              :style="{ '--dc': difficultyColor(s.difficulty), color: difficultyTextColor(s.difficulty) }" :aria-label="t('history.difficulty', { n: s.difficulty, label: difficultyLabel(s.difficulty) })"
             >
               <span class="flex gap-0.5" aria-hidden="true">
                 <span v-for="k in 5" :key="k" class="h-1 w-2 rounded-full" :class="k <= s.difficulty ? 'bg-(--dc)' : 'bg-border'" :data-on="k <= s.difficulty" />
@@ -84,10 +85,10 @@ async function remove() {
         </ol>
       </div>
       <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
-      <Button v-if="!confirming" variant="ghost" class="w-full text-danger" @click="confirming = true"><Trash2 class="size-4" /> Delete session</Button>
+      <Button v-if="!confirming" variant="ghost" class="w-full text-danger" @click="confirming = true"><Trash2 class="size-4" /> {{ t('history.delete') }}</Button>
       <div v-else class="flex gap-3">
-        <Button variant="secondary" class="flex-1" @click="confirming = false">Keep</Button>
-        <Button class="flex-1" :loading="busy" @click="remove">Delete for good</Button>
+        <Button variant="secondary" class="flex-1" @click="confirming = false">{{ t('action.keepShort') }}</Button>
+        <Button class="flex-1" :loading="busy" @click="remove">{{ t('history.deleteForGood') }}</Button>
       </div>
     </div>
   </Sheet>

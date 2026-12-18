@@ -49,7 +49,7 @@ async function login() {
 
 const token = await login()
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-  '--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cdp-'))}`,
+  '--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cdp-'))}`, '--lang=en-US', '--accept-lang=en-US',
   '--no-first-run', '--hide-scrollbars', '--force-color-profile=srgb', 'about:blank',
 ], { stdio: 'ignore' })
 // always stop Chrome, even when a step fails (else it keeps port 9333 and the session cookie)

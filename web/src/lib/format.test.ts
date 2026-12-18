@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blockLabel, describeTempo, estimateBlockSec, estimateWorkoutMin, formatDuration, formatTarget, formatTempo, summarizeBlocks } from './format'
 import { block, exercise, workout } from '@/__tests__/fixtures'
+import { setLanguage } from './i18n'
 
 describe('format', () => {
   it('describes a tempo in words, leaving out phases of 0', () => {
@@ -40,6 +41,18 @@ describe('format', () => {
     const w = workout([block(['bike'], { kind: 'warmup' }), block(['a', 'b']), block(['c', 'd']), block(['e']), block(['bike'], { kind: 'finisher' })])
     expect(summarizeBlocks(w)).toBe('2 supersets · 1 exercise · finisher')
     expect(summarizeBlocks(workout([block(['a']), block(['b'])]))).toBe('2 exercises')
+  })
+
+  it('in French', () => {
+    setLanguage('fr')
+    expect(formatDuration(40)).toBe('40 s')
+    expect(formatDuration(75)).toBe('1:15 min')
+    expect(describeTempo({ down: 3, pauseBottom: 1, up: 1, pauseTop: 0 })).toBe('3 s descente · 1 s pause · 1 s montée')
+    expect(formatTarget({ exerciseId: 'x', repMin: 12 }, { perSide: true }, { reps: true })).toBe('12 rép. / côté')
+    expect(formatTarget({ exerciseId: 'x', toFailure: true })).toBe('Jusqu’à l’échec')
+    expect(blockLabel(block(['a']))).toBe('Séries classiques')
+    const w = workout([block(['a', 'b']), block(['c', 'd']), block(['e']), block(['bike'], { kind: 'finisher' })])
+    expect(summarizeBlocks(w)).toBe('2 supersets · 1 exercice · finisher')
   })
 
   it('estimates time from targets, tempo, sides and rest', () => {

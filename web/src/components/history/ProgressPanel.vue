@@ -14,6 +14,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { useLibrary } from '@/stores/library'
 import { formatSet, progressRows, trendText, weeklyVolume } from '@/lib/history'
 import type { SessionLog } from '@/lib/types'
+import { date as fmtDate, t } from '@/lib/i18n'
 
 const props = defineProps<{ logs: SessionLog[]; loaded: boolean }>()
 const lib = useLibrary()
@@ -22,7 +23,7 @@ const lib = useLibrary()
 const FIRST = 6
 const all = ref(false)
 const weeks = computed(() => weeklyVolume(props.logs))
-const date = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+const date = (at: number) => fmtDate(at * 1000, { day: 'numeric', month: 'short' })
 const shown = computed(() => (all.value ? rows.value : rows.value.slice(0, FIRST)))
 const rows = computed(() =>
   progressRows(props.logs, lib.exercises).map((r) => {
@@ -32,7 +33,7 @@ const rows = computed(() =>
       ...r,
       name: ex.name,
       latest: formatSet(last.set),
-      change: r.trend ? trendText(r.trend, r.metric) : `First time ${date(last.t)}`,
+      change: r.trend ? trendText(r.trend, r.metric) : t('progress.first', { date: date(last.t) }),
       dir: !r.trend ? null : r.trend.delta > 0 ? 'up' : r.trend.delta < 0 ? 'down' : 'flat',
     }
   }),
@@ -41,13 +42,13 @@ const rows = computed(() =>
 
 <template>
   <div>
-    <EmptyState v-if="loaded && !logs.length" :icon="TrendingUp" title="Your progress starts here" body="Finish a session: each week's volume and every exercise's trend show up here.">
+    <EmptyState v-if="loaded && !logs.length" :icon="TrendingUp" :title="t('progress.emptyTitle')" :body="t('progress.emptyBody')">
       <template #art><GhostBars /></template>
       <template v-if="$slots['empty-action']" #default><slot name="empty-action" /></template>
     </EmptyState>
     <template v-else-if="logs.length">
       <WeeklyVolume :weeks="weeks" />
-      <h2 class="mt-6 mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Exercises</h2>
+      <h2 class="mt-6 mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('nav.exercises') }}</h2>
       <ul class="space-y-2">
         <motion.li
           v-for="(r, i) in shown"
@@ -86,7 +87,7 @@ const rows = computed(() =>
         data-show-all
         @click="all = !all"
       >
-        {{ all ? 'Show fewer' : `Show all ${rows.length} exercises` }}
+        {{ all ? t('progress.fewer') : t('progress.all', { n: rows.length }) }}
         <ChevronDown class="size-4 transition-transform duration-300" :class="all && 'rotate-180'" aria-hidden="true" />
       </button>
     </template>

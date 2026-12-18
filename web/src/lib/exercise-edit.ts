@@ -1,4 +1,5 @@
 import { copyData } from './utils'
+import { t } from './i18n'
 import type { Exercise, ExerciseInput, Muscle } from './types'
 
 type Muscles = Exercise['muscles']
@@ -31,7 +32,7 @@ export function cleanInput(e: ExerciseInput): ExerciseInput {
 }
 
 export function exerciseProblem(e: ExerciseInput): string {
-  if (!e.name.trim()) return 'Add a name'
-  if (!e.muscles.main.length) return 'Pick at least one main muscle'
+  if (!e.name.trim()) return t('exercise.needName')
+  if (!e.muscles.main.length) return t('exercise.needMuscle')
   return ''
 }

@@ -14,6 +14,7 @@ import KeyBadge from '@/components/KeyBadge.vue'
 import { useLibrary } from '@/stores/library'
 import { formatClock, summarize } from '@/lib/session'
 import { formatKg } from '@/lib/plates'
+import { t } from '@/lib/i18n'
 import { newRecords } from '@/lib/history'
 import { useTraining } from '@/stores/training'
 import { buzz, cue } from '@/lib/haptics'
@@ -29,10 +30,10 @@ const prs = computed(() => new Set(training.logsAll ? newRecords(training.logs, 
 const stats = computed(() => summarize(props.log.entries))
 const addons = computed(() => lib.workoutById.get(props.log.workoutId)?.addons.map((id) => lib.workoutById.get(id)).filter((w) => !!w) ?? [])
 const tiles = computed(() => [
-  { label: 'Time', value: props.log.endedAt - props.log.startedAt, format: (n: number) => formatClock(Math.round(n)) },
-  { label: 'Sets', value: stats.value.sets, format: (n: number) => String(Math.round(n)) },
+  { label: t('done.time'), value: props.log.endedAt - props.log.startedAt, format: (n: number) => formatClock(Math.round(n)) },
+  { label: t('done.sets'), value: stats.value.sets, format: (n: number) => String(Math.round(n)) },
   // whole kilos (summarize rounds the volume too)
-  { label: 'Volume', value: stats.value.volumeKg, format: (n: number) => `${formatKg(Math.round(n))} kg` },
+  { label: t('done.volume'), value: stats.value.volumeKg, format: (n: number) => `${formatKg(Math.round(n))} kg` },
 ])
 /** Top set per exercise (heaviest, then most reps). */
 const rows = computed(() =>
@@ -40,7 +41,7 @@ const rows = computed(() =>
     const sets = e.sets.filter((s) => !s.skipped)
     const best = [...sets].sort((a, b) => (b.weightKg ?? 0) - (a.weightKg ?? 0) || (b.reps ?? 0) - (a.reps ?? 0))[0]
     const text = !best
-      ? 'Skipped'
+      ? t('item.skipped')
       : [best.weightKg !== undefined ? `${formatKg(best.weightKg)} kg` : '', best.reps !== undefined ? `${best.reps}` : '', best.durationSec !== undefined ? formatClock(best.durationSec) : '']
           .filter(Boolean)
           .join(' × ')
@@ -73,10 +74,10 @@ onMounted(() => {
 })
 // a light tap as each record lands (the badge's pop is ~60 ms in; its delay counts from when it appears)
 watch(recordAt, (at) => {
-  for (const [key, t] of at) {
+  for (const [key, at_] of at) {
     if (tapped.has(key)) continue
     tapped.add(key)
-    timers.push(setTimeout(() => buzz(14), (t + 0.06) * 1000))
+    timers.push(setTimeout(() => buzz(14), (at_ + 0.06) * 1000))
   }
 }, { immediate: true })
 onUnmounted(() => timers.forEach(clearTimeout))
@@ -114,7 +115,7 @@ onUnmounted(() => timers.forEach(clearTimeout))
       </motion.div>
     </div>
     <motion.div class="mt-6 text-center" :initial="{ opacity: 0, y: still ? 0 : 12 }" :animate="{ opacity: 1, y: 0 }" :transition="{ delay: 0.15 }">
-      <h1 ref="title" tabindex="-1" class="font-display text-3xl font-bold outline-none">Workout done</h1>
+      <h1 ref="title" tabindex="-1" class="font-display text-3xl font-bold outline-none">{{ t('done.title') }}</h1>
       <p class="mt-1 text-fg-muted">{{ log.workoutKey }} · {{ log.workoutName }}</p>
     </motion.div>
 
@@ -166,9 +167,9 @@ onUnmounted(() => timers.forEach(clearTimeout))
             :initial="still ? { opacity: 0 } : { scale: 0, rotate: -20 }"
             :animate="still ? { opacity: 1 } : { scale: 1, rotate: 0 }"
             :transition="still ? { delay: recordAt.get(r.key), duration: 0.2 } : { type: 'spring', stiffness: 520, damping: 19, delay: recordAt.get(r.key) }"
-          ><Trophy class="size-3" aria-hidden="true" /> PR<span class="sr-only">, a new personal record</span></motion.span>
+          ><Trophy class="size-3" aria-hidden="true" /> {{ t('done.pr') }}<span class="sr-only">{{ t('done.prLong') }}</span></motion.span>
         </span>
-        <span class="tabular relative shrink-0 text-fg-muted">{{ r.sets }} × · best {{ r.text }}</span>
+        <span class="tabular relative shrink-0 text-fg-muted">{{ t('done.best', { n: r.sets, text: r.text }) }}</span>
       </motion.li>
     </motion.ul>
 
@@ -181,13 +182,13 @@ onUnmounted(() => timers.forEach(clearTimeout))
       >
         <KeyBadge :letter="a.key" size="sm" />
         <span class="flex-1">
-          <span class="block font-semibold">Add {{ a.name }}</span>
-          <span class="block text-xs text-fg-muted">Suggested after this workout</span>
+          <span class="block font-semibold">{{ t('done.add', { name: a.name }) }}</span>
+          <span class="block text-xs text-fg-muted">{{ t('done.suggested') }}</span>
         </span>
         <Plus class="size-5 text-accent-ink" />
       </button>
-      <p v-if="nextUp" class="text-center text-sm text-fg-muted">Next time: {{ nextUp.key }} · {{ nextUp.name }}</p>
-      <Button size="lg" class="w-full" @click="$emit('close')">Done</Button>
+      <p v-if="nextUp" class="text-center text-sm text-fg-muted">{{ t('done.nextTime', { key: nextUp.key, name: nextUp.name }) }}</p>
+      <Button size="lg" class="w-full" @click="$emit('close')">{{ t('action.done') }}</Button>
     </motion.div>
   </div>
 </template>

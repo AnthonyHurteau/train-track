@@ -5,7 +5,7 @@
  * account (`lib/theme` fetches them and hands the language here).
  *
  * `t(key, vars)`: the words for a key in the current language, `{name}` filled from `vars`. A message with
- * plural forms picks one by `vars.n` (`Intl.PluralRules`: in French 0 and 1 are "one"). Reading `locale` in
+ * plural forms picks one by `vars.count`, else `vars.n` (`Intl.PluralRules`: in French 0 and 1 are "one"). Reading `locale` in
  * `t` makes every template and computed that calls it follow a change.
  */
 import { computed, ref, watchEffect } from 'vue'
@@ -56,7 +56,7 @@ export type Vars = Record<string, string | number>
 export function t(key: Key, vars?: Vars): string {
   const l = locale.value
   const m = MESSAGES[l][key] ?? MESSAGES.en[key]
-  const text = typeof m === 'string' ? m : m[pluralOf(l, Number(vars?.n ?? 0))]
+  const text = typeof m === 'string' ? m : m[pluralOf(l, Number(vars?.count ?? vars?.n ?? 0))]
   if (!vars) return text
   return text.replace(/\{(\w+)\}/g, (all, name: string) => {
     const v = vars[name]
@@ -69,7 +69,7 @@ const numbers = new Map<string, Intl.NumberFormat>()
 export function num(n: number, opts?: Intl.NumberFormatOptions): string {
   const k = locale.value + JSON.stringify(opts ?? {})
   let f = numbers.get(k)
-  if (!f) numbers.set(k, (f = new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2, useGrouping: false, ...opts })))
+  if (!f) numbers.set(k, (f = new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2, ...opts })))
   return f.format(n)
 }
 

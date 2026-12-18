@@ -2,13 +2,14 @@
 import { Moon, Sun } from 'lucide-vue-next'
 import { AnimatePresence, motion } from 'motion-v'
 import { useTheme } from '@/lib/theme'
+import { t } from '@/lib/i18n'
 const { isDark, toggle } = useTheme()
 </script>
 
 <template>
   <button
     class="relative grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg hover:ring-accent/50"
-    :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+    :aria-label="isDark ? t('theme.toLight') : t('theme.toDark')"
     @click="toggle"
   >
     <AnimatePresence mode="wait">

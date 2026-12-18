@@ -9,6 +9,7 @@ import { Pause, Play, RotateCcw } from 'lucide-vue-next'
 import Ring from './Ring.vue'
 import { cue, unlockAudio } from '@/lib/haptics'
 import { formatClock } from '@/lib/session'
+import { t } from '@/lib/i18n'
 
 const props = defineProps<{ durationSec: number; perSide: boolean }>()
 const emit = defineEmits<{ done: [sec: number] }>()
@@ -31,9 +32,9 @@ const sides = computed(() => (props.perSide ? 2 : 1))
 /** The first side is done; the second waits for Start. */
 const switching = computed(() => phase.value === 'idle' && side.value > 0)
 const label = computed(() => {
-  if (phase.value === 'lead' || (phase.value === 'paused' && pausedFrom === 'lead')) return 'Get ready'
-  if (phase.value === 'done') return 'Done'
-  return props.perSide ? (side.value === 0 ? 'Left side' : 'Right side') : phase.value === 'idle' ? 'Ready' : 'Hold it'
+  if (phase.value === 'lead' || (phase.value === 'paused' && pausedFrom === 'lead')) return t('timer.getReady')
+  if (phase.value === 'done') return t('timer.done')
+  return props.perSide ? (side.value === 0 ? t('timer.left') : t('timer.right')) : phase.value === 'idle' ? t('timer.ready') : t('timer.hold')
 })
 
 function begin(p: 'lead' | 'work', ms: number) {
@@ -111,23 +112,23 @@ watch(() => props.durationSec, reset)
       </p>
     </Ring>
     <div class="mt-5 flex items-center gap-3">
-      <button class="grid size-12 place-items-center rounded-full text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30" :disabled="phase === 'idle' && side === 0" aria-label="Reset timer" @click="reset">
+      <button class="grid size-12 place-items-center rounded-full text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30" :disabled="phase === 'idle' && side === 0" :aria-label="t('timer.reset')" @click="reset">
         <RotateCcw class="size-5" />
       </button>
       <button
         v-if="phase !== 'lead' && phase !== 'work'"
         class="grid size-16 place-items-center rounded-full bg-gradient-accent text-white shadow-glow transition active:scale-95 disabled:opacity-40"
         :disabled="phase === 'done'"
-        :aria-label="phase === 'paused' ? 'Resume timer' : switching ? 'Start right side' : 'Start timer'"
+        :aria-label="phase === 'paused' ? t('timer.resume') : switching ? t('timer.startRight') : t('timer.start')"
         @click="start"
       >
         <Play class="ml-0.5 size-7 fill-current" />
       </button>
-      <button v-else class="grid size-16 place-items-center rounded-full bg-fg text-bg transition active:scale-95" aria-label="Pause timer" @click="pause">
+      <button v-else class="grid size-16 place-items-center rounded-full bg-fg text-bg transition active:scale-95" :aria-label="t('timer.pause')" @click="pause">
         <Pause class="size-7 fill-current" />
       </button>
       <span class="size-12" />
     </div>
-    <p v-if="perSide" class="mt-3 h-5 text-sm text-fg-muted" aria-live="polite">{{ switching ? 'Switch sides, then tap start' : '' }}</p>
+    <p v-if="perSide" class="mt-3 h-5 text-sm text-fg-muted" aria-live="polite">{{ switching ? t('timer.switch') : '' }}</p>
   </div>
 </template>

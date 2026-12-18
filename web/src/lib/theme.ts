@@ -11,15 +11,9 @@ export type AccentId = 'ember' | 'ocean' | 'jade' | 'iris' | 'berry'
 /**
  * Accent palettes. The colours live in `styles/main.css` (`[data-accent='…']`, light and dark), so
  * `public/theme-init.js` can apply the saved one before the first paint. Any element with
- * `data-accent` takes that palette's tokens: the chooser's swatches use it to preview themselves.
+ * `data-accent` takes that palette's tokens: the chooser's swatches use it to preview themselves. Names: `accent.<id>` in `lib/i18n`.
  */
-export const ACCENTS: { id: AccentId; label: string }[] = [
-  { id: 'ember', label: 'Ember' },
-  { id: 'ocean', label: 'Ocean' },
-  { id: 'jade', label: 'Jade' },
-  { id: 'iris', label: 'Iris' },
-  { id: 'berry', label: 'Berry' },
-]
+export const ACCENTS: { id: AccentId }[] = [{ id: 'ember' }, { id: 'ocean' }, { id: 'jade' }, { id: 'iris' }, { id: 'berry' }]
 
 export const THEME_KEY = 'tt-theme'
 export const ACCENT_KEY = 'tt-accent'

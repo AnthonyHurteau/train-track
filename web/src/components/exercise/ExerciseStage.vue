@@ -4,8 +4,9 @@ import { computed, ref, watch } from 'vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import ExerciseAnimation from '@/components/ExerciseAnimation.vue'
 import { animationFor } from '@/animations'
-import { DEFAULT_VIEWS, VIEW_LABEL, type View } from '@/lib/rig'
+import { DEFAULT_VIEWS, type View } from '@/lib/rig'
 import type { Exercise, Tempo } from '@/lib/types'
+import { t } from '@/lib/i18n'
 
 const props = defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: number }>()
 const animation = computed(() => animationFor(props.exercise))
@@ -20,11 +21,11 @@ watch(views, (v) => (camera.value = v[0] ?? 'side'), { immediate: true })
     <div v-if="animation" class="relative mx-auto max-w-xs px-6 pt-4 pb-4">
       <ExerciseAnimation :key="camera" :spec="animation" :view="camera" :muscles="exercise.muscles" :tempo="tempo" :plates="plates" :fixed-kg="fixedKg" />
       <div v-if="views.length > 1" class="mx-auto mt-3 max-w-48">
-        <Segmented v-model="camera" label="Camera" :options="views.map((v) => ({ value: v, label: VIEW_LABEL[v] }))" />
+        <Segmented v-model="camera" :label="t('stage.camera')" :options="views.map((v) => ({ value: v, label: t(`view.${v}`) }))" />
       </div>
     </div>
     <div v-else class="relative grid aspect-[16/10] place-items-center">
-      <p class="text-sm text-fg-muted">Animation coming soon</p>
+      <p class="text-sm text-fg-muted">{{ t('stage.soon') }}</p>
     </div>
   </div>
 </template>

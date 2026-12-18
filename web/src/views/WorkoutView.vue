@@ -16,7 +16,7 @@ import BlockSheet from '@/components/editor/BlockSheet.vue'
 import ExercisePicker from '@/components/editor/ExercisePicker.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
-import { ApiError, isStale, STALE_MESSAGE } from '@/lib/api'
+import { ApiError, isStale, staleMessage } from '@/lib/api'
 import { blockLabel, estimateWorkoutMin, formatDuration, formatTarget, formatTempo, summarizeBlocks } from '@/lib/format'
 import {
   addExercise, cloneWorkout, duplicateInput, keyOf, linkWithNext, moveBlock, moveItem, removeBlock, removeItem,
@@ -24,6 +24,7 @@ import {
 } from '@/lib/workout-edit'
 import type { Block, BlockItem, Exercise, Workout } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
+import { t } from '@/lib/i18n'
 
 const props = defineProps<{ id: string }>()
 const lib = useLibrary()
@@ -52,10 +53,10 @@ const w = computed(() => (editing.value ? draft.value : saved.value) ?? null)
 const dirty = computed(() => editing.value && !!draft.value && (isNew.value || !saved.value || !sameWorkout(draft.value, saved.value)))
 const invalid = computed(() => {
   const d = draft.value
-  if (!d) return 'Nothing to save'
-  if (!d.key.trim()) return 'Add a short key, like “E”'
-  if (!d.name.trim()) return 'Add a name'
-  if (!d.blocks.length) return 'Add at least one exercise'
+  if (!d) return t('workout.nothing')
+  if (!d.key.trim()) return t('workout.needKey')
+  if (!d.name.trim()) return t('exercise.needName')
+  if (!d.blocks.length) return t('workout.needExercise')
   return ''
 })
 
@@ -91,13 +92,13 @@ async function save() {
   } catch (e) {
     // changed elsewhere: the library has the newer one now; saving again keeps this draft over it
     if (isStale(e) && draft.value && saved.value) draft.value.updatedAt = saved.value.updatedAt
-    error.value = isStale(e) ? STALE_MESSAGE : e instanceof ApiError ? e.message : 'Could not save.'
+    error.value = isStale(e) ? staleMessage() : e instanceof ApiError ? e.message : t('error.save')
   } finally {
     saving.value = false
   }
 }
 
-onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm('Discard unsaved changes?') : true))
+onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('editor.discardChanges')) : true))
 
 // ── Sheets ────────────────────────────────────────────────────────────────
 const itemSheet = ref<{ bi: number; ii: number } | null>(null)
@@ -146,7 +147,7 @@ async function confirmDelete() {
     deleteOpen.value = false
     router.replace('/workouts')
   } catch (e) {
-    deleteError.value = e instanceof ApiError ? e.message : 'Could not delete.'
+    deleteError.value = e instanceof ApiError ? e.message : t('error.delete')
   }
 }
 
@@ -161,7 +162,7 @@ async function duplicate() {
     const copy = await lib.createWorkout(duplicateInput(saved.value, lib.workouts.map((x) => x.key)))
     await router.push(`/workouts/${copy.id}`)
   } catch (e) {
-    duplicateError.value = e instanceof ApiError ? e.message : 'Could not duplicate.'
+    duplicateError.value = e instanceof ApiError ? e.message : t('error.duplicate')
   } finally {
     duplicating.value = false
   }
@@ -186,14 +187,14 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
 <template>
   <main class="mx-auto max-w-lg px-5 pt-4" :class="editing ? 'pb-40' : 'pb-16'">
     <nav class="mb-4 flex items-center justify-between">
-      <RouterLink to="/workouts" class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" aria-label="Back to workouts">
+      <RouterLink to="/workouts" class="-ml-2 grid size-11 place-items-center rounded-2xl text-fg-muted transition hover:bg-surface hover:text-fg" :aria-label="t('workout.back')">
         <ArrowLeft class="size-5" />
       </RouterLink>
       <div class="flex items-center gap-2">
         <div v-if="saved && !editing" class="flex gap-1">
-          <Button variant="ghost" size="icon" aria-label="Duplicate" :loading="duplicating" @click="duplicate"><Copy class="size-5" /></Button>
-          <Button variant="ghost" size="icon" aria-label="Delete" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
-          <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> Edit</Button>
+          <Button variant="ghost" size="icon" :aria-label="t('action.duplicate')" :loading="duplicating" @click="duplicate"><Copy class="size-5" /></Button>
+          <Button variant="ghost" size="icon" :aria-label="t('action.delete')" @click="deleteOpen = true"><Trash2 class="size-5" /></Button>
+          <Button variant="secondary" size="sm" class="ml-1" @click="startEdit"><Pencil class="size-4" /> {{ t('action.edit') }}</Button>
         </div>
         <UserMenu />
       </div>
@@ -201,11 +202,11 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
     <p v-if="duplicateError && !editing" class="-mt-2 mb-4 text-sm text-danger" role="alert">{{ duplicateError }}</p>
 
     <div v-if="!w" class="py-24 text-center text-fg-muted">
-      Workout not found. <RouterLink to="/workouts" class="font-semibold text-accent-ink">Back</RouterLink>
+      {{ t('workout.notFound') }} <RouterLink to="/workouts" class="font-semibold text-accent-ink">{{ t('action.back') }}</RouterLink>
     </div>
 
     <template v-else>
-      <h1 v-if="editing" class="sr-only">{{ isNew ? 'New workout' : `Edit ${saved?.name ?? 'workout'}` }}</h1>
+      <h1 v-if="editing" class="sr-only">{{ isNew ? t('workouts.new') : t('workout.editName', { name: saved?.name ?? t('workout.it') }) }}</h1>
       <!-- Header -->
       <section v-if="!editing" class="mb-6">
         <div class="flex items-center gap-4">
@@ -216,7 +217,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
           </div>
         </div>
         <div class="mt-4 flex flex-wrap gap-2 text-sm text-fg-muted">
-          <span class="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 ring-1 ring-border"><Clock class="size-3.5" /> ≈ {{ minutes }} min</span>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 ring-1 ring-border"><Clock class="size-3.5" /> ≈ {{ t('unit.min', { n: minutes }) }}</span>
           <span class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">{{ summarizeBlocks(w) }}</span>
         </div>
         <p v-if="w.notes" class="mt-4 text-sm leading-relaxed text-fg-muted">{{ w.notes }}</p>
@@ -224,13 +225,13 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
 
       <section v-else-if="draft" class="mb-6 space-y-3">
         <div class="grid grid-cols-[5.5rem_1fr] gap-3">
-          <TextField v-model="draft.key" label="Key" />
-          <TextField v-model="draft.name" label="Name" />
+          <TextField v-model="draft.key" :label="t('workout.key')" />
+          <TextField v-model="draft.name" :label="t('rotation.name')" />
         </div>
-        <TextField v-model="draft.focus" label="Focus (e.g. Chest · Shoulders)" />
-        <TextArea v-model="draft.notes" label="Notes" :rows="2" :maxlength="2000" />
+        <TextField v-model="draft.focus" :label="t('workout.focus')" />
+        <TextArea v-model="draft.notes" :label="t('workout.notes')" :rows="2" :maxlength="2000" />
         <div v-if="lib.workouts.length > 1">
-          <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">Suggest afterwards</p>
+          <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">{{ t('workout.suggest') }}</p>
           <div class="flex flex-wrap gap-2">
             <button
               v-for="o in lib.workouts.filter((x) => x.id !== props.id)"
@@ -255,7 +256,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
           <div v-if="editing && bi > 0" class="relative z-10 -my-1 flex justify-center">
             <button class="inline-flex items-center gap-1.5 rounded-full bg-bg px-3 py-1 text-xs font-medium text-fg-muted ring-1 ring-border transition hover:text-accent-ink hover:ring-accent/40 active:scale-95"
               @click="linkWithNext(draft!, bi - 1)">
-              <Link2 class="size-3.5" /> Superset with above
+              <Link2 class="size-3.5" /> {{ t('workout.join') }}
             </button>
           </div>
           <div v-else-if="bi > 0" class="h-3" />
@@ -271,13 +272,13 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
               <component :is="editing ? 'button' : 'div'" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="editing && openBlock(bi)">
                 <span class="text-xs font-semibold tracking-wider uppercase" :class="b.kind === 'main' ? 'text-accent-ink' : 'text-fg-muted'">{{ blockLabel(b) }}</span>
                 <span class="truncate text-xs text-fg-muted">
-                  · {{ b.rounds }} {{ b.rounds === 1 ? 'round' : 'rounds' }}<template v-if="b.restSec"> · {{ formatDuration(b.restSec) }} rest</template>
+                  · {{ t('plan.rounds', { n: b.rounds }) }}<template v-if="b.restSec"> · {{ t('plan.rest', { time: formatDuration(b.restSec) }) }}</template>
                 </span>
                 <SlidersHorizontal v-if="editing" class="size-3.5 shrink-0 text-fg-muted" />
               </component>
               <template v-if="editing">
-                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === 0" aria-label="Move block up" @click="moveBlock(draft!, bi, -1)"><ArrowUp class="size-4" /></button>
-                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === w.blocks.length - 1" aria-label="Move block down" @click="moveBlock(draft!, bi, 1)"><ArrowDown class="size-4" /></button>
+                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === 0" :aria-label="t('edit.blockUp')" @click="moveBlock(draft!, bi, -1)"><ArrowUp class="size-4" /></button>
+                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === w.blocks.length - 1" :aria-label="t('edit.blockDown')" @click="moveBlock(draft!, bi, 1)"><ArrowDown class="size-4" /></button>
               </template>
             </header>
 
@@ -301,8 +302,8 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
                       <span class="block font-medium">{{ ex(it.exerciseId)?.name ?? it.exerciseId }}</span>
                       <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
                         <span class="tabular font-semibold text-fg">{{ b.rounds > 1 ? `${b.rounds} × ` : '' }}{{ formatTarget(it, ex(it.exerciseId)) }}</span>
-                        <span v-if="it.tempo" class="rounded-md bg-surface px-1.5 font-mono text-xs ring-1 ring-border" :title="'Tempo: down-pause-up-pause'">{{ formatTempo(it.tempo) }}</span>
-                        <span v-if="it.restSec">then {{ formatDuration(it.restSec) }} rest</span>
+                        <span v-if="it.tempo" class="rounded-md bg-surface px-1.5 font-mono text-xs ring-1 ring-border" :title="t('workout.tempoTitle')">{{ formatTempo(it.tempo) }}</span>
+                        <span v-if="it.restSec">{{ t('workout.thenRest', { time: formatDuration(it.restSec) }) }}</span>
                         <span v-if="it.note" class="italic">{{ it.note }}</span>
                       </span>
                       <MuscleChips v-if="!editing && ex(it.exerciseId) && b.kind !== 'warmup'" :main="ex(it.exerciseId)!.muscles.main" class="mt-2" />
@@ -310,14 +311,14 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
                     <ChevronRight v-if="!editing" class="mt-1 size-4 shrink-0 text-fg-muted opacity-0 transition group-hover:opacity-100" />
                   </component>
                   <div v-if="editing" class="flex flex-col">
-                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === 0 && ii === 0" aria-label="Move exercise up" @click="moveItem(draft!, bi, ii, -1)"><ArrowUp class="size-4" /></button>
-                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === w.blocks.length - 1 && ii === b.items.length - 1" aria-label="Move exercise down" @click="moveItem(draft!, bi, ii, 1)"><ArrowDown class="size-4" /></button>
+                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === 0 && ii === 0" :aria-label="t('workout.itemUp')" @click="moveItem(draft!, bi, ii, -1)"><ArrowUp class="size-4" /></button>
+                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === w.blocks.length - 1 && ii === b.items.length - 1" :aria-label="t('workout.itemDown')" @click="moveItem(draft!, bi, ii, 1)"><ArrowDown class="size-4" /></button>
                   </div>
                 </div>
                 <div v-if="editing && ii < b.items.length - 1" class="relative z-10 -my-1.5 flex justify-center">
                   <button class="inline-flex items-center gap-1 rounded-full bg-bg-elev px-2.5 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-border transition hover:text-accent-ink active:scale-95"
                     @click="unlinkAfter(draft!, bi, ii)">
-                    <Unlink2 class="size-3" /> Split
+                    <Unlink2 class="size-3" /> {{ t('workout.split') }}
                   </button>
                 </div>
               </li>
@@ -331,12 +332,12 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
         class="mt-4 flex w-full items-center justify-center gap-2 rounded-[28px] border-2 border-dashed border-border py-5 font-medium text-fg-muted transition hover:border-accent/50 hover:text-accent-ink active:scale-[0.99]"
         @click="pickerOpen = true"
       >
-        <Plus class="size-5" /> Add exercise
+        <Plus class="size-5" /> {{ t('edit.addExercise') }}
       </button>
 
       <!-- Addons (view mode) -->
       <section v-if="!editing && w.addons.length" class="mt-6">
-        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">Afterwards</h2>
+        <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('workout.afterwards') }}</h2>
         <RouterLink v-for="a in w.addons" :key="a" :to="`/workouts/${a}`"
           class="group flex items-center gap-3 rounded-[24px] bg-bg-elev p-3 ring-1 ring-border transition hover:ring-accent/40">
           <KeyBadge :letter="lib.workoutById.get(a)?.key ?? '?'" size="sm" muted />
@@ -353,8 +354,8 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
         style="bottom: max(1rem, env(safe-area-inset-bottom))">
         <p v-if="error || (dirty && invalid)" class="px-3 pt-1 pb-2 text-sm" :class="error ? 'text-danger' : 'text-fg-muted'" role="status">{{ error || invalid }}</p>
         <div class="flex gap-2">
-          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty ? 'Discard' : 'Done' }}</Button>
-          <Button class="flex-1" :loading="saving" :disabled="!dirty || !!invalid" @click="save">Save</Button>
+          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty ? t('action.discard') : t('action.done') }}</Button>
+          <Button class="flex-1" :loading="saving" :disabled="!dirty || !!invalid" @click="save">{{ t('action.save') }}</Button>
         </div>
       </div>
     </Transition>
@@ -362,11 +363,11 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
     <ItemSheet v-model:open="itemOpen" :item="editedItem" :exercise="editedItem ? ex(editedItem.exerciseId) : undefined" @remove="removeEditedItem" />
     <BlockSheet v-model:open="blockOpen" :block="editedBlock" @remove="removeEditedBlock" />
     <ExercisePicker v-model:open="pickerOpen" @pick="pick" />
-    <Sheet v-model:open="deleteOpen" :title="`Delete ${saved?.name ?? 'workout'}?`" description="Your logged sessions are kept.">
+    <Sheet v-model:open="deleteOpen" :title="t('workout.deleteTitle', { name: saved?.name ?? t('workout.it') })" :description="t('workout.deleteBody')">
       <p v-if="deleteError" class="pb-2 text-sm text-danger" role="alert">{{ deleteError }}</p>
       <template #footer>
-        <Button variant="secondary" class="flex-1" @click="deleteOpen = false">Cancel</Button>
-        <Button class="flex-1" @click="confirmDelete">Delete</Button>
+        <Button variant="secondary" class="flex-1" @click="deleteOpen = false">{{ t('action.cancel') }}</Button>
+        <Button class="flex-1" @click="confirmDelete">{{ t('action.delete') }}</Button>
       </template>
     </Sheet>
   </main>

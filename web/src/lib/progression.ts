@@ -8,6 +8,7 @@
  */
 import type { BlockItem, Exercise, LoggedSet, PlateInventory, SessionLog } from './types'
 import { formatKg, loadOptions, pairOptions, type Load } from './plates'
+import { t } from './i18n'
 
 type HintKind = 'plates' | 'time'
 
@@ -41,7 +42,7 @@ export function progressionHint(args: { logs: SessionLog[]; exercise: Exercise; 
   if (target.durationSec !== undefined || exercise.tracking === 'time') {
     if (exercise.equipment === 'bike') return null
     const goal = target.durationSec ?? 30
-    return last.every((s) => (s.durationSec ?? 0) >= goal) ? { kind: 'time', text: `Full time held with room to spare: try ${goal + 10} s.` } : null
+    return last.every((s) => (s.durationSec ?? 0) >= goal) ? { kind: 'time', text: t('hint.time', { n: goal + 10 }) } : null
   }
 
   if (exercise.equipment !== 'dumbbell' || !inventory || target.toFailure || target.repMax === undefined) return null
@@ -51,6 +52,6 @@ export function progressionHint(args: { logs: SessionLog[]; exercise: Exercise; 
   const weight = Math.max(0, ...last.map((s) => s.weightKg ?? 0))
   const next =
     pairOptions(inventory).find((o) => o.kg > weight + 1e-6) ?? loadOptions(inventory, 1).find((o) => o.kg > weight + 1e-6)
-  if (!next) return { kind: 'plates', text: "Top of the range and easy, at the heaviest you can build. Time to buy plates." }
-  return { kind: 'plates', text: `Top of the range and easy: go heavier, ${formatKg(next.kg)} kg, back to ${target.repMin ?? top} reps.`, load: next }
+  if (!next) return { kind: 'plates', text: t('hint.buyPlates') }
+  return { kind: 'plates', text: t('hint.heavier', { kg: formatKg(next.kg), n: target.repMin ?? top }), load: next }
 }

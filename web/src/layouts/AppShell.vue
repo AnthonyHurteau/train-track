@@ -8,6 +8,7 @@ import { useLibrary } from '@/stores/library'
 import { pageLeft } from '@/lib/pageLeave'
 import { isDemo } from '@/lib/demo'
 import { feel } from '@/lib/haptics'
+import { t as tr } from '@/lib/i18n' // `t` is a tab in the template
 
 const lib = useLibrary()
 const route = useRoute()
@@ -15,10 +16,10 @@ const error = ref('')
 const demo = isDemo()
 
 const tabs = [
-  { to: '/', label: 'Today', icon: House, match: (p: string) => p === '/' },
-  { to: '/workouts', label: 'Workouts', icon: ListChecks, match: (p: string) => p.startsWith('/workouts') },
-  { to: '/exercises', label: 'Exercises', icon: Dumbbell, match: (p: string) => p.startsWith('/exercises') },
-  { to: '/history', label: 'History', icon: CalendarDays, match: (p: string) => p.startsWith('/history') },
+  { to: '/', key: 'nav.today' as const, icon: House, match: (p: string) => p === '/' },
+  { to: '/workouts', key: 'nav.workouts' as const, icon: ListChecks, match: (p: string) => p.startsWith('/workouts') },
+  { to: '/exercises', key: 'nav.exercises' as const, icon: Dumbbell, match: (p: string) => p.startsWith('/exercises') },
+  { to: '/history', key: 'history' as const, icon: CalendarDays, match: (p: string) => p.startsWith('/history') },
 ]
 const active = computed(() => tabs.findIndex((t) => t.match(route.path)))
 
@@ -27,7 +28,7 @@ async function load() {
   try {
     await lib.load()
   } catch {
-    error.value = 'Could not load your workouts.'
+    error.value = tr('shell.loadFailed')
   }
 }
 onMounted(load)
@@ -38,19 +39,19 @@ onMounted(load)
     <!-- the demo: always in view, never in the way (Settings → Leave demo) -->
     <aside
       v-if="demo"
-      aria-label="Demo mode"
+      :aria-label="tr('shell.demo')"
       class="pointer-events-none fixed inset-x-0 z-40 flex justify-center"
       style="top: max(0.375rem, env(safe-area-inset-top))"
     >
-      <span class="glass rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-accent-ink uppercase ring-1 ring-border" data-testid="demo-badge">Demo</span>
+      <span class="glass rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-accent-ink uppercase ring-1 ring-border" data-testid="demo-badge">{{ tr('shell.demoBadge') }}</span>
     </aside>
     <div v-if="error" class="grid min-h-dvh place-items-center px-6 text-center">
       <div>
         <p class="text-fg-muted">{{ error }}</p>
-        <button class="mt-4 font-semibold text-accent-ink" @click="load">Try again</button>
+        <button class="mt-4 font-semibold text-accent-ink" @click="load">{{ tr('action.tryAgain') }}</button>
       </div>
     </div>
-    <div v-else-if="!lib.loaded" class="mx-auto max-w-lg space-y-4 px-5 pt-20" aria-busy="true" aria-label="Loading">
+    <div v-else-if="!lib.loaded" class="mx-auto max-w-lg space-y-4 px-5 pt-20" aria-busy="true" :aria-label="tr('shell.loading')">
       <div v-for="i in 3" :key="i" class="h-28 animate-pulse rounded-[28px] bg-surface" :style="{ animationDelay: `${i * 120}ms` }" />
     </div>
     <RouterView v-else v-slot="{ Component, route: r }">
@@ -70,7 +71,7 @@ onMounted(load)
       v-if="!route.meta.hideTabs"
       class="glass fixed inset-x-0 bottom-4 z-30 mx-auto flex w-[min(26rem,calc(100%-2rem))] rounded-[26px] p-1.5 shadow-xl ring-1 ring-border"
       style="bottom: max(1rem, env(safe-area-inset-bottom))"
-      aria-label="Main"
+      :aria-label="tr('shell.nav')"
     >
       <RouterLink
         v-for="(t, i) in tabs"
@@ -88,7 +89,7 @@ onMounted(load)
           :transition="{ type: 'spring', stiffness: 420, damping: 34 }"
         />
         <component :is="t.icon" class="relative size-5" :class="active === i && 'text-accent-ink'" />
-        <span class="relative">{{ t.label }}</span>
+        <span class="relative">{{ tr(t.key) }}</span>
       </RouterLink>
     </nav>
   </div>

@@ -9,14 +9,14 @@ import { computed, ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { TrendingDown, TrendingUp } from 'lucide-vue-next'
 import type { WeekVolume } from '@/lib/history'
+import { date as fmtDate, num, t } from '@/lib/i18n'
 
 const props = withDefaults(defineProps<{ weeks: WeekVolume[]; height?: number }>(), { height: 132 })
 
 const byKg = computed(() => props.weeks.some((w) => w.volumeKg > 0))
 const valueOf = (w: WeekVolume) => (byKg.value ? w.volumeKg : w.sets)
-const nf = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
-const fmt = (v: number) => (byKg.value ? `${nf.format(v)} kg` : `${v} ${v === 1 ? 'set' : 'sets'}`)
-const short = (v: number) => (byKg.value && v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v))
+const fmt = (v: number) => (byKg.value ? `${num(v, { maximumFractionDigits: 0 })} kg` : t('history.sets', { n: v }))
+const short = (v: number) => (byKg.value && v >= 1000 ? `${num(Math.round(v / 100) / 10)}k` : num(v))
 
 const box = ref<HTMLElement>()
 const { width } = useElementSize(box)
@@ -43,8 +43,8 @@ function barPath(b: { x: number; y: number; h: number }) {
   return `M${b.x},${base}V${b.y + r}Q${b.x},${b.y} ${b.x + r},${b.y}H${x2 - r}Q${x2},${b.y} ${x2},${b.y + r}V${base}Z`
 }
 
-const date = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-const weekLabel = (i: number) => (i === props.weeks.length - 1 ? 'This week' : i === props.weeks.length - 2 ? 'Last week' : `Week of ${date(props.weeks[i]!.start)}`)
+const date = (d: Date) => fmtDate(d, { day: 'numeric', month: 'short' })
+const weekLabel = (i: number) => (i === props.weeks.length - 1 ? t('week.title') : i === props.weeks.length - 2 ? t('volume.lastWeek') : t('volume.weekOf', { date: date(props.weeks[i]!.start) }))
 
 const now = computed(() => props.weeks.at(-1))
 const prev = computed(() => props.weeks.at(-2))
@@ -64,7 +64,7 @@ const tipLeft = computed(() => (tip.value ? Math.min(Math.max(tip.value.cx, 70),
   <div class="rounded-[24px] bg-bg-elev p-4 ring-1 ring-border">
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="text-sm text-fg-muted">Weekly volume</p>
+        <p class="text-sm text-fg-muted">{{ t('volume.title') }}</p>
         <p class="tabular mt-0.5 font-display text-2xl font-bold">{{ now ? fmt(valueOf(now)) : '–' }}</p>
       </div>
       <div v-if="change !== null" class="shrink-0 pt-0.5 text-right whitespace-nowrap" data-change>
@@ -72,17 +72,17 @@ const tipLeft = computed(() => (tip.value ? Math.min(Math.max(tip.value.cx, 70),
           <component :is="change >= 0 ? TrendingUp : TrendingDown" class="size-4" :class="change >= 0 ? 'text-accent-ink' : 'text-fg-muted'" aria-hidden="true" />
           {{ change >= 0 ? '+' : '−' }}{{ Math.abs(change) }}%
         </p>
-        <p class="text-xs text-fg-muted">vs last week</p>
+        <p class="text-xs text-fg-muted">{{ t('volume.vsLast') }}</p>
       </div>
     </div>
     <p class="text-xs text-fg-muted">
-      <template v-if="now && byKg">{{ now.sets }} {{ now.sets === 1 ? 'set' : 'sets' }} · </template>{{ now?.sessions ?? 0 }} {{ now?.sessions === 1 ? 'session' : 'sessions' }} this week
+      <template v-if="now && byKg">{{ t('history.sets', { n: now.sets }) }} · </template>{{ t('volume.sessionsThisWeek', { n: now?.sessions ?? 0 }) }}
     </p>
 
     <figure ref="box" class="relative mt-3 select-none">
       <svg
         :width="W" :height="height" class="block touch-pan-y overflow-visible" role="img"
-        :aria-label="`Weekly volume, last ${weeks.length} weeks`"
+        :aria-label="t('volume.label', { n: weeks.length })"
         @pointerleave="hover = null"
       >
         <line :x1="0" :x2="W" :y1="PAD.t + plotH" :y2="PAD.t + plotH" stroke="var(--border)" stroke-width="1" />
@@ -112,7 +112,7 @@ const tipLeft = computed(() => (tip.value ? Math.min(Math.max(tip.value.cx, 70),
         </text>
         <g class="text-[10px]" fill="var(--fg-muted)">
           <text v-if="bars[0]" :x="bars[0].x" :y="height - 6">{{ date(bars[0].w.start) }}</text>
-          <text v-if="bars.length > 1" :x="bars.at(-1)!.x + barW" :y="height - 6" text-anchor="end">This week</text>
+          <text v-if="bars.length > 1" :x="bars.at(-1)!.x + barW" :y="height - 6" text-anchor="end">{{ t('week.title') }}</text>
         </g>
       </svg>
       <div
@@ -123,8 +123,8 @@ const tipLeft = computed(() => (tip.value ? Math.min(Math.max(tip.value.cx, 70),
         <span class="font-semibold">{{ fmt(tip.v) }}</span> · {{ weekLabel(hover!) }}
       </div>
       <table class="sr-only">
-        <caption>Weekly volume</caption>
-        <thead><tr><th>Week</th><th>{{ byKg ? 'Volume' : 'Sets' }}</th><th>Sessions</th></tr></thead>
+        <caption>{{ t('volume.title') }}</caption>
+        <thead><tr><th>{{ t('volume.week') }}</th><th>{{ byKg ? t('done.volume') : t('done.sets') }}</th><th>{{ t('volume.sessions') }}</th></tr></thead>
         <tbody><tr v-for="(w, i) in weeks" :key="w.start.getTime()"><td>{{ weekLabel(i) }}</td><td>{{ fmt(valueOf(w)) }}</td><td>{{ w.sessions }}</td></tr></tbody>
       </table>
     </figure>
