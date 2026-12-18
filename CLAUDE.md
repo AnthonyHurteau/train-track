@@ -30,6 +30,9 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
   per user on first sign-in only.
 
 ## Gotchas
+- Text shown to users goes through `t()` (`web/src/lib/i18n.ts`), a key in both `lib/i18n/en.ts` and `fr.ts` (never a
+  literal in a template or a module-level label table: wrap lists of labels in `computed`). Dates/numbers: `date()`,
+  `num()` (the app's language, not the browser's). Tests read English (`__tests__/setup.ts`).
 - TypeScript is pinned to ~5.9: TS 7 breaks vue-tsc.
 - Vue SFC props can't use `VariantProps<typeof cva>`; declare variant unions explicitly.
 - Mutating requests need header `x-requested-with: train-track` (CSRF guard).

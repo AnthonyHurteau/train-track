@@ -129,6 +129,10 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      notification text (built client-side in SessionView's `alarmSync`, already translated); (d) ui:check in French
      (`--fr`) + axe both looks (French runs longer); (e) seed workout names/focus are per-user data: leave as typed.
    Then phase 5.
+   Small leftovers: `VIEW_LABEL` in `lib/rig.ts` is now used only by `rig.test.ts` (views are `view.<id>` keys):
+   remove both. `t()` has no fallback for a key missing from both files (the types prevent it).
+   Ask on the phone once deployed: the timed set now waits for Log (difficulty first); French (Settings → Language)
+   on every screen, lengths/wrapping; dates in French.
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and
    `Store::update(pk, sk, Update)` (SET/REMOVE/ADD, conditions `Exists`/`Missing`/`Is`/`Below`, `Cond::unchanged`
    = "as I read it"; ALL_NEW). Never read-then-`Overwrite` a shared item. Read-change-write of a whole document:
