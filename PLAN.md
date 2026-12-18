@@ -120,8 +120,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      `groupLabel`, `MUSCLE_GROUPS` by id, `difficultyLabel`, `staleMessage()`, accents `accent.<id>`). Dates/numbers
      use the app's language (were `undefined` = browser's). Terms: workout = séance, set = série, rep = rép., round =
      tour, rest = repos, cue = consigne, plates = disques, dumbbell = haltère, handle = poignée.
-     Reviewed by subagents up to the editors (findings fixed); **not yet reviewed: HistoryView, components/history/*,
-     LoginView, PasswordView, AppShell, AdminView** → first thing: a reviewer on those files' part of that commit.
+     Reviewed by subagents, all of it (session 21: history, sign-in, admin, shell; findings fixed: "1 set",
+     "1 session"/"1 minute", percent in the app's language, shorter French "vs semaine dernière", admin wording).
+     Not done: `short()` in WeeklyVolume writes "1.2k" in French too (axis labels; minor).
    - Left: (a) API messages → codes + values, the web words them (~40 `BadRequest`/`format!` in api/src; demo twin;
      `ApiError.message` shown as-is today in editors/admin/rotation sheet); (b) the built-in catalog in French (26
      exercises: name, description, cues in `api/seed/program.json`; built-ins shown in the chosen language, users'
@@ -129,8 +130,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      notification text (built client-side in SessionView's `alarmSync`, already translated); (d) ui:check in French
      (`--fr`) + axe both looks (French runs longer); (e) seed workout names/focus are per-user data: leave as typed.
    Then phase 5.
-   Small leftovers: `VIEW_LABEL` in `lib/rig.ts` is now used only by `rig.test.ts` (views are `view.<id>` keys):
-   remove both. `t()` has no fallback for a key missing from both files (the types prevent it).
+   Small leftovers: `t()` has no fallback for a key missing from both files (the types prevent it).
    Ask on the phone once deployed: the timed set now waits for Log (difficulty first); French (Settings → Language)
    on every screen, lengths/wrapping; dates in French.
 3. **Store primitives** (session 17, use them for any new write): `Store::put_when(item, &[Cond])` and

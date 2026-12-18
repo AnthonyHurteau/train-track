@@ -13,7 +13,7 @@ import { useLibrary } from '@/stores/library'
 import { byDay, dayKey, monthGrid, weekStreak } from '@/lib/history'
 import { formatClock, summarize } from '@/lib/session'
 import type { SessionLog } from '@/lib/types'
-import { date as fmtDate, t as tr } from '@/lib/i18n' // `t` is the training store here
+import { date as fmtDate, list, t as tr } from '@/lib/i18n' // `t` is the training store here
 import UserMenu from '@/components/UserMenu.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import StartNext from '@/components/StartNext.vue'
@@ -128,7 +128,7 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
                 >
                   <span aria-hidden="true">{{ days.get(keyOf(d))!.map((l) => l.workoutKey).join('') }}</span>
                   <span class="absolute top-1 left-1.5 text-[9px] font-medium opacity-75" aria-hidden="true">{{ d.getDate() }}</span>
-                  <span class="sr-only">{{ fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }) }}: {{ days.get(keyOf(d))!.map((l) => l.workoutName).join(', ') }}</span>
+                  <span class="sr-only">{{ tr('history.dayLabel', { date: fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }), names: list(days.get(keyOf(d))!.map((l) => l.workoutName)) }) }}</span>
                 </button>
                 <span
                   v-else

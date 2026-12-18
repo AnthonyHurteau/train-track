@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   hexSize,
-  BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, figureFor, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, VIEW_LABEL, type Pose,
+  BASE_BOX, BONES, MUSCLES, bellPieces, bells, plateSize, frameBox, soleY, ellipsoidPath, effort, figure, figureFor, frameAt, muscleRegions, neutralRegions, phaseDurations, poseAlong, project, solve3, viewDir, DEFAULT_VIEWS, type Pose,
 } from './rig'
 import { MUSCLES as ALL } from './types'
 import { BUILT_IN, animationFor } from '@/animations'
@@ -73,7 +73,6 @@ describe('cameras', () => {
   it('every exercise defaults to side + 3/4 cameras', () => {
     expect(DEFAULT_VIEWS).toEqual(['side', 'quarter'])
     expect(BUILT_IN['goblet-squat']!.views).toBeUndefined()
-    expect(VIEW_LABEL.quarter).toBe('3/4')
   })
 
   it('anchors the feet to the origin and draws parts back to front', () => {

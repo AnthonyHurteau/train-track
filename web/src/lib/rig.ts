@@ -309,7 +309,6 @@ interface P2 extends Vec {
 }
 /** Side shows the movement's profile; 3/4 shows depth and both sides without foreshortening the limbs to nothing. */
 export const DEFAULT_VIEWS: View[] = ['side', 'quarter']
-export const VIEW_LABEL: Record<View, string> = { side: 'Side', quarter: '3/4', rear: '3/4', front: 'Front', back: 'Back' }
 /** The 3/4 camera's angle from the front towards the figure's left side. */
 const QUARTER_DEG = 38
 const QC = Math.cos(rad(QUARTER_DEG))

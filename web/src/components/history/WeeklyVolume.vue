@@ -70,7 +70,7 @@ const tipLeft = computed(() => (tip.value ? Math.min(Math.max(tip.value.cx, 70),
       <div v-if="change !== null" class="shrink-0 pt-0.5 text-right whitespace-nowrap" data-change>
         <p class="tabular flex items-center justify-end gap-1 text-sm font-semibold">
           <component :is="change >= 0 ? TrendingUp : TrendingDown" class="size-4" :class="change >= 0 ? 'text-accent-ink' : 'text-fg-muted'" aria-hidden="true" />
-          {{ change >= 0 ? '+' : '−' }}{{ Math.abs(change) }}%
+          {{ change >= 0 ? '+' : '−' }}{{ num(Math.abs(change) / 100, { style: 'percent' }) }}
         </p>
         <p class="text-xs text-fg-muted">{{ t('volume.vsLast') }}</p>
       </div>

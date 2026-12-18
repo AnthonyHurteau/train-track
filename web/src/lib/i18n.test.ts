@@ -43,6 +43,8 @@ describe('i18n', () => {
     setLanguage('en')
     expect(num(12.5)).toBe('12.5')
     expect(list(['a', 'b', 'c'])).toBe('a, b, and c')
+    expect(t('history.sets', { n: 1 })).toBe('1 set')
+    expect(t('history.sets', { n: 2 })).toBe('2 sets')
   })
 
   it('sets <html lang> and a choice is kept on the device', async () => {
