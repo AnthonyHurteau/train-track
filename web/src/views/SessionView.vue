@@ -286,11 +286,7 @@ const reach = (on: boolean) => {
 watch(() => step.value?.key, () => reach(false), { flush: 'pre' })
 watch(() => step.value?.key, () => reach(true), { flush: 'post' })
 const sectionInitial = computed(() => (reduced.value === 'reduce' ? { opacity: 0 } : { opacity: 0, x: 40 * direction.value }))
-/** The timed set's auto-log, cancelled if the set is logged, skipped or left by hand first. */
-let autoLog: ReturnType<typeof setTimeout> | undefined
-onUnmounted(() => clearTimeout(autoLog))
 function log() {
-  clearTimeout(autoLog)
   unlockAudio()
   const set: LoggedSet = { round: draft.value.round, difficulty: draft.value.difficulty }
   if (timed.value) {
@@ -319,21 +315,21 @@ function restOver() {
   t.endRest()
 }
 function skipSet() {
-  clearTimeout(autoLog)
   ready.value = 0
   exitKind.value = 'slide'
   t.skip()
 }
 function backSet() {
-  clearTimeout(autoLog)
   ready.value = 0
   exitKind.value = 'slide'
   t.back()
 }
+/** The timer ran out: the set waits for its difficulty and a tap on Log (the button pulses once). */
 function timedDone(sec: number) {
   draft.value.durationSec = sec
-  clearTimeout(autoLog)
-  autoLog = setTimeout(log, 700)
+  touched = true // a late history doesn't refill the set
+  ready.value++
+  said.value = "Time's up. Rate the difficulty, then log the set."
 }
 
 async function finish() {

@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent } from 'vue'
 import SessionView from './SessionView.vue'
+import TimedSet from '@/components/session/TimedSet.vue'
+import DifficultySlider from '@/components/session/DifficultySlider.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { mockFetch } from '@/__tests__/helpers'
@@ -179,6 +181,30 @@ describe('SessionView', () => {
     } finally {
       vi.useRealTimers()
       delete (navigator as { vibrate?: unknown }).vibrate
+    }
+  })
+
+  it('a timed set that runs out waits for its difficulty and a tap on Log (no auto-log)', async () => {
+    const plank = block(['push'], { rounds: 2, restSec: 60 })
+    plank.items[0] = { exerciseId: 'push', durationSec: 30 }
+    const { wrapper, t } = await mountSession([plank])
+    const live = () => wrapper.find('p[aria-live="polite"]').text()
+    vi.useFakeTimers()
+    try {
+      wrapper.findComponent(TimedSet).vm.$emit('done', 30)
+      await flushPromises()
+      vi.advanceTimersByTime(5000)
+      await flushPromises()
+      expect(t.active!.index).toBe(0)
+      expect(t.active!.done[0]).toBeUndefined()
+      expect(live()).toBe("Time's up. Rate the difficulty, then log the set.")
+      expect(wrapper.find('[data-ready]').exists()).toBe(true)
+      wrapper.findComponent(DifficultySlider).vm.$emit('update:modelValue', 5)
+      await button(wrapper, 'Log set').trigger('click')
+      await flushPromises()
+      expect(t.active!.done[0]).toMatchObject({ durationSec: 30, difficulty: 5 })
+    } finally {
+      vi.useRealTimers()
     }
   })
 
