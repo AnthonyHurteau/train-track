@@ -16,7 +16,7 @@ import BlockSheet from '@/components/editor/BlockSheet.vue'
 import ExercisePicker from '@/components/editor/ExercisePicker.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
-import { ApiError, isStale, staleMessage } from '@/lib/api'
+import { errorText, isStale } from '@/lib/api'
 import { blockLabel, estimateWorkoutMin, formatDuration, formatTarget, formatTempo, summarizeBlocks } from '@/lib/format'
 import {
   addExercise, cloneWorkout, duplicateInput, keyOf, linkWithNext, moveBlock, moveItem, removeBlock, removeItem,
@@ -92,7 +92,7 @@ async function save() {
   } catch (e) {
     // changed elsewhere: the library has the newer one now; saving again keeps this draft over it
     if (isStale(e) && draft.value && saved.value) draft.value.updatedAt = saved.value.updatedAt
-    error.value = isStale(e) ? staleMessage() : e instanceof ApiError ? e.message : t('error.save')
+    error.value = errorText(e, t('error.save'))
   } finally {
     saving.value = false
   }
@@ -147,7 +147,7 @@ async function confirmDelete() {
     deleteOpen.value = false
     router.replace('/workouts')
   } catch (e) {
-    deleteError.value = e instanceof ApiError ? e.message : t('error.delete')
+    deleteError.value = errorText(e, t('error.delete'))
   }
 }
 
@@ -162,7 +162,7 @@ async function duplicate() {
     const copy = await lib.createWorkout(duplicateInput(saved.value, lib.workouts.map((x) => x.key)))
     await router.push(`/workouts/${copy.id}`)
   } catch (e) {
-    duplicateError.value = e instanceof ApiError ? e.message : t('error.duplicate')
+    duplicateError.value = errorText(e, t('error.duplicate'))
   } finally {
     duplicating.value = false
   }

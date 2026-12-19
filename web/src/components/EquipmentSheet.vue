@@ -7,7 +7,7 @@ import Stepper from '@/components/ui/Stepper.vue'
 import Button from '@/components/ui/Button.vue'
 import { formatKg, pairOptions } from '@/lib/plates'
 import { useTraining } from '@/stores/training'
-import { isStale, staleMessage } from '@/lib/api'
+import { errorText, isStale } from '@/lib/api'
 import type { PlateInventory } from '@/lib/types'
 import { t } from '@/lib/i18n'
 
@@ -64,7 +64,7 @@ async function save() {
   } catch (e) {
     // changed elsewhere: reloaded; saving again keeps this draft over it
     if (isStale(e) && draft.value) draft.value.updatedAt = training.inventory?.updatedAt
-    error.value = isStale(e) ? staleMessage() : e instanceof Error ? e.message : t('error.save')
+    error.value = errorText(e, t('error.save'))
   } finally {
     saving.value = false
   }

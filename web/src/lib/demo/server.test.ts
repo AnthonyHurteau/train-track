@@ -6,11 +6,14 @@ import { catalog } from './catalog'
 import { freshState, handle, resetDemoServer } from './server'
 
 const call = <T = unknown>(method: string, path: string, body?: unknown) => handle<T>(method, path, body)
-async function fails(p: Promise<unknown>, status: number, code?: string) {
+/** `reason` + `vars`: as the API's `Msg` (what the web words in the app's language). */
+async function fails(p: Promise<unknown>, status: number, code?: string, reason?: string, vars?: Record<string, unknown>) {
   const e = await p.then(() => null, (e: unknown) => e)
   expect(e).toBeInstanceOf(ApiError)
   expect((e as ApiError).status).toBe(status)
   if (code) expect((e as ApiError).code).toBe(code)
+  if (reason) expect((e as ApiError).reason).toBe(reason)
+  if (vars) expect((e as ApiError).vars).toEqual(vars)
 }
 
 beforeEach(() => {
@@ -74,10 +77,10 @@ describe('demo backend', () => {
     for (const item of [{ toFailure: true, repMax: 10 }, { repMin: 12, repMax: 8 }, { repMax: 8 }])
       await fails(call('POST', '/workouts', { ...body, blocks: [{ kind: 'main', rounds: 2, restSec: 60, items: [{ exerciseId: 'push-up', ...item }] }] }), 400)
     const w = await call<Workout>('POST', '/workouts', body)
-    await fails(call('DELETE', `/exercises/${ex.id}`), 409, 'in_use')
+    await fails(call('DELETE', `/exercises/${ex.id}`), 409, 'in_use', 'used_in', { workouts: ['Extra'] })
     // in a rotation: the workout can't go
     await call('PUT', '/rotations/extra', { name: 'Extra', order: [w.id] })
-    await fails(call('DELETE', `/workouts/${w.id}`), 409, 'in_use')
+    await fails(call('DELETE', `/workouts/${w.id}`), 409, 'in_use', 'in_rotation', { rotation: 'Extra' })
     await call('DELETE', '/rotations/extra')
     await call('DELETE', `/workouts/${w.id}`)
     await call('DELETE', `/exercises/${ex.id}`)

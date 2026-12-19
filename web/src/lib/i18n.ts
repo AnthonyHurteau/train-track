@@ -52,6 +52,9 @@ const pluralOf = (l: Locale, n: number) => {
 
 export type Vars = Record<string, string | number>
 
+/** Whether `key` is one of ours (for keys built at run time, e.g. from an API code). */
+export const hasKey = (key: string): key is Key => Object.hasOwn(en, key)
+
 /** The words for `key`, `{name}` filled from `vars` (numbers written the language's way). */
 export function t(key: Key, vars?: Vars): string {
   const l = locale.value

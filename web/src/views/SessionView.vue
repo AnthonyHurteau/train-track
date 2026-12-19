@@ -25,6 +25,7 @@ import { blockLabel, describeTempo, formatTarget } from '@/lib/format'
 import { draftFor, formatClock, nextInSuperset, prefill, upNext } from '@/lib/session'
 import { itemsInRound } from '@/lib/session-plan'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
+import { errorText } from '@/lib/api'
 import SessionEditSheet from '@/components/session/SessionEditSheet.vue'
 import SessionPlanSheet from '@/components/session/SessionPlanSheet.vue'
 import { dumbbellsUsed, formatKg } from '@/lib/plates'
@@ -341,7 +342,7 @@ async function finish() {
     leaving.value = false
     if (!saved.value) router.replace('/')
   } catch (e) {
-    saveError.value = e instanceof Error ? e.message : tr('session.saveFailed')
+    saveError.value = errorText(e, tr('session.saveFailed'))
   } finally {
     saving.value = false
   }

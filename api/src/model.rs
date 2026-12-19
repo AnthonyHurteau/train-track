@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use crate::msg::Msg;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
@@ -234,13 +235,36 @@ pub fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-pub fn text(field: &str, value: &str, min: usize, max: usize) -> Result<(), String> {
+fn duration_range() -> Msg {
+    Msg::new("duration_range", "duration must be 5 to 3600 sec").with("min", 5).with("max", 3600)
+}
+
+/// An exercise id that isn't in the user's library (deleted on another device, say).
+pub fn unknown_exercise(id: &str) -> Msg {
+    Msg::new("unknown_exercise", format!("unknown exercise '{id}'")).with("id", id)
+}
+
+/// A workout id that isn't in the user's library.
+pub fn unknown_workout(id: &str) -> Msg {
+    Msg::new("unknown_workout", format!("unknown workout '{id}'")).with("id", id)
+}
+
+pub fn rotations_max() -> Msg {
+    Msg::new("rotations_count", format!("at most {MAX_ROTATIONS} rotations")).with("max", MAX_ROTATIONS)
+}
+
+pub fn text(field: &str, value: &str, min: usize, max: usize) -> Result<(), Msg> {
     let n = value.trim().chars().count();
     if n < min || value.chars().count() > max {
-        return Err(if min > 0 { format!("{field} must be {min} to {max} characters") } else { format!("{field} must be at most {max} characters") });
+        let msg = if min > 0 {
+            Msg::new("text_length", format!("{field} must be {min} to {max} characters")).with("min", min)
+        } else {
+            Msg::new("text_max", format!("{field} must be at most {max} characters"))
+        };
+        return Err(msg.with("field", field).with("max", max));
     }
     if value.chars().any(|c| c.is_control() && c != '\n') {
-        return Err(format!("{field} contains control characters"));
+        return Err(Msg::new("text_control", format!("{field} contains control characters")).with("field", field));
     }
     Ok(())
 }
@@ -300,28 +324,28 @@ pub fn animation_spec(v: &Value) -> bool {
 }
 
 impl Exercise {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Msg> {
         text("name", &self.name, 1, 80)?;
         text("description", &self.description, 0, 600)?;
         if self.cues.len() > 8 {
-            return Err("at most 8 cues".into());
+            return Err(Msg::new("cues_count", "at most 8 cues").with("max", 8));
         }
         for c in &self.cues {
             text("cue", c, 1, 140)?;
         }
         let m = &self.muscles;
         if m.main.is_empty() || m.main.len() > 6 || m.helps.len() > 6 {
-            return Err("muscles: 1 to 6 main, at most 6 helpers".into());
+            return Err(Msg::new("muscles_count", "muscles: 1 to 6 main, at most 6 helpers").with("max", 6));
         }
         if !unique(&m.main) || !unique(&m.helps) || m.main.iter().any(|x| m.helps.contains(x)) {
-            return Err("muscles: each muscle at most once".into());
+            return Err(Msg::new("muscles_twice", "muscles: each muscle at most once"));
         }
         if let Some(a) = &self.animation {
             if serde_json::to_vec(a).map_or(true, |b| b.len() > MAX_ANIMATION_BYTES) {
-                return Err("animation is too large".into());
+                return Err(Msg::new("animation_large", "animation is too large"));
             }
             if !animation_spec(a) {
-                return Err("animation isn't a spec the app can draw (see AnimationSpec in web/src/lib/rig.ts)".into());
+                return Err(Msg::new("animation_invalid", "animation isn't a spec the app can draw (see AnimationSpec in web/src/lib/rig.ts)"));
             }
         }
         Ok(())
@@ -330,16 +354,16 @@ impl Exercise {
 
 impl BlockItem {
     /// `tracking` of the referenced exercise decides which target fields apply.
-    pub fn validate(&self, tracking: Tracking) -> Result<(), String> {
+    pub fn validate(&self, tracking: Tracking) -> Result<(), Msg> {
         text("note", &self.note, 0, 140)?;
         if let Some(r) = self.rest_sec {
             if r > 600 {
-                return Err("item rest must be at most 600 sec".into());
+                return Err(Msg::new("rest_max", "item rest must be at most 600 sec").with("max", 600));
             }
         }
         if let Some(t) = self.tempo {
             if [t.down, t.pause_bottom, t.up, t.pause_top].iter().any(|&s| s > 10) {
-                return Err("tempo phases must be 0 to 10 sec".into());
+                return Err(Msg::new("tempo_max", "tempo phases must be 0 to 10 sec").with("max", 10));
             }
         }
         match tracking {
@@ -347,24 +371,24 @@ impl BlockItem {
                 // A rep exercise can also be timed (circuits: "40 sec of push-ups").
                 if let Some(d) = self.duration_sec {
                     if self.rep_min.is_some() || self.rep_max.is_some() || self.to_failure {
-                        return Err("give either reps or a duration, not both".into());
+                        return Err(Msg::new("reps_or_duration", "give either reps or a duration, not both"));
                     }
-                    return if (5..=3600).contains(&d) { Ok(()) } else { Err("duration must be 5 to 3600 sec".into()) };
+                    return if (5..=3600).contains(&d) { Ok(()) } else { Err(duration_range()) };
                 }
                 match (self.to_failure, self.rep_min, self.rep_max) {
                     (true, None, None) => Ok(()),
                     (false, Some(lo), Some(hi)) if (1..=100).contains(&lo) && lo <= hi && hi <= 100 => Ok(()),
                     (false, Some(lo), None) if (1..=100).contains(&lo) => Ok(()),
-                    _ => Err("reps: give a range 1–100 (min ≤ max) or to-failure".into()),
+                    _ => Err(Msg::new("reps_range", "reps: give a range 1–100 (min ≤ max) or to-failure").with("max", 100)),
                 }
             }
             Tracking::Time => {
                 if self.rep_min.is_some() || self.rep_max.is_some() || self.to_failure {
-                    return Err("timed items take a duration, not reps".into());
+                    return Err(Msg::new("timed_no_reps", "timed items take a duration, not reps"));
                 }
                 match self.duration_sec {
                     Some(d) if (5..=3600).contains(&d) => Ok(()),
-                    _ => Err("duration must be 5 to 3600 sec".into()),
+                    _ => Err(duration_range()),
                 }
             }
         }
@@ -373,33 +397,32 @@ impl BlockItem {
 
 impl Workout {
     /// `tracking_of` resolves an exercise id; unknown ids are rejected.
-    pub fn validate(&self, tracking_of: impl Fn(&str) -> Option<Tracking>) -> Result<(), String> {
+    pub fn validate(&self, tracking_of: impl Fn(&str) -> Option<Tracking>) -> Result<(), Msg> {
         text("key", &self.key, 1, 3)?;
         text("name", &self.name, 1, 80)?;
         text("focus", &self.focus, 0, 120)?;
         text("notes", &self.notes, 0, 2000)?;
         if self.blocks.is_empty() || self.blocks.len() > 24 {
-            return Err("a workout has 1 to 24 blocks".into());
+            return Err(Msg::new("blocks_count", "a workout has 1 to 24 blocks").with("max", 24));
         }
         for (i, b) in self.blocks.iter().enumerate() {
-            let at = |e: String| format!("block {}: {e}", i + 1);
+            let at = |e: Msg| e.in_block(i + 1);
             if !(1..=20).contains(&b.rounds) {
-                return Err(at("rounds must be 1 to 20".into()));
+                return Err(at(Msg::new("rounds_range", "rounds must be 1 to 20").with("max", 20)));
             }
             if b.rest_sec > 600 || b.rest_after_sec.is_some_and(|r| r > 600) {
-                return Err(at("rest must be at most 600 sec".into()));
+                return Err(at(Msg::new("rest_max", "rest must be at most 600 sec").with("max", 600)));
             }
             if b.items.is_empty() || b.items.len() > 8 {
-                return Err(at("1 to 8 exercises".into()));
+                return Err(at(Msg::new("block_items", "1 to 8 exercises").with("max", 8)));
             }
             for item in &b.items {
-                let tracking = tracking_of(&item.exercise_id)
-                    .ok_or_else(|| at(format!("unknown exercise '{}'", item.exercise_id)))?;
+                let tracking = tracking_of(&item.exercise_id).ok_or_else(|| at(unknown_exercise(&item.exercise_id)))?;
                 item.validate(tracking).map_err(at)?;
             }
         }
         if self.addons.len() > 4 || self.addons.iter().any(|a| !valid_id(a) || *a == self.id) {
-            return Err("addons: at most 4 other workouts".into());
+            return Err(Msg::new("addons_count", "addons: at most 4 other workouts").with("max", 4));
         }
         Ok(())
     }
@@ -410,19 +433,20 @@ impl Workout {
 }
 
 impl Rotation {
-    pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), String> {
+    pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), Msg> {
         if !valid_id(&self.id) {
             return Err("bad rotation id".into());
         }
         let name = self.name.trim();
         if name.is_empty() || name.chars().count() > MAX_ROTATION_NAME || name.len() != self.name.len() {
-            return Err(format!("a rotation's name is 1 to {MAX_ROTATION_NAME} characters, without outer spaces"));
+            let text = format!("a rotation's name is 1 to {MAX_ROTATION_NAME} characters, without outer spaces");
+            return Err(Msg::new("rotation_name", text).with("max", MAX_ROTATION_NAME));
         }
         if self.order.is_empty() || self.order.len() > 14 {
-            return Err("rotation needs 1 to 14 entries".into());
+            return Err(Msg::new("rotation_entries", "rotation needs 1 to 14 entries").with("max", 14));
         }
         if let Some(bad) = self.order.iter().find(|id| !exists(id)) {
-            return Err(format!("unknown workout '{bad}'"));
+            return Err(unknown_workout(bad));
         }
         if self.pointer >= self.order.len() {
             return Err("pointer is out of range".into());
@@ -441,14 +465,14 @@ impl Rotation {
 }
 
 impl Rotations {
-    pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), String> {
+    pub fn validate(&self, exists: impl Fn(&str) -> bool) -> Result<(), Msg> {
         if self.rotations.is_empty() || self.rotations.len() > MAX_ROTATIONS {
-            return Err(format!("1 to {MAX_ROTATIONS} rotations"));
+            return Err(rotations_max());
         }
         for (i, r) in self.rotations.iter().enumerate() {
             r.validate(&exists)?;
             if self.rotations[..i].iter().any(|o| o.id == r.id) {
-                return Err(format!("rotation id '{}' is used twice", r.id));
+                return Err(format!("rotation id '{}' is used twice", r.id).into());
             }
         }
         if self.active().is_none() {
@@ -585,7 +609,8 @@ mod tests {
 
         assert!(workout(json!([])).validate(lookup).is_err());
         let e = workout(json!([{"kind": "main", "rounds": 3, "items": [{"exerciseId": "nope", "repMin": 1}]}])).validate(lookup).unwrap_err();
-        assert!(e.contains("block 1") && e.contains("unknown exercise"), "{e}");
+        assert!(e.text.contains("block 1") && e.text.contains("unknown exercise"), "{e}");
+        assert_eq!((e.code, e.vars["block"].as_u64(), e.vars["id"].as_str()), ("unknown_exercise", Some(1), Some("nope")));
         assert!(workout(json!([{"kind": "main", "rounds": 0, "items": [{"exerciseId": "floor-press", "repMin": 1}]}])).validate(lookup).is_err());
         assert!(workout(json!([{"kind": "main", "rounds": 3, "items": []}])).validate(lookup).is_err());
         let after = |s: u16| workout(json!([{"kind": "main", "rounds": 3, "restAfterSec": s, "items": [{"exerciseId": "floor-press", "repMin": 1}]}]));

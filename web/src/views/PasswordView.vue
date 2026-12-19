@@ -6,7 +6,7 @@ import { ShieldCheck } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import TextField from '@/components/ui/TextField.vue'
 import { useAuth } from '@/stores/auth'
-import { ApiError } from '@/lib/api'
+import { errorText } from '@/lib/api'
 import { t } from '@/lib/i18n'
 
 const auth = useAuth()
@@ -42,7 +42,7 @@ async function submit() {
     await auth.changePassword(current.value, next.value)
     router.replace('/')
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('error.generic')
+    error.value = errorText(e, t('error.generic'))
   } finally {
     loading.value = false
   }

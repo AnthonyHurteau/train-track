@@ -10,6 +10,7 @@
 
 use crate::auth::{hash_password, random_token, revoke_other_sessions, user_pk};
 use crate::error::{ApiError, ApiResult};
+use crate::msg::Msg;
 use crate::store::{now_secs, Cond, Item, PutMode, Store, StoreError, Update};
 use crate::AppState;
 use serde::Serialize;
@@ -109,11 +110,18 @@ pub async fn list(state: &AppState) -> ApiResult<Vec<UserView>> {
     Ok(out)
 }
 
+/// What a username must be (`valid_username`).
+pub fn bad_username() -> Msg {
+    Msg::new("username_format", "username: 3 to 32 of a-z, 0-9, '.', '_' or '-', starting with a letter or digit")
+        .with("min", 3)
+        .with("max", 32)
+}
+
 /// A new account with a generated password (returned, shown once), seeded with the program.
 pub async fn create(state: &AppState, username: &str, admin: bool) -> ApiResult<(UserView, String)> {
     let username = username.trim().to_lowercase();
     if !valid_username(&username) {
-        return Err(ApiError::BadRequest("username: 3 to 32 of a-z, 0-9, '.', '_' or '-', starting with a letter or digit".into()));
+        return Err(ApiError::BadRequest(bad_username()));
     }
     let password = temporary_password();
     let now = now_secs();
@@ -124,7 +132,7 @@ pub async fn create(state: &AppState, username: &str, admin: bool) -> ApiResult<
         "mustChangePassword": true, "admin": admin, "disabled": false,
     }));
     match state.store.put(profile.clone(), PutMode::CreateOnly).await {
-        Err(StoreError::ConditionFailed) => return Err(ApiError::BadRequest(format!("{username} already exists"))),
+        Err(StoreError::ConditionFailed) => return Err(ApiError::BadRequest(Msg::new("username_taken", format!("{username} already exists")).with("username", username))),
         other => other?,
     }
     register(state.store.as_ref(), &username, now).await?;
@@ -144,7 +152,7 @@ async fn change(state: &AppState, username: &str, u: Update) -> ApiResult<Item> 
 /// signs the account out everywhere. `by` is the admin doing it: only the built-in admin resets its own.
 pub async fn reset_password(state: &AppState, by: &str, username: &str) -> ApiResult<(UserView, String)> {
     if username == state.config.admin_username && by != username {
-        return Err(ApiError::BadRequest("only the built-in admin can change its own password".into()));
+        return Err(ApiError::BadRequest(Msg::new("admin_reset_builtin", "only the built-in admin can change its own password")));
     }
     let password = temporary_password();
     let u = Update::new()
@@ -162,13 +170,13 @@ pub async fn reset_password(state: &AppState, by: &str, username: &str) -> ApiRe
 pub async fn update(state: &AppState, by: &str, username: &str, admin: Option<bool>, disabled: Option<bool>) -> ApiResult<UserView> {
     let builtin = &state.config.admin_username;
     if username == builtin && (admin == Some(false) || disabled == Some(true)) {
-        return Err(ApiError::BadRequest("the built-in admin is always an admin and can't be disabled".into()));
+        return Err(ApiError::BadRequest(Msg::new("admin_builtin_role", "the built-in admin is always an admin and can't be disabled")));
     }
     if username == by && disabled == Some(true) {
-        return Err(ApiError::BadRequest("you can't disable your own account".into()));
+        return Err(ApiError::BadRequest(Msg::new("own_disable", "you can't disable your own account")));
     }
     if username == by && admin == Some(false) {
-        return Err(ApiError::BadRequest("you can't remove your own admin role".into()));
+        return Err(ApiError::BadRequest(Msg::new("own_admin", "you can't remove your own admin role")));
     }
     let mut u = Update::new();
     if let Some(a) = admin {
@@ -192,10 +200,10 @@ pub async fn update(state: &AppState, by: &str, username: &str, admin: Option<bo
 /// The account and everything under it (profile, sessions, library, logs, preferences).
 pub async fn delete(state: &AppState, by: &str, username: &str) -> ApiResult<()> {
     if username == state.config.admin_username {
-        return Err(ApiError::BadRequest("the built-in admin can't be deleted".into()));
+        return Err(ApiError::BadRequest(Msg::new("admin_builtin_delete", "the built-in admin can't be deleted")));
     }
     if username == by {
-        return Err(ApiError::BadRequest("you can't delete your own account".into()));
+        return Err(ApiError::BadRequest(Msg::new("own_delete", "you can't delete your own account")));
     }
     profile(state, username).await?;
     revoke_other_sessions(state, username, None).await?;

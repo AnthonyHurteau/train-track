@@ -8,7 +8,7 @@ import Switch from '@/components/ui/Switch.vue'
 import TextField from '@/components/ui/TextField.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
 import { useLibrary } from '@/stores/library'
-import { ApiError } from '@/lib/api'
+import { errorText } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { keyOf } from '@/lib/workout-edit'
 import { cleanName, MAX_ROTATION_LENGTH, newRotationId, newRotationName } from '@/lib/rotations'
@@ -69,7 +69,7 @@ async function run(call: () => Promise<void>) {
     await call()
     open.value = false
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('error.save')
+    error.value = errorText(e, t('error.save'))
   } finally {
     saving.value = false
   }

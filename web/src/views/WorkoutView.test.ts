@@ -99,18 +99,18 @@ describe('WorkoutView', () => {
     const { wrapper } = await mountAt('w1')
     await button(wrapper, 'Edit').trigger('click')
     await button(wrapper, 'Split').trigger('click')
-    mockFetch({ status: 400, body: { error: 'bad_request', message: 'block 1: unknown exercise' } })
+    mockFetch({ status: 400, body: { error: 'bad_request', message: "block 1: unknown exercise 'x'", reason: 'unknown_exercise', vars: { id: 'x', block: 1 } } })
     await button(wrapper, 'Save').trigger('click')
     // The request hashes its body with crypto.subtle, which settles outside the microtask queue.
-    await vi.waitFor(() => expect(wrapper.text()).toContain('block 1: unknown exercise'))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Block 1: An exercise in it no longer exists'))
     expect(button(wrapper, 'Save').exists()).toBe(true)
   })
 
   it('a failed duplicate says so (it used to fail silently)', async () => {
     const { wrapper, router } = await mountAt('w1')
-    mockFetch({ status: 409, body: { error: 'conflict', message: 'At most 60 workouts' } })
+    mockFetch({ status: 400, body: { error: 'bad_request', message: 'at most 60 workouts', reason: 'workouts_max', vars: { max: 60 } } })
     await wrapper.find('button[aria-label="Duplicate"]').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toBe('At most 60 workouts'))
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toBe('At most 60 workouts.'))
     expect(router.currentRoute.value.path).toBe('/workouts/w1')
   })
 })

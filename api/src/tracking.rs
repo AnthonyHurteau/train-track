@@ -3,6 +3,7 @@
 use crate::auth::user_pk;
 use crate::library::{from_item, to_item};
 use crate::model::valid_id;
+use crate::msg::Msg;
 use crate::store::{Cond, PutMode, Store, StoreError};
 use serde_json::Value;
 use serde::{Deserialize, Serialize};
@@ -70,16 +71,21 @@ pub struct SessionLog {
 
 const EARLIEST: i64 = 1_577_836_800; // 2020-01-01
 
+/// A session left open for hours, or a device clock that is off: a retry won't help, so it gets its own words.
+fn log_time(text: &str) -> Msg {
+    Msg::new("log_time", text).with("hours", 6)
+}
+
 impl SessionLog {
-    pub fn validate(&self, now: i64) -> Result<(), String> {
+    pub fn validate(&self, now: i64) -> Result<(), Msg> {
         if !valid_id(&self.workout_id) {
             return Err("bad workout id".into());
         }
         if self.started_at < EARLIEST || self.started_at > now + 300 {
-            return Err("startedAt is out of range".into());
+            return Err(log_time("startedAt is out of range"));
         }
         if self.ended_at < self.started_at || self.ended_at - self.started_at > 6 * 3600 {
-            return Err("endedAt must be after startedAt, within 6 hours".into());
+            return Err(log_time("endedAt must be after startedAt, within 6 hours"));
         }
         if self.entries.is_empty() || self.entries.len() > 64 {
             return Err("a log has 1 to 64 entries".into());
@@ -96,11 +102,11 @@ impl SessionLog {
             }
         }
         if self.entries.iter().map(|e| e.sets.len()).sum::<usize>() > MAX_LOG_SETS {
-            return Err(format!("a log has at most {MAX_LOG_SETS} sets"));
+            return Err(Msg::new("log_sets", format!("a log has at most {MAX_LOG_SETS} sets")).with("max", MAX_LOG_SETS));
         }
         // a DynamoDB item is at most 400 KB (names included): well under it
         if serde_json::to_vec(self).map_or(true, |b| b.len() > MAX_LOG_BYTES) {
-            return Err("this log is too large".into());
+            return Err(Msg::new("log_large", "this log is too large"));
         }
         Ok(())
     }
@@ -111,7 +117,7 @@ impl SessionLog {
 }
 
 impl LoggedSet {
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Msg> {
         if !(1..=20).contains(&self.round) {
             return Err("round must be 1 to 20".into());
         }
@@ -187,37 +193,37 @@ impl Default for PlateInventory {
 }
 
 impl PlateInventory {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Msg> {
         let ok = |v: f64, max: f64| v.is_finite() && (0.0..=max).contains(&v);
         if !ok(self.handle_kg, 30.0) || !ok(self.collars_kg, 10.0) {
-            return Err("handle 0–30 kg, collars 0–10 kg".into());
+            return Err(Msg::new("inventory_bar", "handle 0–30 kg, collars 0–10 kg").with("handle", 30).with("collars", 10));
         }
         if !(1..=4).contains(&self.dumbbells) {
-            return Err("1 to 4 dumbbells".into());
+            return Err(Msg::new("inventory_dumbbells", "1 to 4 dumbbells").with("max", 4));
         }
         if self.plates.len() > 12 {
-            return Err("at most 12 plate sizes".into());
+            return Err(Msg::new("inventory_plate_sizes", "at most 12 plate sizes").with("max", 12));
         }
         let mut seen: Vec<f64> = vec![];
         for p in &self.plates {
             if !ok(p.kg, 50.0) || p.kg == 0.0 || p.count > 100 {
-                return Err("plates: 0–50 kg, at most 100 of each".into());
+                return Err(Msg::new("inventory_plates", "plates: 0–50 kg, at most 100 of each").with("kg", 50).with("count", 100));
             }
             if seen.iter().any(|s| (s - p.kg).abs() < 1e-9) {
-                return Err("each plate size at most once".into());
+                return Err(Msg::new("inventory_plate_twice", "each plate size at most once"));
             }
             seen.push(p.kg);
         }
         if self.fixed.len() > 30 {
-            return Err("at most 30 fixed dumbbell weights".into());
+            return Err(Msg::new("inventory_fixed_sizes", "at most 30 fixed dumbbell weights").with("max", 30));
         }
         let mut seen: Vec<f64> = vec![];
         for f in &self.fixed {
             if !ok(f.kg, 100.0) || f.kg == 0.0 || f.count > 10 {
-                return Err("fixed dumbbells: 0–100 kg, at most 10 of each".into());
+                return Err(Msg::new("inventory_fixed", "fixed dumbbells: 0–100 kg, at most 10 of each").with("kg", 100).with("count", 10));
             }
             if seen.iter().any(|s| (s - f.kg).abs() < 1e-9) {
-                return Err("each fixed dumbbell weight at most once".into());
+                return Err(Msg::new("inventory_fixed_twice", "each fixed dumbbell weight at most once"));
             }
             seen.push(f.kg);
         }

@@ -3,6 +3,7 @@ use crate::auth::{
     clear_cookie, sha256_hex, user_pk, verify_dummy, verify_password, CurrentUser,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::msg::Msg;
 use crate::store::{now_secs, Cond, StoreError, Update};
 use crate::users;
 use crate::AppState;
@@ -135,6 +136,10 @@ struct ChangePasswordBody {
     new_password: String,
 }
 
+fn wrong_password() -> Msg {
+    Msg::new("password_wrong", "current password is wrong")
+}
+
 async fn change_password(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -142,7 +147,7 @@ async fn change_password(
 ) -> ApiResult<StatusCode> {
     let n = body.new_password.chars().count();
     if !(12..=256).contains(&n) {
-        return Err(ApiError::BadRequest("new password must be 12 to 256 characters".into()));
+        return Err(ApiError::BadRequest(Msg::new("password_length", "new password must be 12 to 256 characters").with("min", 12).with("max", 256)));
     }
     let profile = &user.profile;
     let (pk, now) = (user_pk(&user.username), now_secs());
@@ -151,7 +156,7 @@ async fn change_password(
     let hash = profile.get("passwordHash").and_then(Value::as_str).unwrap_or_default();
     if body.current_password.len() > 256 || !verify_password(&body.current_password, hash) {
         lockout::failed(&state, &pk, lockout::PASSWORD_CHANGE, attempt, now).await?;
-        return Err(ApiError::BadRequest("current password is wrong".into()));
+        return Err(ApiError::BadRequest(wrong_password()));
     }
     // over the password just checked only: a reset (or another change) since then wins
     let u = Update::new()
@@ -159,7 +164,7 @@ async fn change_password(
         .set("mustChangePassword", false)
         .when(Cond::unchanged("passwordHash", Some(profile)));
     match state.store.update(&pk, "PROFILE", u).await {
-        Err(StoreError::ConditionFailed) => return Err(ApiError::BadRequest("current password is wrong".into())),
+        Err(StoreError::ConditionFailed) => return Err(ApiError::BadRequest(wrong_password())),
         other => other?,
     };
     state.store.delete(&pk, lockout::PASSWORD_CHANGE).await?; // changed: the next change's count starts over

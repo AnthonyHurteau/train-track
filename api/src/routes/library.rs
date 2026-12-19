@@ -3,7 +3,8 @@
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::{built_in, Library};
-use crate::model::{valid_id, Exercise, Rotation, Rotations, Workout, LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_ROTATIONS, MAX_WORKOUTS};
+use crate::model::{rotations_max, valid_id, Exercise, Rotation, Rotations, Workout, LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_ROTATIONS, MAX_WORKOUTS};
+use crate::msg::Msg;
 use crate::store::{now_secs, PutMode};
 use crate::AppState;
 use axum::extract::rejection::JsonRejection;
@@ -39,7 +40,7 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Strict<
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         let Json(raw): Json<Value> =
-            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text()))?;
+            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text().into()))?;
         Ok(Strict(strict(raw)?))
     }
 }
@@ -56,7 +57,7 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Version
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         let Json(raw): Json<Value> =
-            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text()))?;
+            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text().into()))?;
         let base = match raw.get("updatedAt") {
             None | Some(Value::Null) => None,
             Some(v) => Some(v.as_i64().ok_or_else(|| ApiError::BadRequest("updatedAt must be a whole number".into()))?),
@@ -67,10 +68,10 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Version
 }
 
 fn strict<T: DeserializeOwned + Serialize>(raw: Value) -> ApiResult<T> {
-    let parsed: T = serde_json::from_value(raw.clone()).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let parsed: T = serde_json::from_value(raw.clone()).map_err(|e| ApiError::BadRequest(e.to_string().into()))?;
     if let (Value::Object(input), Ok(Value::Object(known))) = (&raw, serde_json::to_value(&parsed)) {
         if let Some(k) = input.keys().find(|k| !known.contains_key(*k)) {
-            return Err(ApiError::BadRequest(format!("unknown field `{k}`")));
+            return Err(ApiError::BadRequest(format!("unknown field `{k}`").into()));
         }
     }
     Ok(parsed)
@@ -95,13 +96,15 @@ async fn within_budget(lib: &Library<'_>, saving: Saving<'_>) -> ApiResult<()> {
     let (skip_ex, skip_wo, add) = match &saving {
         Saving::Exercise { new, replacing } => {
             if replacing.is_none() && exercises.iter().filter(|e| !e.built_in).count() >= MAX_OWN_EXERCISES {
-                return Err(ApiError::BadRequest(format!("at most {MAX_OWN_EXERCISES} exercises of your own")));
+                let text = format!("at most {MAX_OWN_EXERCISES} exercises of your own");
+                return Err(ApiError::BadRequest(Msg::new("own_exercises_max", text).with("max", MAX_OWN_EXERCISES)));
             }
             (*replacing, None, json_len(new))
         }
         Saving::Workout { new, replacing } => {
             if replacing.is_none() && workouts.len() >= MAX_WORKOUTS {
-                return Err(ApiError::BadRequest(format!("at most {MAX_WORKOUTS} workouts")));
+                let text = format!("at most {MAX_WORKOUTS} workouts");
+                return Err(ApiError::BadRequest(Msg::new("workouts_max", text).with("max", MAX_WORKOUTS)));
             }
             (None, *replacing, json_len(new))
         }
@@ -111,9 +114,16 @@ async fn within_budget(lib: &Library<'_>, saving: Saving<'_>) -> ApiResult<()> {
     let replaced = exercises.iter().filter(|e| skip_ex == Some(e.id.as_str())).map(json_len).sum::<usize>()
         + workouts.iter().filter(|w| skip_wo == Some(w.id.as_str())).map(json_len).sum::<usize>();
     if others + add > LIBRARY_BUDGET && (replaced == 0 || add > replaced) {
-        return Err(ApiError::BadRequest("your library is full: remove an exercise's custom animation, or an exercise or workout".into()));
+        let text = "your library is full: remove an exercise's custom animation, or an exercise or workout";
+        return Err(ApiError::BadRequest(Msg::new("library_full", text)));
     }
     Ok(())
+}
+
+/// An exercise's new tracking (or the catalog's, on a reset) doesn't fit a target in `workout`.
+fn incompatible(workout: &str, err: Msg) -> ApiError {
+    let text = format!("used in “{workout}” with an incompatible target: {err}");
+    ApiError::BadRequest(Msg::new("incompatible_target", text).with("workout", workout))
 }
 
 /// `base` (when sent) must be the version read; a write that then finds it changed is stale too.
@@ -198,7 +208,7 @@ async fn update_exercise(
             for b in &w.blocks {
                 for item in b.items.iter().filter(|i| i.exercise_id == id) {
                     item.validate(e.tracking).map_err(|err| {
-                        ApiError::BadRequest(format!("used in “{}” with an incompatible target: {err}", w.name))
+                        incompatible(&w.name, err)
                     })?;
                 }
             }
@@ -219,14 +229,14 @@ async fn update_exercise(
 async fn delete_exercise(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<StatusCode> {
     check_id(&id)?;
     if built_in(&id).is_some() {
-        return Err(ApiError::InUse("built-in exercises can't be deleted".into()));
+        return Err(ApiError::InUse(Msg::new("builtin_delete", "built-in exercises can't be deleted")));
     }
     let lib = Library::new(s.store.as_ref(), &user.username);
     lib.exercise(&id).await?.ok_or(ApiError::NotFound)?;
     let users: Vec<String> =
         lib.workouts().await?.into_iter().filter(|w| w.exercise_ids().any(|x| x == id)).map(|w| w.name).collect();
     if !users.is_empty() {
-        return Err(ApiError::InUse(format!("used in {}", users.join(", "))));
+        return Err(ApiError::InUse(Msg::new("used_in", format!("used in {}", users.join(", "))).with("workouts", users)));
     }
     lib.delete_exercise(&id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -241,7 +251,7 @@ async fn reset_exercise(State(s): State<AppState>, user: CurrentUser, Path(id): 
     for w in lib.workouts().await?.iter().filter(|w| w.exercise_ids().any(|x| x == id)) {
         for item in w.blocks.iter().flat_map(|b| &b.items).filter(|i| i.exercise_id == id) {
             item.validate(base.tracking).map_err(|err| {
-                ApiError::BadRequest(format!("used in “{}” with an incompatible target: {err}", w.name))
+                incompatible(&w.name, err)
             })?;
         }
     }
@@ -267,7 +277,7 @@ async fn validate_workout(lib: &Library<'_>, w: &Workout) -> ApiResult<()> {
     w.validate(|id| tracking.get(id).copied()).map_err(ApiError::BadRequest)?;
     for a in &w.addons {
         if lib.workout(a).await?.is_none() {
-            return Err(ApiError::BadRequest(format!("unknown addon workout '{a}'")));
+            return Err(ApiError::BadRequest(format!("unknown addon workout '{a}'").into()));
         }
     }
     Ok(())
@@ -312,12 +322,13 @@ async fn delete_workout(State(s): State<AppState>, user: CurrentUser, Path(id): 
     let lib = Library::new(s.store.as_ref(), &user.username);
     lib.workout(&id).await?.ok_or(ApiError::NotFound)?;
     if let Some(r) = lib.rotations().await?.rotations.iter().find(|r| r.order.contains(&id)) {
-        return Err(ApiError::InUse(format!("remove it from the rotation \"{}\" first", r.name)));
+        let text = format!("remove it from the rotation \"{}\" first", r.name);
+        return Err(ApiError::InUse(Msg::new("in_rotation", text).with("rotation", r.name.clone())));
     }
     let parents: Vec<String> =
         lib.workouts().await?.into_iter().filter(|w| w.addons.contains(&id)).map(|w| w.name).collect();
     if !parents.is_empty() {
-        return Err(ApiError::InUse(format!("added after {}", parents.join(", "))));
+        return Err(ApiError::InUse(Msg::new("added_after", format!("added after {}", parents.join(", "))).with("workouts", parents)));
     }
     lib.delete_workout(&id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -357,7 +368,7 @@ async fn put_rotation(
     let set = lib
         .change_rotations(|set| {
             if set.rotations.len() >= MAX_ROTATIONS && !set.rotations.iter().any(|x| x.id == r.id) {
-                return Err(ApiError::BadRequest(format!("at most {MAX_ROTATIONS} rotations")));
+                return Err(ApiError::BadRequest(rotations_max()));
             }
             set.upsert(r.clone(), input.active);
             Ok(true)
@@ -375,7 +386,7 @@ async fn delete_rotation(State(s): State<AppState>, user: CurrentUser, Path(id):
                 return Err(ApiError::NotFound);
             }
             if !set.remove(&id) {
-                return Err(ApiError::InUse("the last rotation can't be deleted".into()));
+                return Err(ApiError::InUse(Msg::new("last_rotation", "the last rotation can't be deleted")));
             }
             Ok(true)
         })

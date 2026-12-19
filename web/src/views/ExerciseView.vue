@@ -16,7 +16,7 @@ import ExerciseProgress from '@/components/history/ExerciseProgress.vue'
 import ExerciseStage from '@/components/exercise/ExerciseStage.vue'
 import MuscleMap from '@/components/MuscleMap.vue'
 import { useLibrary } from '@/stores/library'
-import { ApiError, isStale, staleMessage } from '@/lib/api'
+import { errorText, isStale } from '@/lib/api'
 import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
 import type { Equipment, ExerciseInput, Tracking } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
@@ -92,7 +92,7 @@ async function save() {
   } catch (e) {
     // changed elsewhere: the library has the newer one now; saving again keeps this draft over it
     if (isStale(e)) base = saved.value?.updatedAt
-    error.value = isStale(e) ? staleMessage() : e instanceof ApiError ? e.message : t('error.save')
+    error.value = errorText(e, t('error.save'))
   } finally {
     saving.value = false
   }
@@ -108,7 +108,7 @@ async function confirmDelete() {
     deleteOpen.value = false
     router.replace('/exercises')
   } catch (e) {
-    deleteError.value = e instanceof ApiError ? e.message : t('error.delete')
+    deleteError.value = errorText(e, t('error.delete'))
   }
 }
 
@@ -121,7 +121,7 @@ async function confirmReset() {
     await lib.resetExercise(props.id)
     resetOpen.value = false
   } catch (e) {
-    resetError.value = e instanceof ApiError ? e.message : t('error.reset')
+    resetError.value = errorText(e, t('error.reset'))
   }
 }
 // opened by a link from outside (or a reload of the first page): no page of ours to go back to

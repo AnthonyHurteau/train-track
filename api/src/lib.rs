@@ -2,6 +2,7 @@ pub mod auth;
 pub mod error;
 pub mod library;
 pub mod model;
+pub mod msg;
 pub mod preferences;
 pub mod push;
 pub mod routes;

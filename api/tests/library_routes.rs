@@ -134,6 +134,12 @@ async fn exercise_crud() {
     assert_eq!(h.call(Method::DELETE, &format!("/api/exercises/{id}"), None).await.0, StatusCode::NOT_FOUND);
 }
 
+fn empty_name_body() -> Value {
+    let mut e = new_exercise();
+    e["name"] = json!("");
+    e
+}
+
 #[tokio::test]
 async fn exercise_input_is_validated() {
     let h = H::new().await;
@@ -143,11 +149,13 @@ async fn exercise_input_is_validated() {
     bad_muscle["muscles"]["main"] = json!(["spleen"]);
     let mut empty_name = new_exercise();
     empty_name["name"] = json!("");
-    for body in [unknown, bad_muscle, empty_name, json!([]), json!({})] {
+    for (body, reason) in [(unknown, "invalid"), (bad_muscle, "invalid"), (empty_name, "text_length"), (json!([]), "invalid"), (json!({}), "invalid")] {
         let (s, v) = h.call(Method::POST, "/api/exercises", Some(body.clone())).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(v["error"], "bad_request");
+        assert_eq!((v["error"].as_str(), v["reason"].as_str()), (Some("bad_request"), Some(reason)), "{v}");
     }
+    let (_, v) = h.call(Method::POST, "/api/exercises", Some(empty_name_body())).await;
+    assert_eq!(v["vars"], json!({ "field": "name", "min": 1, "max": 80 }));
     assert_eq!(h.get("/api/exercises/Not%20An%20Id").await.0, StatusCode::NOT_FOUND);
     assert_eq!(h.call(Method::PUT, "/api/exercises/missing", Some(new_exercise())).await.0, StatusCode::NOT_FOUND);
 }
@@ -164,6 +172,8 @@ async fn exercise_in_use_cannot_be_deleted() {
     assert_eq!(s, StatusCode::CONFLICT);
     assert_eq!(v["error"], "in_use");
     assert!(v["message"].as_str().unwrap().contains("Arms"), "{v}");
+    // what the web words: a code and its values
+    assert_eq!((&v["reason"], &v["vars"]), (&json!("used_in"), &json!({ "workouts": ["Arms"] })), "{v}");
 }
 
 #[tokio::test]
@@ -172,6 +182,7 @@ async fn built_in_exercises_cannot_be_deleted() {
     let (s, v) = h.call(Method::DELETE, "/api/exercises/gripper", None).await;
     assert_eq!(s, StatusCode::CONFLICT);
     assert!(v["message"].as_str().unwrap().contains("built-in"), "{v}");
+    assert_eq!((&v["reason"], &v["vars"]), (&json!("builtin_delete"), &json!({})), "{v}");
     assert_eq!(h.get("/api/exercises/gripper").await.0, StatusCode::OK);
 }
 
@@ -214,6 +225,7 @@ async fn reset_is_refused_when_the_catalog_tracking_no_longer_fits_a_workout() {
     let (s, v) = h.call(Method::DELETE, "/api/exercises/plank/edits", None).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert!(v["message"].as_str().unwrap().contains("Arms"), "{v}");
+    assert_eq!((&v["reason"], &v["vars"]), (&json!("incompatible_target"), &json!({ "workout": "Arms" })), "{v}");
 }
 
 #[tokio::test]
@@ -304,7 +316,8 @@ async fn workout_input_is_validated() {
 async fn workout_references_block_deletion() {
     let h = H::new().await;
     let (s, v) = h.call(Method::DELETE, "/api/workouts/b", None).await;
-    assert_eq!((s, v["error"].as_str()), (StatusCode::CONFLICT, Some("in_use")));
+    assert_eq!((s, v["error"].as_str(), v["reason"].as_str()), (StatusCode::CONFLICT, Some("in_use"), Some("in_rotation")));
+    assert!(v["vars"]["rotation"].is_string(), "{v}");
     let (s, v) = h.call(Method::DELETE, "/api/workouts/forearm", None).await;
     assert_eq!(s, StatusCode::CONFLICT);
     assert!(v["message"].as_str().unwrap().contains("added after"));

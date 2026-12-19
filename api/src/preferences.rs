@@ -2,6 +2,7 @@
 //! the language, so they follow the user across devices.
 
 use crate::auth::user_pk;
+use crate::msg::Msg;
 use crate::store::{Store, StoreError, Update};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -52,7 +53,7 @@ pub struct Preferences {
 impl Preferences {
     /// A PUT sets the look (both fields together), the weekly goal, the language, or several; what it leaves
     /// out is kept.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Msg> {
         if self.theme.is_some() != self.accent.is_some() {
             return Err("theme and accent go together".into());
         }

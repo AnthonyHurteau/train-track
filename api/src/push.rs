@@ -12,6 +12,7 @@
 //!   VAPID key (RFC 8292). Endpoints must be on a known push service (no requests to arbitrary hosts).
 
 use crate::auth::user_pk;
+use crate::msg::Msg;
 use crate::store::{now_secs, Cond, Item, PutMode, Store, StoreError, Update};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce};
@@ -158,7 +159,7 @@ fn known_push_host(host: &str) -> bool {
 }
 
 impl Subscription {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Msg> {
         let url = reqwest::Url::parse(&self.endpoint).map_err(|_| "endpoint is not a URL".to_string())?;
         if self.endpoint.len() > 1024 || url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() {
             return Err("endpoint must be a plain https URL".into());
@@ -219,7 +220,7 @@ pub struct AlarmRequest {
 }
 
 impl AlarmRequest {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Msg> {
         if !(0..=MAX_AHEAD_MS).contains(&self.in_ms) {
             return Err("inMs must be within the next 14 minutes".into());
         }

@@ -134,7 +134,7 @@ describe('AdminView', () => {
   })
 
   it('shows what the API refused', async () => {
-    const { wrapper, calls } = await mountAdmin({ status: 200, body: [ADMIN] }, { status: 400, body: { error: 'bad_request', message: 'sam already exists' } })
+    const { wrapper, calls } = await mountAdmin({ status: 200, body: [ADMIN] }, { status: 400, body: { error: 'bad_request', message: 'sam already exists', reason: 'username_taken', vars: { username: 'sam' } } })
     await wrapper.get('button[aria-label="Add user"]').trigger('click')
     await flushPromises()
     const input = dialog().querySelector('input')!
@@ -144,6 +144,6 @@ describe('AdminView', () => {
     buttonIn(dialog(), 'Create account').click()
     await untilCalls(calls, 2)
     await vi.waitFor(() => expect(dialog().querySelector('[role="alert"]')).not.toBeNull())
-    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe('Sam already exists')
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe('sam already exists.')
   })
 })

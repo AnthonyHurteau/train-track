@@ -57,7 +57,7 @@ struct CreateBody {
 
 async fn create(State(state): State<AppState>, _admin: AdminUser, Json(body): Json<CreateBody>) -> ApiResult<(StatusCode, Json<Value>)> {
     if body.username.len() > 64 {
-        return Err(ApiError::BadRequest("username too long".into()));
+        return Err(ApiError::BadRequest(users::bad_username()));
     }
     let (user, password) = users::create(&state, &body.username, body.admin).await?;
     Ok((StatusCode::CREATED, Json(json!({ "user": user, "password": password }))))

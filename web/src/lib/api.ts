@@ -1,9 +1,20 @@
 /** Thin fetch wrapper. Same-origin only; the session lives in an HttpOnly cookie. */
 import { isDemo } from './demo'
-import { t } from './i18n' // a cycle (i18n saves through api): each only calls the other in functions
+import { hasKey, list, t, type Vars } from './i18n' // a cycle (i18n saves through api): each only calls the other in functions
 
+/**
+ * A refused request. `message` is the API's English (for logs); what the user reads is `errorText(e)`: the
+ * words for its `reason` (the API's `Msg` code, `api/src/msg.rs`) with its `vars`, in the app's language.
+ */
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public retryAfter?: number) {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public retryAfter?: number,
+    public reason?: string,
+    public vars: Record<string, unknown> = {},
+  ) {
     super(message)
   }
 }
@@ -12,6 +23,27 @@ export class ApiError extends Error {
 export const isStale = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === 'stale'
 /** What a stale save says. */
 export const staleMessage = () => t('error.stale')
+
+/**
+ * What to tell the user about a failed request, in the app's language: the message for its reason
+ * (`api.<reason>`, else `api.<code>`), lists written the language's way, a field by its name, "Block n: …"
+ * when it's in a workout's block. `fallback` for anything else: a reason with no message (`invalid`: the app
+ * sent something it shouldn't, the English says what), a network failure, a server error.
+ */
+export function errorText(e: unknown, fallback: string): string {
+  if (!(e instanceof ApiError)) return fallback
+  if (e.code === 'stale') return staleMessage()
+  if (e.code === 'too_many_attempts') return t('api.too_many_attempts', { n: Math.ceil((e.retryAfter ?? 900) / 60) })
+  const key = `api.${e.reason ?? e.code}`
+  if (!hasKey(key)) return fallback
+  const vars: Vars = {}
+  for (const [k, v] of Object.entries(e.vars)) {
+    const field = `api.field.${String(v)}`
+    vars[k] = Array.isArray(v) ? list(v.map(String)) : k === 'field' && hasKey(field) ? t(field) : typeof v === 'number' ? v : String(v)
+  }
+  const text = t(key, vars)
+  return typeof e.vars.block === 'number' ? t('api.inBlock', { block: e.vars.block, message: text }) : text
+}
 
 /** CloudFront OAC signs requests to the Lambda URL; for bodies it needs the payload hash from the client. */
 export async function sha256Hex(text: string): Promise<string> {
@@ -49,7 +81,8 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/auth/')) unauthorized?.()
     const retry = Number(res.headers.get('retry-after')) || undefined
-    throw new ApiError(res.status, data.error ?? 'error', data.message ?? res.statusText, retry)
+    const vars = data.vars && typeof data.vars === 'object' && !Array.isArray(data.vars) ? data.vars : undefined
+    throw new ApiError(res.status, data.error ?? 'error', data.message ?? res.statusText, retry, typeof data.reason === 'string' ? data.reason : undefined, vars)
   }
   return data as T
 }

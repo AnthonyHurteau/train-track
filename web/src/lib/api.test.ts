@@ -65,6 +65,14 @@ describe('api', () => {
     expect(err).toMatchObject({ status: 429, code: 'too_many_attempts', message: 'slow down', retryAfter: 42 })
   })
 
+  it("keeps a refusal's reason and values, for the words in the app's language", async () => {
+    mockFetch({ status: 409, body: { error: 'in_use', message: 'used in Arms', reason: 'used_in', vars: { workouts: ['Arms'] } } })
+    const err = await api.del('/exercises/x').catch((e) => e)
+    expect(err).toMatchObject({ status: 409, code: 'in_use', message: 'used in Arms', reason: 'used_in', vars: { workouts: ['Arms'] } })
+    mockFetch({ status: 400, body: { error: 'bad_request', message: 'x', reason: 7, vars: [1] } })
+    expect(await api.get('/x').catch((e) => e)).toMatchObject({ reason: undefined, vars: {} })
+  })
+
   it('handles non-JSON error bodies', async () => {
     mockFetch({ status: 502, body: '<html>bad gateway</html>' })
     const err = await api.get('/x').catch((e) => e)

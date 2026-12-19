@@ -70,14 +70,14 @@ describe('RotationSheet', () => {
   it('deletes one of several, after asking; the API error shows', async () => {
     const two: Rotations = { active: 'main', rotations: [...rotations(['w1']).rotations, { id: 'x', name: 'Light', order: ['w2'], pointer: 0 }] }
     const { dialog } = await open('main', two)
-    const calls = mockFetch({ status: 400, body: { error: 'bad_request', message: 'nope' } })
+    const calls = mockFetch({ status: 409, body: { error: 'in_use', message: "the last rotation can't be deleted", reason: 'last_rotation', vars: {} } })
     await click(buttonWith(dialog(), 'Delete rotation'))
     await click(buttonWith(dialog(), 'Keep it'))
     await click(buttonWith(dialog(), 'Delete rotation'))
     expect(calls).toHaveLength(0)
     expect(dialog().textContent).toContain('Delete “Main”?')
     await click([...dialog().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete')!)
-    await vi.waitFor(() => expect(dialog().textContent).toContain('nope'))
+    await vi.waitFor(() => expect(dialog().textContent).toContain('The last rotation can’t be deleted.'))
     expect(lastCall(calls).what).toBe('DELETE /api/rotations/main')
   })
 })

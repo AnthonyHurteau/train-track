@@ -11,7 +11,7 @@ import Button from '@/components/ui/Button.vue'
 import Sheet from '@/components/ui/Sheet.vue'
 import Switch from '@/components/ui/Switch.vue'
 import TextField from '@/components/ui/TextField.vue'
-import { ApiError } from '@/lib/api'
+import { errorText } from '@/lib/api'
 import { adminApi, lastSeen, limits, usernameProblem, type Account } from '@/lib/admin'
 import { t } from '@/lib/i18n'
 import { useAuth } from '@/stores/auth'
@@ -28,7 +28,7 @@ async function load() {
   try {
     users.value = await adminApi.list()
   } catch (e) {
-    loadError.value = e instanceof ApiError ? e.message : t('admin.loadFailed')
+    loadError.value = errorText(e, t('admin.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -39,7 +39,7 @@ function put(a: Account) {
   if (i >= 0) users.value[i] = a
   else users.value = [...users.value, a].sort((x, y) => x.username.localeCompare(y.username))
 }
-const message = (e: unknown) => (e instanceof ApiError ? e.message.charAt(0).toUpperCase() + e.message.slice(1) : t('error.generic'))
+const message = (e: unknown) => errorText(e, t('error.generic'))
 
 // ── The generated password, shown once (after creating or resetting) ─────────────────────────────
 const shown = ref<{ username: string; password: string; created: boolean } | null>(null)

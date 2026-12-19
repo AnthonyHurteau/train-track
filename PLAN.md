@@ -102,13 +102,13 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-18, session 21)
+## Status (updated 2026-12-18, session 22)
 
 **Start of next session (handoff, end of session 21, a short one):**
 0. Deploy of session 19 went green. Sessions 20–21's commits (up to `1712b73`) were not pushed at the end of
    session 21 (the user pushes): check `git status` / the deploy run first.
    Session 21: the review of part 2's last files (history, sign-in, admin, shell) + its fixes (`1712b73`),
-   `VIEW_LABEL` removed. **Next: (a) API message codes**, below.
+   `VIEW_LABEL` removed. Session 22: (a) API message codes, done. **Next: (b) the built-in catalog in French**, below.
 1. **Pushes are the user's**: commit only, never `git push`.
 2. **Now: French (roadmap step 5), in progress.** Done in sessions 20–21:
    - Timed sets no longer auto-log when the timer ends (the user's ask): the Log button pulses, "Time's up" is said.
@@ -126,8 +126,13 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      Reviewed by subagents, all of it (session 21: history, sign-in, admin, shell; findings fixed: "1 set",
      "1 session"/"1 minute", percent in the app's language, shorter French "vs semaine dernière", admin wording).
      Not done: `short()` in WeeklyVolume writes "1.2k" in French too (axis labels; minor).
-   - Left: (a) API messages → codes + values, the web words them (~40 `BadRequest`/`format!` in api/src; demo twin;
-     `ApiError.message` shown as-is today in editors/admin/rotation sheet); (b) the built-in catalog in French (26
+   - (a) API messages (session 22): `Msg { code, vars, text }` (`api/src/msg.rs`) in `BadRequest`/`InUse`; error
+     bodies add `reason` + `vars`. A code for what a user can hit; `"…".into()` = `invalid` (malformed requests:
+     the web shows the caller's fallback). Web: `errorText(e, fallback)` (`lib/api.ts`) everywhere an error is
+     shown, messages `api.<code>` (lists via `list()`, `field` by `api.field.*`, `block` → "Block n: …");
+     `api-errors.test.ts` checks every Rust `Msg::new` code and the demo's have words. A new refusal: `Msg::new`
+     + `api.<code>` in en/fr + the demo twin.
+   - Left: (b) the built-in catalog in French (26
      exercises: name, description, cues in `api/seed/program.json`; built-ins shown in the chosen language, users'
      own edits as typed; search should match the shown name); (c) the demo's data, the PWA manifest, push
      notification text (built client-side in SessionView's `alarmSync`, already translated); (d) ui:check in French

@@ -3,6 +3,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
 
+use crate::msg::Msg;
 use crate::store::StoreError;
 
 #[derive(Debug, thiserror::Error)]
@@ -14,7 +15,7 @@ pub enum ApiError {
     #[error("not found")]
     NotFound,
     #[error("{0}")]
-    BadRequest(String),
+    BadRequest(Msg),
     #[error("conflict")]
     Conflict,
     /// A save made from an older version than the stored one (another device saved in between).
@@ -22,7 +23,7 @@ pub enum ApiError {
     Stale,
     /// Deleting something still referenced elsewhere.
     #[error("{0}")]
-    InUse(String),
+    InUse(Msg),
     /// Signed in with the right password, but an admin has disabled the account.
     #[error("this account is disabled")]
     Disabled,
@@ -46,16 +47,20 @@ impl From<StoreError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        let detail = match &self {
+            ApiError::BadRequest(m) | ApiError::InUse(m) => Some(m),
+            _ => None,
+        };
         let (status, code, msg) = match &self {
             ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized", self.to_string()),
             ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden", self.to_string()),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
-            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
+            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.to_string()),
             ApiError::Conflict => (StatusCode::CONFLICT, "conflict", self.to_string()),
             ApiError::Stale => (StatusCode::CONFLICT, "stale", self.to_string()),
             ApiError::Disabled => (StatusCode::FORBIDDEN, "account_disabled", self.to_string()),
             ApiError::PasswordChangeRequired => (StatusCode::FORBIDDEN, "password_change_required", self.to_string()),
-            ApiError::InUse(m) => (StatusCode::CONFLICT, "in_use", m.clone()),
+            ApiError::InUse(m) => (StatusCode::CONFLICT, "in_use", m.to_string()),
             ApiError::TooManyAttempts { .. } => {
                 (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts", self.to_string())
             }
@@ -65,7 +70,12 @@ impl IntoResponse for ApiError {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error".into())
             }
         };
-        let mut res = (status, Json(json!({ "error": code, "message": msg }))).into_response();
+        // `reason` + `vars`: what the web words in the user's language (`message` is the English)
+        let body = match detail {
+            Some(m) => json!({ "error": code, "message": msg, "reason": m.code, "vars": m.vars }),
+            None => json!({ "error": code, "message": msg }),
+        };
+        let mut res = (status, Json(body)).into_response();
         if let ApiError::TooManyAttempts { retry_after } = self {
             if let Ok(v) = retry_after.max(1).to_string().parse() {
                 res.headers_mut().insert("retry-after", v);

@@ -4,7 +4,7 @@ use super::library::{check_base, next_version, stale_on_race, Strict};
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::Library;
-use crate::model::text;
+use crate::model::{text, unknown_exercise};
 use crate::store::{now_secs, StoreError};
 use crate::tracking::{PlateInventory, SessionLog, Tracking};
 use crate::AppState;
@@ -73,7 +73,7 @@ async fn create_log(
             continue;
         }
         if !lib.has_exercise(id).await? {
-            return Err(ApiError::BadRequest(format!("unknown exercise '{id}'")));
+            return Err(ApiError::BadRequest(unknown_exercise(id)));
         }
         checked.push(id);
     }
