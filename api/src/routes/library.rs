@@ -182,7 +182,7 @@ async fn create_exercise(
     e.id = new_id();
     let now = now_secs();
     (e.created_at, e.updated_at) = (now, now);
-    (e.built_in, e.edited) = (false, false);
+    (e.built_in, e.edited, e.fr) = (false, false, None);
     let lib = Library::new(s.store.as_ref(), &user.username);
     within_budget(&lib, Saving::Exercise { new: &e, replacing: None }).await?;
     lib.put_exercise(&e, PutMode::CreateOnly).await?;
@@ -215,6 +215,8 @@ async fn update_exercise(
         }
     }
     e.id = id;
+    // server-set (a built-in's French comes from the catalog, never from a save)
+    e.fr = None;
     within_budget(&lib, Saving::Exercise { new: &e, replacing: Some(&e.id) }).await?;
     if let Some(base) = built_in(&e.id) {
         return Ok(Json(lib.save_edits(base, &e, old.updated_at).await.map_err(stale_on_race)?));

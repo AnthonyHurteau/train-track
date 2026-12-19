@@ -7,6 +7,7 @@ import { useLibrary } from '@/stores/library'
 import { filterExercises, similarExercises } from '@/lib/search'
 import type { Exercise } from '@/lib/types'
 import { t } from '@/lib/i18n'
+import { shownName } from '@/lib/exercise-text'
 
 const emit = defineEmits<{ pick: [Exercise] }>()
 /** `like`: picking a replacement for it, so the ones working the same muscles come first, and not itself. */
@@ -43,7 +44,7 @@ const results = computed(() => {
             class="w-full rounded-2xl px-3 py-2.5 text-left transition hover:bg-surface active:scale-[0.99]"
             @click="emit('pick', e)"
           >
-            <span class="block font-medium">{{ e.name }}</span>
+            <span class="block font-medium">{{ shownName(e) }}</span>
             <MuscleChips :main="e.muscles.main" class="mt-1" />
           </button>
         </li>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { motion } from 'motion-v'
 import { ArrowLeft, ChevronRight, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-vue-next'
@@ -17,10 +17,12 @@ import ExerciseStage from '@/components/exercise/ExerciseStage.vue'
 import MuscleMap from '@/components/MuscleMap.vue'
 import { useLibrary } from '@/stores/library'
 import { errorText, isStale } from '@/lib/api'
-import { blankExercise, cleanInput, exerciseProblem, toInput } from '@/lib/exercise-edit'
-import type { Equipment, ExerciseInput, Tracking } from '@/lib/types'
+import { blankExercise, cleanInput, exerciseProblem, inputToSave, toInput } from '@/lib/exercise-edit'
+import { shownCues, shownDescription, shownName } from '@/lib/exercise-text'
+import type { Equipment, Exercise, ExerciseInput, Tracking } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
 import { list, t } from '@/lib/i18n'
+import { copyData } from '@/lib/utils'
 
 const props = defineProps<{ id: string }>()
 const lib = useLibrary()
@@ -34,11 +36,14 @@ const tempo = computed(() =>
 )
 const editing = ref(false)
 const draft = ref<ExerciseInput | null>(null)
+/** The exercise the edit started from, and the editor's text then (as shown: French for a built-in, in French). */
+const from = shallowRef<{ exercise: Exercise; shown: ExerciseInput } | null>(null)
 watch(
   () => props.id,
   () => {
     editing.value = isNew.value
     draft.value = isNew.value ? blankExercise() : null
+    from.value = null
   },
   { immediate: true },
 )
@@ -46,7 +51,7 @@ watch(
 const usedIn = computed(() => (saved.value ? lib.usedIn(saved.value.id) : []))
 const dirty = computed(() => {
   if (!editing.value || !draft.value) return false
-  return isNew.value || !saved.value || JSON.stringify(cleanInput(draft.value)) !== JSON.stringify(toInput(saved.value))
+  return isNew.value || !from.value || JSON.stringify(cleanInput(draft.value)) !== JSON.stringify(cleanInput(from.value.shown))
 })
 const problem = computed(() => (draft.value ? exerciseProblem(draft.value) : ''))
 
@@ -62,7 +67,9 @@ const equipmentOptions = computed<{ value: Equipment; label: string }[]>(() =>
 let base: number | undefined
 function startEdit() {
   if (!saved.value) return
-  draft.value = toInput(saved.value)
+  const shown = toInput(saved.value)
+  from.value = { exercise: saved.value, shown: copyData(shown) }
+  draft.value = shown
   base = saved.value.updatedAt
   editing.value = true
 }
@@ -79,7 +86,7 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const input = cleanInput(draft.value)
+    const input = from.value && !isNew.value ? inputToSave(draft.value, from.value.exercise, from.value.shown) : cleanInput(draft.value)
     if (isNew.value) {
       const e = await lib.createExercise(input)
       editing.value = false
@@ -150,21 +157,21 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
 
     <!-- View -->
     <motion.article v-else-if="!editing && saved" :initial="{ opacity: 0, y: 12 }" :animate="{ opacity: 1, y: 0 }">
-      <h1 class="font-display text-3xl leading-tight font-bold tracking-tight">{{ saved.name }}</h1>
+      <h1 class="font-display text-3xl leading-tight font-bold tracking-tight">{{ shownName(saved) }}</h1>
       <p class="mt-1 text-sm text-fg-muted first-letter:uppercase">
         {{ t(`equipment.lower.${saved.equipment}`) }} · {{ saved.tracking === 'time' ? t('exercise.timed') : t('exercise.reps') }}<template v-if="saved.perSide"> · {{ t('exercise.perSide') }}</template>
       </p>
 
       <ExerciseStage :exercise="saved" :tempo="tempo" class="mt-5" />
 
-      <p v-if="saved.description" class="mt-5 leading-relaxed">{{ saved.description }}</p>
+      <p v-if="shownDescription(saved)" class="mt-5 leading-relaxed">{{ shownDescription(saved) }}</p>
 
       <ExerciseProgress :exercise="saved" />
 
-      <section v-if="saved.cues.length" class="mt-6">
+      <section v-if="shownCues(saved).length" class="mt-6">
         <h2 class="mb-2 text-sm font-medium tracking-wide text-fg-muted uppercase">{{ t('exercise.cues') }}</h2>
         <ul class="space-y-2">
-          <li v-for="c in saved.cues" :key="c" class="flex gap-3 rounded-2xl bg-bg-elev px-4 py-3 ring-1 ring-border">
+          <li v-for="c in shownCues(saved)" :key="c" class="flex gap-3 rounded-2xl bg-bg-elev px-4 py-3 ring-1 ring-border">
             <span class="mt-2 size-1.5 shrink-0 rounded-full bg-gradient-accent" />{{ c }}
           </li>
         </ul>
@@ -237,7 +244,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
       </div>
     </Transition>
 
-    <Sheet v-model:open="deleteOpen" :title="t('exercise.deleteTitle', { name: saved?.name ?? t('exercise.it') })">
+    <Sheet v-model:open="deleteOpen" :title="t('exercise.deleteTitle', { name: shownName(saved) ?? t('exercise.it') })">
       <p v-if="usedIn.length" class="pb-2 text-sm text-fg-muted">{{ t('exercise.removeFirst', { names: list(usedIn.map((w) => w.name)) }) }}</p>
       <p v-if="deleteError" class="pb-2 text-sm text-danger" role="alert">{{ deleteError }}</p>
       <template #footer>
@@ -246,7 +253,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
       </template>
     </Sheet>
 
-    <Sheet v-model:open="resetOpen" :title="t('exercise.resetTitle', { name: saved?.name ?? t('exercise.it') })" :description="t('exercise.resetBody')">
+    <Sheet v-model:open="resetOpen" :title="t('exercise.resetTitle', { name: shownName(saved) ?? t('exercise.it') })" :description="t('exercise.resetBody')">
       <p v-if="resetError" class="pb-2 text-sm text-danger" role="alert">{{ resetError }}</p>
       <template #footer>
         <Button variant="secondary" class="flex-1" @click="resetOpen = false">{{ t('action.cancel') }}</Button>

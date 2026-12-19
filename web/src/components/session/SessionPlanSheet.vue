@@ -14,6 +14,7 @@ import { formatKg } from '@/lib/plates'
 import { overview, prefill, type RoundState } from '@/lib/session'
 import { restAfterOf, type PlanItem } from '@/lib/session-plan'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
+import { shownName } from '@/lib/exercise-text'
 
 const open = defineModel<boolean>('open', { default: false })
 const lib = useLibrary()
@@ -26,7 +27,7 @@ function detail(item: PlanItem, round: number) {
   const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${tr('session.kgLastTime', { kg: formatKg(l.weightKg) })}` : ''
   return `${formatTarget(item, ex, { reps: true })}${w}`
 }
-const name = (id: string) => lib.exerciseById.get(id)?.name ?? id
+const name = (id: string) => shownName(lib.exerciseById.get(id)) ?? id
 function restText(bi: number) {
   const b = blocks.value[bi]!.block
   const parts = []
@@ -70,7 +71,7 @@ function entered() {
 <template>
   <Sheet
     v-model:open="open"
-    :title="shownEx?.name ?? tr('plan.title')"
+    :title="shownName(shownEx) ?? tr('plan.title')"
     :description="shown ? detail(shown.item, shown.round) : tr('plan.hint')"
   >
     <Transition

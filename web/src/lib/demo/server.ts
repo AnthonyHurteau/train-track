@@ -146,7 +146,13 @@ function must<T>(v: T | undefined): T {
 function withEdits(base: Exercise, s: DemoState): Exercise {
   const e = s.edits[base.id]
   if (!e) return clone(base)
-  return { ...clone(base), ...clone(e.fields), builtIn: true, edited: true, updatedAt: e.updatedAt }
+  const out: Exercise = { ...clone(base), ...clone(e.fields), builtIn: true, edited: true, updatedAt: e.updatedAt }
+  // a field the user changed reads as they typed it, in every language (the server's `apply_edits`)
+  const fr = { ...base.fr }
+  for (const k of ['name', 'description', 'cues'] as const) if (k in e.fields) delete fr[k]
+  if (Object.keys(fr).length) out.fr = fr
+  else delete out.fr
+  return out
 }
 
 function exercises(s: DemoState): Exercise[] {

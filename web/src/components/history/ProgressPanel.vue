@@ -15,6 +15,7 @@ import { useLibrary } from '@/stores/library'
 import { formatSet, progressRows, trendText, weeklyVolume } from '@/lib/history'
 import type { SessionLog } from '@/lib/types'
 import { date as fmtDate, t } from '@/lib/i18n'
+import { shownName } from '@/lib/exercise-text'
 
 const props = defineProps<{ logs: SessionLog[]; loaded: boolean }>()
 const lib = useLibrary()
@@ -31,7 +32,7 @@ const rows = computed(() =>
     const last = r.series.at(-1)!
     return {
       ...r,
-      name: ex.name,
+      name: shownName(ex),
       latest: formatSet(last.set),
       change: r.trend ? trendText(r.trend, r.metric) : t('progress.first', { date: date(last.t) }),
       dir: !r.trend ? null : r.trend.delta > 0 ? 'up' : r.trend.delta < 0 ? 'down' : 'flat',

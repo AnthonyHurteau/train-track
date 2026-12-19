@@ -5,6 +5,7 @@ import MuscleMap from '@/components/MuscleMap.vue'
 import MuscleChips from '@/components/MuscleChips.vue'
 import ExerciseStage from './ExerciseStage.vue'
 import type { Exercise, Tempo } from '@/lib/types'
+import { shownCues, shownDescription } from '@/lib/exercise-text'
 
 /** `level`: the heading level of its section titles (3 under a sheet's title, 2 right under a page's h1). */
 withDefaults(defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: number; level?: 2 | 3 }>(), { level: 3 })
@@ -13,9 +14,9 @@ withDefaults(defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[];
 <template>
   <div class="space-y-5">
     <ExerciseStage :exercise="exercise" :tempo="tempo" :plates="plates" :fixed-kg="fixedKg" />
-    <p v-if="exercise.description" class="leading-relaxed">{{ exercise.description }}</p>
-    <ul v-if="exercise.cues.length" class="space-y-2">
-      <li v-for="c in exercise.cues" :key="c" class="flex gap-3 rounded-2xl bg-surface px-4 py-3 text-sm ring-1 ring-border">
+    <p v-if="shownDescription(exercise)" class="leading-relaxed">{{ shownDescription(exercise) }}</p>
+    <ul v-if="shownCues(exercise).length" class="space-y-2">
+      <li v-for="c in shownCues(exercise)" :key="c" class="flex gap-3 rounded-2xl bg-surface px-4 py-3 text-sm ring-1 ring-border">
         <span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-gradient-accent" />{{ c }}
       </li>
     </ul>

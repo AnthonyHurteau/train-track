@@ -12,6 +12,7 @@ import type { BlockItem, Exercise } from '@/lib/types'
 import { setTargetMode, targetMode } from '@/lib/workout-edit'
 import { formatTempo } from '@/lib/format'
 import { t } from '@/lib/i18n'
+import { shownName } from '@/lib/exercise-text'
 
 const props = defineProps<{ item: BlockItem | null; exercise?: Exercise }>()
 const emit = defineEmits<{ remove: [] }>()
@@ -75,7 +76,7 @@ const note = computed({
 </script>
 
 <template>
-  <Sheet v-model:open="open" :title="exercise?.name ?? t('item.exercise')" :description="t('item.body')">
+  <Sheet v-model:open="open" :title="shownName(exercise) ?? t('item.exercise')" :description="t('item.body')">
     <div v-if="item" class="space-y-3 pb-4">
       <Segmented v-if="modes.length > 1" v-model="mode" :options="modes" :label="t('item.type')" />
 

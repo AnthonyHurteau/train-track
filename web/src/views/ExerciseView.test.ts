@@ -8,6 +8,7 @@ import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { mockFetch } from '@/__tests__/helpers'
 import { exercise } from '@/__tests__/fixtures'
+import { setLanguage } from '@/lib/i18n'
 
 const Stub = defineComponent({ render: () => null })
 let wrapper: VueWrapper | undefined
@@ -17,7 +18,10 @@ async function mountAt(id: string, from?: string) {
   setActivePinia(pinia)
   const lib = useLibrary()
   lib.exercises = [
-    exercise('plank', { name: 'Plank', builtIn: true }),
+    exercise('plank', {
+      name: 'Plank', description: 'Hold.', cues: ['Squeeze glutes'], builtIn: true,
+      fr: { name: 'Planche', description: 'Tenez la position.', cues: ['Serrez les fessiers'] },
+    }),
     exercise('hammer-curl', { name: 'Neutral curl', builtIn: true, edited: true }),
     exercise('abc123', { name: 'Wall sit' }),
   ]
@@ -86,6 +90,57 @@ describe('ExerciseView: editing', () => {
     expect((name.element as HTMLInputElement).value).toBe('Plank')
     await name.setValue('Plank 2')
     expect(lib.exerciseById.get('plank')!.name).toBe('Plank')
+  })
+})
+
+describe('ExerciseView: in French', () => {
+  const edit = async (w: VueWrapper) => {
+    await w.findAll('button').find((b) => b.text().trim() === 'Modifier')!.trigger('click')
+    await flushPromises()
+  }
+  const saveBody = async (w: VueWrapper, lib: ReturnType<typeof useLibrary>) => {
+    const calls = mockFetch({ status: 200, body: lib.exerciseById.get('plank') })
+    await w.findAll('button').find((b) => b.text().trim() === 'Enregistrer')!.trigger('click')
+    // the body is hashed first (crypto.subtle): not done within a flush under load
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    return JSON.parse(calls[0]!.init.body as string)
+  }
+
+  it("shows a built-in's French", async () => {
+    setLanguage('fr')
+    const { wrapper } = await mountAt('plank')
+    expect(wrapper.find('h1').text()).toBe('Planche')
+    expect(wrapper.text()).toContain('Tenez la position.')
+    expect(wrapper.text()).toContain('Serrez les fessiers')
+    expect(wrapper.text()).not.toContain('Squeeze')
+  })
+
+  it('an edit that leaves the texts alone saves the catalog English for them (no edit recorded)', async () => {
+    setLanguage('fr')
+    const { wrapper, lib } = await mountAt('plank')
+    await edit(wrapper)
+    const inputs = wrapper.findAll('form input')
+    expect((inputs[0]!.element as HTMLInputElement).value).toBe('Planche')
+    expect((wrapper.find('form textarea').element as HTMLTextAreaElement).value).toBe('Tenez la position.')
+    // typed and put back: nothing to save
+    await inputs[0]!.setValue('Planche 2')
+    await inputs[0]!.setValue('Planche')
+    const save = wrapper.findAll('button').find((b) => b.text().trim() === 'Enregistrer')!
+    expect(save.attributes('disabled')).toBeDefined()
+    // only "one side at a time" changed
+    await wrapper.find('form [role="switch"]').trigger('click')
+    const body = await saveBody(wrapper, lib)
+    expect(body).toMatchObject({ name: 'Plank', description: 'Hold.', cues: ['Squeeze glutes'], perSide: true })
+    expect(body).not.toHaveProperty('fr')
+  })
+
+  it('a text changed in French saves as typed, the others as the catalog English', async () => {
+    setLanguage('fr')
+    const { wrapper, lib } = await mountAt('plank')
+    await edit(wrapper)
+    await wrapper.find('form textarea').setValue('Tenez 30 s.')
+    const body = await saveBody(wrapper, lib)
+    expect(body).toMatchObject({ name: 'Plank', description: 'Tenez 30 s.', cues: ['Squeeze glutes'] })
   })
 })
 

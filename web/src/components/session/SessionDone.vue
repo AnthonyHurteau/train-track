@@ -19,6 +19,7 @@ import { newRecords } from '@/lib/history'
 import { useTraining } from '@/stores/training'
 import { buzz, cue } from '@/lib/haptics'
 import type { SessionLog } from '@/lib/types'
+import { shownName } from '@/lib/exercise-text'
 
 const props = defineProps<{ log: SessionLog }>()
 defineEmits<{ addon: [id: string]; close: [] }>()
@@ -45,7 +46,7 @@ const rows = computed(() =>
       : [best.weightKg !== undefined ? `${formatKg(best.weightKg)} kg` : '', best.reps !== undefined ? `${best.reps}` : '', best.durationSec !== undefined ? formatClock(best.durationSec) : '']
           .filter(Boolean)
           .join(' × ')
-    return { pr: prs.value.has(e.exerciseId), key: `${e.block}-${e.exerciseId}`, name: lib.exerciseById.get(e.exerciseId)?.name ?? e.exerciseId, sets: sets.length, text }
+    return { pr: prs.value.has(e.exerciseId), key: `${e.block}-${e.exerciseId}`, name: shownName(lib.exerciseById.get(e.exerciseId)) ?? e.exerciseId, sets: sets.length, text }
   }),
 )
 const nextUp = computed(() => lib.nextWorkout)

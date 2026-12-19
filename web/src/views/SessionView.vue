@@ -34,6 +34,7 @@ import { buzz, unlockAudio } from '@/lib/haptics'
 import { alarmSync, alertStatus, alertsOn } from '@/lib/rest-alerts'
 import type { LoggedSet, SessionLog } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
+import { shownName } from '@/lib/exercise-text'
 
 const router = useRouter()
 const lib = useLibrary()
@@ -147,7 +148,7 @@ const lastText = computed(() => {
 
 /** Siblings in the current round of this block (A1, A2…). */
 const roundItems = computed(() =>
-  round.value.map((it, i) => ({ i, name: lib.exerciseById.get(it.exerciseId)?.name ?? it.exerciseId })),
+  round.value.map((it, i) => ({ i, name: shownName(lib.exerciseById.get(it.exerciseId)) ?? it.exerciseId })),
 )
 /** A coming step: its exercise, target and last time's weight (to set the dumbbells up). */
 function stepInfo(index: number) {
@@ -155,7 +156,7 @@ function stepInfo(index: number) {
   const ex = lib.exerciseById.get(s.exerciseId)
   const l = prefill(t.logs, t.active!.workoutId, s.exerciseId, s.round)
   const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${tr('session.kgLastTime', { kg: formatKg(l.weightKg) })}` : ''
-  return { index, name: ex?.name ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
+  return { index, name: shownName(ex) ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
 }
 /** What comes after the rest: the whole superset. */
 const nextUp = computed(() => (t.active ? upNext(t.steps, t.active.index).map(stepInfo) : []))
@@ -222,7 +223,7 @@ watch(
       const names = nextUp.value.map((n) => n.name).join(', ')
       said.value = tr(names ? 'said.restNext' : 'said.rest', { time: formatClock(t.active!.restTotal), names })
     } else if (!rest && (key !== prev[0] || prev[1])) {
-      said.value = tr(block.value && block.value.rounds > 1 ? 'said.setRound' : 'said.set', { name: exercise.value.name, target: formatTarget(step.value.target, exercise.value, { reps: true }), round: step.value.round, rounds: block.value?.rounds ?? 1 })
+      said.value = tr(block.value && block.value.rounds > 1 ? 'said.setRound' : 'said.set', { name: shownName(exercise.value), target: formatTarget(step.value.target, exercise.value, { reps: true }), round: step.value.round, rounds: block.value?.rounds ?? 1 })
       // not behind a sheet opened from the rest (its focus trap would only pull focus back)
       if (prev[1] && !infoOpen.value) focusTitle()
     }
@@ -467,7 +468,7 @@ function close() {
             :transition="{ type: 'spring', stiffness: 320, damping: 32 }"
           >
             <h1 class="font-display text-[2.6rem] leading-[1.05] font-bold tracking-tight">
-              <button ref="exerciseTitle" class="text-left transition active:opacity-70" @click="tab = 'howto'">{{ exercise.name }}</button>
+              <button ref="exerciseTitle" class="text-left transition active:opacity-70" @click="tab = 'howto'">{{ shownName(exercise) }}</button>
             </h1>
             <div class="mt-3 flex flex-wrap gap-2 text-sm">
               <span class="rounded-full bg-gradient-accent px-3 py-1 font-semibold text-white">{{ formatTarget(step.target, exercise, { reps: true }) }}</span>
@@ -621,7 +622,7 @@ function close() {
 
       <Sheet
         v-model:open="infoOpen"
-        :title="infoExercise?.name ?? ''"
+        :title="shownName(infoExercise) ?? ''"
         :description="infoStep ? `${formatTarget(infoStep.target, infoExercise, { reps: true })} · ${restLeft ? tr('session.restLeft', { time: formatClock(restLeft) }) : tr('session.restDone')}` : undefined"
       >
         <div class="pb-4">

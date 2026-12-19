@@ -213,6 +213,60 @@ async fn editing_a_built_in_keeps_the_changes_and_reset_undoes_them() {
 }
 
 #[tokio::test]
+async fn built_ins_come_with_their_french_except_where_the_user_changed_them() {
+    let h = H::new().await;
+    let (_, original) = h.get("/api/exercises/goblet-squat").await;
+    assert_eq!(original["fr"]["name"], json!("Squat gobelet"));
+    assert!(original["fr"]["description"].is_string() && original["fr"]["cues"].is_array(), "{original}");
+    let (_, lib) = h.get("/api/library").await;
+    assert!(lib["exercises"].as_array().unwrap().iter().all(|e| e["fr"]["name"].is_string()), "every built-in");
+
+    // saved with the catalog's English untouched (the web sends it back for fields left as shown): no edit
+    let (s, same) = h.call(Method::PUT, "/api/exercises/goblet-squat", Some(original.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{same}");
+    assert_eq!(same, original);
+
+    // a French text typed in: it's the user's name in both languages, the rest stays translated
+    let mut mine = original.clone();
+    mine["name"] = json!("Mon squat");
+    let (s, saved) = h.call(Method::PUT, "/api/exercises/goblet-squat", Some(mine)).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!((&saved["name"], &saved["edited"]), (&json!("Mon squat"), &json!(true)));
+    assert_eq!(saved["fr"].get("name"), None, "{saved}");
+    assert_eq!((&saved["fr"]["description"], &saved["fr"]["cues"]), (&original["fr"]["description"], &original["fr"]["cues"]));
+    assert_eq!(h.get("/api/exercises/goblet-squat").await.1, saved);
+
+    // a sent `fr` is ignored: it comes from the catalog
+    let mut forged = saved.clone();
+    forged["fr"] = json!({"name": "Faux", "description": "Faux.", "cues": ["Faux"]});
+    let (s, again) = h.call(Method::PUT, "/api/exercises/goblet-squat", Some(forged)).await;
+    assert_eq!(s, StatusCode::OK, "{again}");
+    assert_eq!(again["fr"], saved["fr"]);
+
+    // every text changed: no French left; reset brings it back
+    let mut all = saved.clone();
+    (all["description"], all["cues"]) = (json!("Mine."), json!(["Mine"]));
+    let (_, all) = h.call(Method::PUT, "/api/exercises/goblet-squat", Some(all)).await;
+    assert_eq!(all.get("fr"), None, "{all}");
+    let (_, reset) = h.call(Method::DELETE, "/api/exercises/goblet-squat/edits", None).await;
+    assert_eq!(reset, original);
+
+    // the user's own exercises have none, even when one is sent
+    let mut own = new_exercise();
+    own["fr"] = json!({"name": "Curl Zottman"});
+    let (s, created) = h.call(Method::POST, "/api/exercises", Some(own)).await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    assert_eq!(created.get("fr"), None);
+    let id = created["id"].as_str().unwrap().to_owned();
+    let mut upd = created.clone();
+    upd["fr"] = json!({"name": "Curl Zottman"});
+    let (s, updated) = h.call(Method::PUT, &format!("/api/exercises/{id}"), Some(upd)).await;
+    assert_eq!(s, StatusCode::OK, "{updated}");
+    assert_eq!(updated.get("fr"), None);
+    assert_eq!(h.get(&format!("/api/exercises/{id}")).await.1.get("fr"), None);
+}
+
+#[tokio::test]
 async fn reset_is_refused_when_the_catalog_tracking_no_longer_fits_a_workout() {
     let h = H::new().await;
     // plank becomes rep-based, and a workout then gives it a rep range

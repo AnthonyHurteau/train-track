@@ -25,6 +25,7 @@ import {
 import type { Block, BlockItem, Exercise, Workout } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
 import { t } from '@/lib/i18n'
+import { shownName } from '@/lib/exercise-text'
 
 const props = defineProps<{ id: string }>()
 const lib = useLibrary()
@@ -299,7 +300,7 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
                       {{ blockNumbers[bi] ? `${blockNumbers[bi]}${b.items.length > 1 ? String.fromCharCode(97 + ii) : ''}` : '·' }}
                     </span>
                     <span class="min-w-0 flex-1">
-                      <span class="block font-medium">{{ ex(it.exerciseId)?.name ?? it.exerciseId }}</span>
+                      <span class="block font-medium">{{ shownName(ex(it.exerciseId)) ?? it.exerciseId }}</span>
                       <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
                         <span class="tabular font-semibold text-fg">{{ b.rounds > 1 ? `${b.rounds} × ` : '' }}{{ formatTarget(it, ex(it.exerciseId)) }}</span>
                         <span v-if="it.tempo" class="rounded-md bg-surface px-1.5 font-mono text-xs ring-1 ring-border" :title="t('workout.tempoTitle')">{{ formatTempo(it.tempo) }}</span>

@@ -11,6 +11,7 @@ import { formatSet } from '@/lib/history'
 import { formatClock, summarize } from '@/lib/session'
 import type { SessionLog } from '@/lib/types'
 import { date, num, t } from '@/lib/i18n'
+import { shownName } from '@/lib/exercise-text'
 
 const props = defineProps<{ log: SessionLog | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -61,7 +62,7 @@ async function remove() {
       <p v-if="stats" class="text-sm text-fg-muted">{{ t('history.sets', { n: stats.sets }) }} · {{ t('unit.reps', { n: stats.reps }) }} · {{ t('history.lifted', { kg: num(stats.volumeKg) }) }}</p>
       <div v-for="e in log.entries" :key="`${e.block}-${e.exerciseId}`" class="rounded-2xl bg-surface p-3 ring-1 ring-border">
         <RouterLink :to="`/exercises/${e.exerciseId}`" class="font-semibold hover:text-accent-ink">
-          {{ lib.exerciseById.get(e.exerciseId)?.name ?? e.exerciseId }}
+          {{ shownName(lib.exerciseById.get(e.exerciseId)) ?? e.exerciseId }}
         </RouterLink>
         <ol class="mt-1.5 flex flex-wrap gap-1.5">
           <li

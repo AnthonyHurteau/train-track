@@ -14,6 +14,7 @@ import { itemsInRound, MAX_ROUNDS, type PlanBlock } from '@/lib/session-plan'
 import { buzz } from '@/lib/haptics'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
 import type { Exercise } from '@/lib/types'
+import { shownName } from '@/lib/exercise-text'
 
 const open = defineModel<boolean>('open', { default: false })
 const lib = useLibrary()
@@ -22,7 +23,7 @@ const t = useTraining()
 const notice = ref('')
 watch(open, (o) => o && (notice.value = ''))
 
-const name = (id: string) => lib.exerciseById.get(id)?.name ?? id
+const name = (id: string) => shownName(lib.exerciseById.get(id)) ?? id
 /** The label of a block by what it still does (a superset with one exercise left is straight sets). */
 function label(b: PlanBlock, bi: number) {
   const e = t.editor
@@ -54,13 +55,13 @@ const swapping = computed(() => {
   const id = p?.kind === 'swap' ? t.plan[p.bi]?.items.find((i) => i.uid === p.uid)?.exerciseId : undefined
   return id ? lib.exerciseById.get(id) : undefined
 })
-const pickerTitle = computed(() => (swapping.value ? tr('edit.insteadOf', { name: swapping.value.name }) : tr('edit.addExercise')))
+const pickerTitle = computed(() => (swapping.value ? tr('edit.insteadOf', { name: shownName(swapping.value) }) : tr('edit.addExercise')))
 function picked(ex: Exercise) {
   const p = picking.value
   const e = t.editor
   picking.value = null
   if (!p || !e) return
-  const already = tr('edit.already', { name: ex.name })
+  const already = tr('edit.already', { name: shownName(ex) })
   if (p.kind === 'swap') apply(t.applyEdit(e.swap(p.bi, p.uid, ex)), already)
   else if (p.kind === 'add') apply(t.applyEdit(e.add(p.bi, ex)), e.open(p.bi).length >= 8 ? tr('edit.blockFull') : already)
   else apply(t.applyEdit(e.addBlock(ex)))

@@ -311,10 +311,20 @@ pub fn apply_edits(base: &Exercise, edits: &Map<String, Value>, updated_at: i64)
         }
     }
     out.built_in = true;
-    out.edited = !edits_of(base, &out).is_empty();
+    let changed = edits_of(base, &out);
+    out.edited = !changed.is_empty();
     if out.edited {
         out.updated_at = updated_at;
     }
+    // a field the user changed reads as they typed it, in every language
+    out.fr = base
+        .fr
+        .clone()
+        .map(|mut fr| {
+            changed.keys().for_each(|k| fr.without(k));
+            fr
+        })
+        .filter(|fr| !fr.is_empty());
     out
 }
 
@@ -454,6 +464,48 @@ mod tests {
         assert_eq!(lib.exercise("dead-bug").await.unwrap().unwrap(), *base);
         // and from there it can be edited again
         assert!(lib.save_edits(base, &mine, back.updated_at).await.unwrap().edited);
+    }
+
+    #[test]
+    fn every_built_in_has_its_french() {
+        for e in catalog() {
+            let fr = e.fr.as_ref().unwrap_or_else(|| panic!("{}: no fr", e.id));
+            let (name, description, cues) = (fr.name.as_deref(), fr.description.as_deref(), fr.cues.as_deref());
+            let (Some(name), Some(description), Some(cues)) = (name, description, cues) else {
+                panic!("{}: fr needs a name, a description and cues", e.id)
+            };
+            // the same rules as the English (a user's edit of it must save)
+            let mut as_fr = e.clone();
+            (as_fr.name, as_fr.description, as_fr.cues) = (name.into(), description.into(), cues.to_vec());
+            as_fr.validate().unwrap_or_else(|err| panic!("{}: fr: {err}", e.id));
+            assert_eq!(cues.len(), e.cues.len(), "{}: a French cue for each English one", e.id);
+            assert!(!description.is_empty() || e.description.is_empty(), "{}", e.id);
+            for text in [name, description].into_iter().chain(cues.iter().map(String::as_str)) {
+                assert!(!text.contains('\''), "{}: typographic apostrophes (’) in {text:?}", e.id);
+                assert!(!text.trim().is_empty() && text.trim() == text, "{}: {text:?}", e.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_french_is_left_out_for_the_fields_the_user_changed() {
+        let base = built_in("hammer-curl").unwrap();
+        let full = base.fr.clone().unwrap();
+        let mut mine = base.clone();
+        mine.name = "Neutral curl".into();
+        let got = apply_edits(base, &edits_of(base, &mine), 1);
+        let fr = got.fr.clone().unwrap();
+        assert_eq!((fr.name, fr.description, fr.cues), (None, full.description.clone(), full.cues.clone()));
+
+        // a change elsewhere (muscles) keeps all of it
+        let mut other = base.clone();
+        other.muscles.helps = vec![Muscle::Grip];
+        assert_eq!(apply_edits(base, &edits_of(base, &other), 1).fr, Some(full));
+
+        // all three changed: none left
+        mine.description = "Mine.".into();
+        mine.cues = vec!["Mine".into()];
+        assert_eq!(apply_edits(base, &edits_of(base, &mine), 1).fr, None);
     }
 
     #[test]

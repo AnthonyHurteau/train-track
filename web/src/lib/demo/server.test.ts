@@ -50,6 +50,24 @@ describe('demo backend', () => {
     expect((await call<Library>('GET', '/library')).workouts[0]!.name).not.toBe('Changed in the page')
   })
 
+  it("serves a built-in's French, except for the fields the user changed (as the API)", async () => {
+    const base = (await call<Exercise>('GET', '/exercises/goblet-squat'))!
+    expect(base.fr).toMatchObject({ name: 'Squat gobelet' })
+    expect(base.fr!.description).toBeTruthy()
+    expect(base.fr!.cues).toHaveLength(base.cues.length)
+    const { id, createdAt, updatedAt, builtIn, edited, fr, ...input } = base
+    void [id, createdAt, updatedAt, builtIn, edited, fr]
+    const e = await call<Exercise>('PUT', '/exercises/goblet-squat', { ...input, name: 'Mon squat' })
+    expect(e.fr).toEqual({ description: base.fr!.description, cues: base.fr!.cues })
+    expect((await call<Library>('GET', '/library')).exercises.find((x) => x.id === 'goblet-squat')!.fr).toEqual(e.fr)
+    const all = await call<Exercise>('PUT', '/exercises/goblet-squat', { ...input, name: 'Mon squat', description: 'À moi.', cues: ['À moi'] })
+    expect(all.fr).toBeUndefined()
+    expect((await call<Exercise>('DELETE', '/exercises/goblet-squat/edits')).fr).toEqual(base.fr)
+    // own exercises: none, even when one is sent
+    const own = await call<Exercise>('POST', '/exercises', { ...input, name: 'Mine', fr: { name: 'À moi' } })
+    expect(own.fr).toBeUndefined()
+  })
+
   it('a built-in keeps only the changed fields; reset brings the catalog back', async () => {
     const base = (await call<Exercise>('GET', '/exercises/goblet-squat'))!
     const { id, createdAt, updatedAt, builtIn, edited, ...input } = base

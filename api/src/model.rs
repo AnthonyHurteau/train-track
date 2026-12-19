@@ -96,6 +96,38 @@ pub struct Exercise {
     /// A built-in this user has changed (their edits are stored, the rest follows the catalog). Server-set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// A built-in's words in French (from the catalog), for the fields the user hasn't changed: a field they
+    /// changed reads as they typed it in every language. None on their own exercises. Server-set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fr: Option<Words>,
+}
+
+/// An exercise's words in another language (each field: the catalog's, unless the user changed it).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Words {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cues: Option<Vec<String>>,
+}
+
+impl Words {
+    /// Leaves out the words for `field` (camelCase), if it's one of them.
+    pub fn without(&mut self, field: &str) {
+        match field {
+            "name" => self.name = None,
+            "description" => self.description = None,
+            "cues" => self.cues = None,
+            _ => {}
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && self.description.is_none() && self.cues.is_none()
+    }
 }
 
 /// Seconds per phase of a rep.

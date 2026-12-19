@@ -10,6 +10,7 @@ import { useLibrary } from '@/stores/library'
 import { groupLabel, MUSCLE_GROUPS, type MuscleGroup } from '@/lib/muscles'
 import { filterExercises } from '@/lib/search'
 import { list, t } from '@/lib/i18n'
+import { shownName } from '@/lib/exercise-text'
 
 const lib = useLibrary()
 const query = ref('')
@@ -61,7 +62,7 @@ const keysUsing = (id: string) => lib.usedIn(id).map((w) => w.key)
         <RouterLink :to="`/exercises/${e.id}`" class="group flex items-center gap-3 rounded-[22px] bg-bg-elev p-4 ring-1 ring-border transition hover:ring-accent/40 active:scale-[0.99]">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <span class="truncate font-medium">{{ e.name }}</span>
+              <span class="truncate font-medium">{{ shownName(e) }}</span>
               <span v-if="e.status === 'draft'" class="rounded-full bg-accent/15 px-2 text-xs font-medium text-accent-ink">{{ t('status.draft') }}</span>
             </div>
             <MuscleChips :main="e.muscles.main" class="mt-1.5" />

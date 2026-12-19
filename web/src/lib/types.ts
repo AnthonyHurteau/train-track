@@ -27,6 +27,17 @@ export interface Exercise {
   builtIn?: boolean
   /** A built-in this user has changed: "Reset" brings back the catalog's version. Server-set. */
   edited?: boolean
+  /**
+   * A built-in's words in French (the catalog's), for the fields the user hasn't changed: a changed one reads
+   * as typed in every language. Shown through `lib/exercise-text`. Server-set.
+   */
+  fr?: ExerciseWords
+}
+
+export interface ExerciseWords {
+  name?: string
+  description?: string
+  cues?: string[]
 }
 
 export interface Tempo {
@@ -93,7 +104,7 @@ export interface Library {
 }
 
 /** Body for create/update: server-owned fields are ignored, so they may be omitted. */
-export type ExerciseInput = Omit<Exercise, 'id' | 'createdAt' | 'updatedAt' | 'builtIn' | 'edited'>
+export type ExerciseInput = Omit<Exercise, 'id' | 'createdAt' | 'updatedAt' | 'builtIn' | 'edited' | 'fr'>
 export type WorkoutInput = Omit<Workout, 'id' | 'createdAt' | 'updatedAt'>
 
 // ── Tracking (api/src/tracking.rs) ─────────────────────────────────────────
