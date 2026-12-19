@@ -31,9 +31,24 @@ interface ActiveSession {
   /** The workout's letter and name at the start: the session goes on (and is saved under them) if it is deleted meanwhile. */
   workoutKey?: string
   workoutName?: string
+  /** Epoch seconds of the last set logged (not skipped): where a session left open too long ends. */
+  lastSetAt?: number
 }
 
 export { ACTIVE_KEY }
+
+/** The API's longest session (`SessionLog::validate`). */
+export const MAX_SESSION_SEC = 6 * 3600
+
+/**
+ * When a session ends: now, unless that's past the longest the API takes (left open overnight, say): then
+ * at its last logged set, within that length (a session from before `lastSetAt` existed: at the longest).
+ */
+export function sessionEnd(a: Pick<ActiveSession, 'startedAt' | 'lastSetAt'>, now = Math.floor(Date.now() / 1000)): number {
+  const latest = a.startedAt + MAX_SESSION_SEC
+  const end = now <= latest ? now : Math.min(a.lastSetAt ?? latest, latest)
+  return Math.max(a.startedAt, end)
+}
 
 /** The saved session in progress, unless another account started it (a shared device, no sign-out). */
 function readActive(user: string | undefined): ActiveSession | null {
@@ -166,6 +181,7 @@ export const useTraining = defineStore('training', () => {
     const a = active.value
     if (!a || !step.value) return
     a.done[a.index] = { ...set, round: step.value.round }
+    a.lastSetAt = Math.floor(Date.now() / 1000)
     advance(step.value.restAfter)
   }
 
@@ -213,7 +229,7 @@ export const useTraining = defineStore('training', () => {
       workoutKey: workout.value.key,
       workoutName: workout.value.name,
       startedAt: a.startedAt,
-      endedAt: Math.max(a.startedAt, Math.floor(Date.now() / 1000)),
+      endedAt: sessionEnd(a),
       entries,
     }
     let saved: SessionLog

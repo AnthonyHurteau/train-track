@@ -132,6 +132,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      shown, messages `api.<code>` (lists via `list()`, `field` by `api.field.*`, `block` → "Block n: …");
      `api-errors.test.ts` checks every Rust `Msg::new` code and the demo's have words. A new refusal: `Msg::new`
      + `api.<code>` in en/fr + the demo twin.
+     A session left open over 6 h (the API's longest) ends at its last logged set (`sessionEnd`, `lastSetAt` in
+     the active session; one from before it: at 6 h); a device clock > 5 min fast still gets `log_time`.
    - Left: (b) the built-in catalog in French (26
      exercises: name, description, cues in `api/seed/program.json`; built-ins shown in the chosen language, users'
      own edits as typed; search should match the shown name); (c) the demo's data, the PWA manifest, push

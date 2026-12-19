@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import { ACTIVE_KEY, useTraining } from './training'
+import { ACTIVE_KEY, sessionEnd, useTraining } from './training'
 import { useLibrary } from './library'
 import { useAuth } from './auth'
 import { mockFetch } from '@/__tests__/helpers'
@@ -155,6 +155,30 @@ describe('training store', () => {
     expect(t.active).toBeNull()
     expect(t.logs[0]).toEqual(log)
     expect(lib.rotation.pointer).toBe(0)
+  })
+
+  it('a session left open too long ends at its last logged set', async () => {
+    const { t } = setup()
+    t.start('w1')
+    const startedAt = t.active!.startedAt
+    vi.spyOn(Date, 'now').mockReturnValue((startedAt + 1200) * 1000)
+    t.logSet({ round: 0, reps: 10 })
+    t.skip() // not a set done: the end stays at the last logged one
+    expect(t.active!.lastSetAt).toBe(startedAt + 1200)
+    vi.spyOn(Date, 'now').mockReturnValue((startedAt + 14 * 3600) * 1000) // the next morning
+    const calls = mockFetch({ status: 201, body: { log: {}, rotations: rotations(['w1']) } })
+    await t.finish()
+    expect(JSON.parse(calls[0]!.init.body as string).endedAt).toBe(startedAt + 1200)
+  })
+
+  it('sessionEnd: now within the longest session, else the last set, never past the longest or before the start', () => {
+    const h = 3600
+    expect(sessionEnd({ startedAt: 1000, lastSetAt: 1500 }, 1000 + 2 * h)).toBe(1000 + 2 * h)
+    expect(sessionEnd({ startedAt: 1000, lastSetAt: 1000 + 5 * h }, 1000 + 6 * h)).toBe(1000 + 6 * h)
+    expect(sessionEnd({ startedAt: 1000, lastSetAt: 1500 }, 1000 + 6 * h + 1)).toBe(1500)
+    expect(sessionEnd({ startedAt: 1000, lastSetAt: 1000 + 9 * h }, 1000 + 10 * h)).toBe(1000 + 6 * h)
+    expect(sessionEnd({ startedAt: 1000 }, 1000 + 10 * h)).toBe(1000 + 6 * h)
+    expect(sessionEnd({ startedAt: 1000 }, 900)).toBe(1000)
   })
 
   it('a session with nothing logged is dropped without a request', async () => {
