@@ -108,7 +108,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 0. Deploy of session 19 went green. Sessions 20–21's commits (up to `1712b73`) were not pushed at the end of
    session 21 (the user pushes): check `git status` / the deploy run first.
    Session 21: the review of part 2's last files (history, sign-in, admin, shell) + its fixes (`1712b73`),
-   `VIEW_LABEL` removed. Session 22: French (a)–(e) done; second full review done, findings below (F–I). **Next: fix group F.**
+   `VIEW_LABEL` removed. Session 22: French (a)–(e) done; second full review done, findings below (F–I). **Next: REVIEW-2.md batches 1–4, then phase 5.**
 1. **Pushes are the user's**: commit only, never `git push`.
 2. **Now: French (roadmap step 5), in progress.** Done in sessions 20–21:
    - Timed sets no longer auto-log when the timer ends (the user's ask): the Log button pulses, "Time's up" is said.
@@ -182,7 +182,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      device… Save again to keep your version." Demo twin too.
 
 **Second full review (session 22, before phase 5): 4 reviewers (API, web data + demo parity, web UI, infra/CI/PWA).**
-No high-severity finding; session-16 fixes hold. Fix group by group (a commit + reviewer each), F first.
+No high-severity finding; session-16 fixes hold. **Details, fixes, tests and the start prompt: `REVIEW-2.md`** (batches
+1–4 can run in parallel; batch 5 = phase-5 design input). Tick items here as they land.
 - **F. Data loss / production breaks:**
   [ ] F1 ✓ `DynamoStore::query` with an empty prefix (`users::delete`, `query(&pk, "")`) sends `begins_with(sk, "")`:
   DynamoDB refuses an empty key value → deleting an account 500s in production (memory store accepts it).
