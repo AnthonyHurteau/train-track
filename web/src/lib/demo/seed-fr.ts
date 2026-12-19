@@ -30,7 +30,7 @@ const WORKOUTS: Record<string, { name: string; focus: string; notes: string }> =
   },
   forearm: {
     name: 'Finisher avant-bras',
-    focus: 'Prise · Tir · Maniement de la crosse',
+    focus: 'Prise · Lancer · Maniement du bâton',
     notes:
       'Environ 10 minutes, deux fois par semaine, après A ou C. Les tendons du coude récupèrent plus lentement que les muscles. Une douleur vive au coude ou au poignet : arrêtez cet exercice pendant une semaine.',
   },
