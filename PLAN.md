@@ -108,7 +108,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 0. Deploy of session 19 went green. Sessions 20–21's commits (up to `1712b73`) were not pushed at the end of
    session 21 (the user pushes): check `git status` / the deploy run first.
    Session 21: the review of part 2's last files (history, sign-in, admin, shell) + its fixes (`1712b73`),
-   `VIEW_LABEL` removed. Session 22: French (a)–(e) done. **Next: phase 5.**
+   `VIEW_LABEL` removed. Session 22: French (a)–(e) done; second full review done, findings below (F–I). **Next: fix group F.**
 1. **Pushes are the user's**: commit only, never `git push`.
 2. **Now: French (roadmap step 5), in progress.** Done in sessions 20–21:
    - Timed sets no longer auto-log when the timer ends (the user's ask): the Log button pulses, "Time's up" is said.
@@ -180,6 +180,72 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      versions only go up (`next_version` = max(now, read+1)); equipment never saved = version 0. Web: editors
      send the version they started from; on stale the store reloads and the editor says "Changed on another
      device… Save again to keep your version." Demo twin too.
+
+**Second full review (session 22, before phase 5): 4 reviewers (API, web data + demo parity, web UI, infra/CI/PWA).**
+No high-severity finding; session-16 fixes hold. Fix group by group (a commit + reviewer each), F first.
+- **F. Data loss / production breaks:**
+  [ ] F1 ✓ `DynamoStore::query` with an empty prefix (`users::delete`, `query(&pk, "")`) sends `begins_with(sk, "")`:
+  DynamoDB refuses an empty key value → deleting an account 500s in production (memory store accepts it).
+  [ ] F2 account delete: `PROFILE` goes mid-way (sk order) and the retry 404s at `profile()`; leftovers (`SEED`,
+  `PUSH#`, `WO#`…) carry over to a new account of the same name (no seeding, the old devices get its alerts).
+  Delete profile + registry last, retry from the registry item, delete in batches (10 s Lambda timeout).
+  [ ] F3 a log naming one of the user's own exercises deleted meanwhile is refused (`routes/tracking.rs` `has_exercise`):
+  every save fails, Discard loses the sets (web side too: ExerciseView's delete guard ignores the active session's plan).
+  Accept any valid id (logs already outlive deleted exercises); demo twin.
+  [ ] F4 `lib/plates.ts` `buildable()` is exponential: 2.7 s for 7 sizes × 20 plates (WeightPicker, progression hint,
+  EquipmentSheet per tap) → subset-sum DP over per-side weights + a perf test.
+  [ ] F5 Sign out is one tap in the session header's menu and throws the workout away (`auth.ts` removes ACTIVE_KEY):
+  confirm first while a session is active.
+  [ ] F6 sign-out offline/5xx leaves the server session (HttpOnly cookie) valid: the next online load signs the account
+  back in (shared device). Keep a signed-out flag, retry the logout before trusting `/auth/me`.
+  [ ] F7 `finish()` takes any 409 as "already saved": another log in the same second drops this session → a distinct
+  code (or compare workoutId).
+- **G. UI / a11y / i18n / motion:**
+  [ ] G1 WorkoutView.vue:143 English literal ("A session of this workout is in progress…"); `lib/rotations.ts:20`
+  "Rotation n" literal; ExerciseAnimation `{{ b.sec }}s` not via `num()` (0.5s → 0,5 s).
+  [ ] G2 focus lost when the focused control is disabled/swapped: TimedSet Play/Pause (two v-if buttons), Stepper
+  ends, session Previous, HistoryView next month, move up/down (SessionEditSheet, RotationSheet, WorkoutView).
+  [ ] G3 reduced motion: Sheet slide, CSS Transition/TransitionGroup translate/scale (plan/edit sheets, WorkoutView,
+  RotationSheet, PlateStack, save bars), LineChart draw (and its dasharray cut past 2000 px), play/pause button
+  that does nothing under reduced motion.
+  [ ] G4 ExerciseAnimation pause/resume jumps (start from Date.now(), paused time not subtracted).
+  [ ] G5 TextField errors not tied to the input (aria-invalid/aria-describedby); RotationSheet move/remove labels
+  don't name the workout; "next" workout shown by colour alone (Home, Workouts); save-bar status not announced.
+  [ ] G6 new workout/exercise: Discard (and Back) ask twice / with nothing typed; cue list keyed by index (wrong row
+  animates); delete/reset errors not cleared on reopen; a day with two sessions opens only the first; timed-only
+  session sheet shows "0 reps · 0 kg"; session Plan button 26 px.
+  [ ] G7 ask the user: a fast double tap on Log in a superset logs the next item with its prefill (deliberate today).
+  [ ] G8 perf: the 1 s session clock re-renders the whole SessionView; RestOverlay re-renders per frame.
+- **H. API / demo consistency, limits (phase-5 prep: MCP clients send what the forms never did):**
+  [ ] H1 `Strict` refuses server-set fields sent with their default (`builtIn: false`, `edited`, `fr: null`,
+  equipment `updatedAt: null`); `Versioned`'s null branch can't apply to i64 `updatedAt`.
+  [ ] H2 refusals a user can hit that are `invalid` or not our JSON at all: push service not known, log 1–64 entries
+  vs workouts up to 24×8, plates per side ≤20 vs inventory 100, the 256 KiB body limit = MAX_LOG_BYTES (plain 413
+  before `log_large`), plain `axum::Json` bodies (login, password, admin, push subscribe) → axum's text errors.
+  Web: refuse plan edits past 64 entries / 600 sets.
+  [ ] H3 `GET /logs` has no byte budget (500 logs × 256 KiB > Lambda's 6 MB).
+  [ ] H4 a rotation PUT takes the client's pointer (an older page puts the pointer back) → keep the stored one unless
+  the order changed, or a rev.
+  [ ] H5 DynamoDB vs memory: an expired-not-yet-deleted lockout item keeps its count (`add` without Exists).
+  [ ] H6 demo looser than the API on exercise/workout bodies (unknown fields, Exercise/Workout::validate limits,
+  per-item reasons with `block`).
+  [ ] H7 web small: Duplicate can make a 4-char key ("AB10"); `clearAlarm` sends nothing before `alertsOn` is
+  known (stray alert after a reload); two tabs overwrite each other's session (no `storage` listener);
+  `readActive` doesn't check `done`/`plan` types.
+  Accepted: delete-vs-save "in use" race (rare; tolerate dangling ids on read if it shows up).
+- **I. Infra / CI:**
+  [ ] I1 phase-5 design input: `/api/*` is Lambda OAC (body hash required, Authorization overwritten, CSRF header):
+  an MCP endpoint needs its own CloudFront behavior/origin (no fixed fee) and its own auth; shares the 20 slots.
+  [ ] I2 OIDC trust = any workflow on main (comment/PR-target workflows too): customize the subject with
+  `job_workflow_ref`, trust deploy.yml only — before any GitHub-side agent workflow.
+  [ ] I3 sw.js uploaded with index.html in one unordered sync (a new worker can precache the old shell → blank
+  offline launch); `page()` returns non-ok responses instead of the cached shell.
+  [ ] I4 log groups without retention (BucketDeployment, auto-delete provider); API before web upload
+  (`shell.node.addDependency(fn)`); `rust-toolchain.toml`; dependabot for actions; infra test gaps (SourceArn,
+  IAM invoke scope, retention, `/api/*` origin request policy, SPA rewrite only on the default behavior).
+  [ ] I5 DynamoDB Local conformance run in CI (free): `DynamoStore` has never run (would have caught F1, H5).
+  Cost note: the push worker is billed while it sleeps (~11 GB-s per 90 s rest; free tier covers it; ~$0.045/month
+  at 300 rests without it).
 
 **Full-codebase review (session 16, roadmap step 4): findings, fixed group by group (a commit + reviewer each).**
 Checked against the code where marked ✓; the rest as the reviewers reported them.
