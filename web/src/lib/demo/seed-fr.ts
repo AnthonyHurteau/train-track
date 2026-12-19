@@ -20,7 +20,7 @@ const WORKOUTS: Record<string, { name: string; focus: string; notes: string }> =
   c: {
     name: 'Haut du corps · Tirage',
     focus: 'Dos · Biceps · Épaules postérieures',
-    notes: 'Supersets : 1+2, 3+4, puis le curl marteau et le gainage latéral.',
+    notes: 'Supersets : 1+2, 3+4, puis le curl marteau et la planche latérale.',
   },
   d: {
     name: 'Circuit corps entier',
@@ -38,7 +38,7 @@ const WORKOUTS: Record<string, { name: string; focus: string; notes: string }> =
 
 const NOTES: Record<string, string> = {
   Easy: 'Facile',
-  'Feet on the couch if easy': 'Pieds sur le canapé si c’est trop facile',
+  'Feet on the couch if easy': 'Pieds sur le divan si c’est trop facile',
   Slow: 'Lentement',
   '20 sec hard / 40 sec easy': '20 s intense / 40 s facile',
   Steady: 'Allure régulière',
