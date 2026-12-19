@@ -109,7 +109,8 @@ defineExpose({ frame })
       <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trails="trails" :view-box="viewBox" />
     </button>
     <div v-if="timeline && !spec.loop" class="mt-2 flex gap-1.5" aria-hidden="true">
-      <div v-for="b in bars" :key="b.p" class="min-w-0" :style="{ flex: b.flex }">
+      <!-- each bar as long as its phase, but never shorter than its label (French labels are longer) -->
+      <div v-for="b in bars" :key="b.p" class="min-w-max" :style="{ flex: `${b.flex} 1 0` }">
         <div class="h-1 overflow-hidden rounded-full bg-border">
           <div class="h-full rounded-full bg-gradient-accent" :style="{ width: `${b.fill * 100}%` }" />
         </div>

@@ -46,9 +46,9 @@ describe('API refusals', () => {
     expect(errorText(e('text_length', { field: 'name', min: 1, max: 80 }), 'x')).toBe('The name must be 1 to 80 characters.')
     expect(errorText(e('rounds_range', { max: 20, block: 2 }), 'x')).toBe('Block 2: Rounds must be 1 to 20.')
     setLanguage('fr')
-    expect(errorText(e('used_in', { workouts: ['Bras', 'Jambes'] }), 'x')).toBe('Utilisé dans Bras et Jambes : retirez-le d’abord là.')
+    expect(errorText(e('used_in', { workouts: ['Bras', 'Jambes'] }), 'x')).toBe('Utilisé dans Bras et Jambes\u00a0: retirez-l’en d’abord.')
     expect(errorText(e('own_exercises_max', { max: 1200 }), 'x')).toBe('1 200 exercices personnels au plus.')
-    expect(errorText(e('rounds_range', { max: 20, block: 2 }), 'x')).toBe('Bloc 2 : Le nombre de tours va de 1 à 20.')
+    expect(errorText(e('rounds_range', { max: 20, block: 2 }), 'x')).toBe('Bloc 2\u00a0: Le nombre de tours va de 1 à 20.')
     setLanguage('en')
   })
 

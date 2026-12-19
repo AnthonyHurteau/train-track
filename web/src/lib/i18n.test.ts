@@ -24,6 +24,11 @@ describe('i18n', () => {
     }
   })
 
+  it('French punctuation is Québec’s: a no-break space before ":" and inside « », none before ; ? !', () => {
+    const texts = Object.entries(fr).flatMap(([k, m]) => (typeof m === 'string' ? [[k, m]] : Object.values(m).map((f) => [k, f])))
+    expect(texts.filter(([, s]) => /[^\u00a0]:(?!\/\/)|\s[;?!]|«[^\u00a0]|[^\u00a0]»/.test(s!)).map(([k]) => k)).toEqual([])
+  })
+
   it("follows the device's first language we have, else English", () => {
     expect(deviceLocale(['fr-CA', 'en-US'])).toBe('fr')
     expect(deviceLocale(['de-DE', 'en-GB', 'fr'])).toBe('en')

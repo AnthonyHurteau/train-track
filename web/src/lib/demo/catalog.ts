@@ -25,7 +25,7 @@ export function catalog(): Exercise[] {
       createdAt: e.createdAt ?? 0,
       updatedAt: e.updatedAt ?? 0,
       builtIn: true,
-      ...(e.fr ? { fr: { ...e.fr, cues: [...(e.fr.cues ?? [])] } } : {}),
+      ...(e.fr ? { fr: { ...e.fr, ...(e.fr.cues ? { cues: [...e.fr.cues] } : {}) } } : {}),
     }))
     .sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1))
   return built

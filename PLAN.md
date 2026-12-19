@@ -108,7 +108,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 0. Deploy of session 19 went green. Sessions 20–21's commits (up to `1712b73`) were not pushed at the end of
    session 21 (the user pushes): check `git status` / the deploy run first.
    Session 21: the review of part 2's last files (history, sign-in, admin, shell) + its fixes (`1712b73`),
-   `VIEW_LABEL` removed. Session 22: (a) API message codes, done. **Next: (b) the built-in catalog in French**, below.
+   `VIEW_LABEL` removed. Session 22: French (a)–(e) done. **Next: phase 5.**
 1. **Pushes are the user's**: commit only, never `git push`.
 2. **Now: French (roadmap step 5), in progress.** Done in sessions 20–21:
    - Timed sets no longer auto-log when the timer ends (the user's ask): the Log button pulses, "Time's up" is said.
@@ -136,12 +136,19 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
    - (c) done (session 22): the demo's program in French for a French visitor (`lib/demo/seed-fr.ts`, applied at
      `freshState`; then kept as made, like an account's data), a French PWA manifest twin (`manifest.fr.webmanifest`,
      picked by `theme-init.js` and `i18n.ts`), WeeklyVolume's peak label via Intl compact ("1.2K" / "1,2 k").
-     When (b) lands, the B/C notes in `seed-fr.ts` name exercises: match the catalog's French names.
-   - Left: (b) the built-in catalog in French (26
-     exercises: name, description, cues in `api/seed/program.json`; built-ins shown in the chosen language, users'
-     own edits as typed; search should match the shown name); (c) the demo's data, the PWA manifest, push
-     notification text (built client-side in SessionView's `alarmSync`, already translated); (d) ui:check in French
-     (`--fr`) + axe both looks (French runs longer); (e) seed workout names/focus are per-user data: leave as typed.
+   - (b) done (session 22): **Québec French** (the user's choice; hockey players). Built-ins carry `fr` in
+     `program.json`; the API serves `fr: {name?, description?, cues?}` on built-ins, minus fields the user edited;
+     the web shows `shownName/shownDescription/shownCues` (`lib/exercise-text.ts`); search matches shown + English;
+     editing in French saves untouched fields as the catalog's English (`inputToSave`, no spurious edit). Known
+     edges: typing the catalog's English while in French records no edit; a stale-save retry resends the old
+     base for untouched fields (as before). Punctuation (OQLF): no-break space before ":" and inside « », none
+     before ; ? ! (tests check `fr.ts` and the catalog).
+   - (d) done (session 22): `ui:check --fr` maps English step labels and `aria-label` selectors to French through
+     en.ts/fr.ts; axe clean, 44 screens, English and French (`--accents` not rerun). Tempo bars no shorter than
+     their label (`min-w-max`).
+   - (e) seed workouts are per-user data: kept as typed (English) for real accounts.
+   French: done. Ask on the phone: wording/lengths on every screen, the catalog names (Développé épaules,
+   Tirage, Écartés inversés, Marche du fermier, Inclinaisons des poignets, Hand grip).
    Then phase 5.
    Small leftovers: `t()` has no fallback for a key missing from both files (the types prevent it).
    Ask on the phone once deployed: the timed set now waits for Log (difficulty first); French (Settings → Language)

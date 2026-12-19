@@ -7,7 +7,7 @@
 //       axe-core on every screen (SCREENS below); prints each violation, exits 1 if any. Each screen must be
 //       reached first (its path, and the demo badge where the demo runs), or the run fails.
 //       --accents: also each accent palette (light) on the screens with accent text.
-//   node scripts/ui-check.mjs run <out-dir> [--light] [--empty] <step>...
+//   node scripts/ui-check.mjs run <out-dir> [--light] [--empty] [--fr] <step>...   (--fr: the app in French; steps stay English)
 //       Steps, in order: a button's aria-label or visible text (taps it; ~text matches a part of it) ·
 //       go:/path · wait:ms · scroll:y · shot:name (PNG) · axe:name (a violation makes the run exit 1) ·
 //       eval:js (prints the result) · burst:name:button[@ms] (clicks it and keeps ~12 frames over a second,
@@ -59,6 +59,34 @@ const SCREENS = {
 }
 /** Screens with accent-coloured text, checked in every palette with --accents. */
 const ACCENT_SCREENS = ['today', 'exercise', 'history', 'session']
+
+/**
+ * --fr: steps still name buttons in English; each is looked up in `src/lib/i18n/en.ts` and tried as its French
+ * words (`fr.ts`), every key with that English (then the English itself: a name that isn't translated).
+ */
+let french = false
+const MESSAGES = (() => {
+  const read = (lang) => {
+    const text = readFileSync(join(fileURLToPath(new URL('..', import.meta.url)), `src/lib/i18n/${lang}.ts`), 'utf8')
+    const out = new Map()
+    for (const m of text.matchAll(/^\s*'([\w.]+)':\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"),?\s*$/gm)) out.set(m[1], (m[2] ?? m[3]).replace(/\\(.)/g, '$1'))
+    return out
+  }
+  return { en: read('en'), fr: read('fr') }
+})()
+function inLanguage(label) {
+  if (!french) return [label]
+  const part = label.startsWith('~') ? '~' : ''
+  const en = label.slice(part.length)
+  const fr = [...MESSAGES.en].filter(([, v]) => v === en).map(([k]) => MESSAGES.fr.get(k)).filter(Boolean)
+  return [...new Set([...fr, en])].map((x) => part + x)
+}
+
+/** A selector with each `aria-label="…"` in the app's language: one selector per French candidate. */
+function labelSelectors(sel) {
+  const m = /aria-label="([^"]+)"/.exec(sel)
+  return m ? inLanguage(m[1]).map((l) => sel.replace(m[0], `aria-label="${l.replace(/"/g, '\\"')}"`)) : [sel]
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const freePort = () =>
@@ -112,7 +140,8 @@ async function main() {
   const cdp = await freePort()
   const profile = mkdtempSync(join(tmpdir(), 'ui-check-'))
   // the app follows the device's language: English unless --fr (steps tap by English labels)
-  const lang = flags.has('--fr') ? 'fr-FR' : 'en-US'
+  french = flags.has('--fr')
+  const lang = french ? 'fr-FR' : 'en-US'
   const chrome = spawn(CHROME, [
     '--headless=new', `--remote-debugging-port=${cdp}`, `--user-data-dir=${profile}`, `--lang=${lang}`, `--accept-lang=${lang}`,
     '--no-first-run', '--hide-scrollbars', '--force-color-profile=srgb', 'about:blank',
@@ -286,7 +315,9 @@ async function connect(cdpPort, base) {
     async expect(path, sel, label = path) {
       const at = await evaluate('location.pathname')
       if (at !== path) throw new Error(`${label}: ended at ${at}, not ${path}`)
-      if (sel && !(await evaluate(`!!document.querySelector(${JSON.stringify(sel)})`))) throw new Error(`${label}: no ${sel}`)
+      // --fr: an aria-label in the selector is the English one; any of its French words will do
+      const sels = sel ? (french ? labelSelectors(sel) : [sel]) : []
+      if (sel && !(await evaluate(`${JSON.stringify(sels)}.some((x) => !!document.querySelector(x))`))) throw new Error(`${label}: no ${sels.join(' / ')}`)
     },
     async axe() {
       await evaluate(`window.axe ? 0 : ((0, eval)(${JSON.stringify(AXE)}), 0)`)
@@ -316,9 +347,15 @@ async function connect(cdpPort, base) {
         return console.log(`axe   ${arg}: ${v.map((x) => `${x.id}(${x.count})`).join(' ') || 'clean'}`)
       }
       if (kind === 'burst') return burst(more[0], more.slice(1).join(':'), dir)
-      if (!(await click(s))) throw new Error(`no usable button "${s}" on ${await evaluate('location.pathname')}`)
+      if (!(await clickAny(inLanguage(s)))) throw new Error(`no usable button "${inLanguage(s).join('" / "')}" on ${await evaluate('location.pathname')}`)
       await settle()
     },
+  }
+
+  /** Taps the first of these labels that names a usable button. */
+  async function clickAny(labels) {
+    for (const l of labels) if (await click(l)) return true
+    return false
   }
 
   /**
@@ -339,7 +376,7 @@ async function connect(cdpPort, base) {
     await sleep(300)
     const t0 = Date.now()
     // js=<code>: runs it instead of a tap (a drag, say)
-    const clicked = text.startsWith('js=') ? (await evaluate(text.slice(3)), true) : await click(text)
+    const clicked = text.startsWith('js=') ? (await evaluate(text.slice(3)), true) : await clickAny(inLanguage(text))
     await sleep(clicked ? 1100 + off : 0)
     await send('Page.stopScreencast')
     listeners.delete(onFrame)

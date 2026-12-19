@@ -10,29 +10,29 @@ const WORKOUTS: Record<string, { name: string; focus: string; notes: string }> =
     name: 'Haut du corps · Poussée',
     focus: 'Pectoraux · Épaules · Triceps',
     notes:
-      'Supersets : faites l’exercice 1, puis le 2, reposez-vous 60–75 s et recommencez, 3 tours. Finissez chaque série en sentant qu’il ne vous reste qu’une ou deux répétitions propres.',
+      'Supersets : faites l’exercice 1, puis le 2, reposez-vous 60–75 s et recommencez, 3 tours. Finissez chaque série en sentant qu’il ne vous reste qu’une ou deux répétitions propres.',
   },
   b: {
-    name: 'Jambes et gainage',
+    name: 'Jambes et tronc',
     focus: 'Quadriceps · Fessiers · Ischios · Mollets',
-    notes: 'Jamais la veille d’un match. Supersets : 1+2, 3+4, puis le dead bug et le vélo.',
+    notes: 'Jamais la veille d’une partie. Supersets : 1+2, 3+4, puis le dead bug et le vélo.',
   },
   c: {
     name: 'Haut du corps · Tirage',
-    focus: 'Dos · Biceps · Épaules postérieures',
-    notes: 'Supersets : 1+2, 3+4, puis le curl marteau et la planche latérale.',
+    focus: 'Dos · Biceps · Épaules (arrière)',
+    notes: 'Supersets : 1+2, 3+4, puis le curl marteau et la planche latérale.',
   },
   d: {
     name: 'Circuit corps entier',
     focus: 'Semaines de hockey · plus léger pour les jambes',
     notes:
-      'Facultatif. À faire à la place de B quand un match approche. 40 s d’effort / 20 s de repos par exercice, 4 tours, puis 10 min de vélo à allure régulière.',
+      'Facultatif. À faire à la place de B quand une partie approche. 40 s d’effort / 20 s de repos par exercice, 4 tours, puis 10 min de vélo à allure régulière.',
   },
   forearm: {
     name: 'Finisher avant-bras',
-    focus: 'Prise · Lancer · Maniement du bâton',
+    focus: 'Poigne · Lancer · Maniement du bâton',
     notes:
-      'Environ 10 minutes, deux fois par semaine, après A ou C. Les tendons du coude récupèrent plus lentement que les muscles. Une douleur vive au coude ou au poignet : arrêtez cet exercice pendant une semaine.',
+      'Environ 10 minutes, deux fois par semaine, après A ou C. Les tendons du coude récupèrent plus lentement que les muscles. Une douleur vive au coude ou au poignet : arrêtez cet exercice pendant une semaine.',
   },
 }
 

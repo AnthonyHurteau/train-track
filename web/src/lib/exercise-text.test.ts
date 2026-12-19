@@ -33,7 +33,8 @@ describe('exercise words as shown', () => {
       expect(e.fr!.cues?.length, e.id).toBe(e.cues.length)
       for (const text of [e.fr!.name!, e.fr!.description!, ...e.fr!.cues!]) {
         expect(text, e.id).not.toMatch(/'/) // typographic apostrophes
-        expect(text, e.id).not.toMatch(/\S[:;?!]/) // a space before : ; ? !
+        // Québec usage (OQLF): a no-break space before ":" and inside « », none before ; ? !
+        expect(text, e.id).not.toMatch(/[^\u00a0]:|\s[;?!]|«[^\u00a0]|[^\u00a0]»/)
       }
     }
   })

@@ -633,6 +633,8 @@ export const en = {
   'api.conflict': 'It changed meanwhile. Try again.',
   'api.too_many_attempts': 'Too many attempts. Try again in {n} min.',
   'api.password_change_required': 'Change your password first.',
+  // a duplicated workout's name
+  'workout.copyName': '{name} (copy)',
 } satisfies Record<string, Msg>
 
 export type Key = keyof typeof en

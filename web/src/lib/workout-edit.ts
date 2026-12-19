@@ -3,6 +3,7 @@
  * which keeps list keys (see `keyOf`) stable and lets <TransitionGroup> animate moves.
  */
 import { toRaw } from 'vue'
+import { t } from './i18n'
 import type { Block, BlockItem, Exercise, Workout } from './types'
 
 const keys = new WeakMap<object, string>()
@@ -112,7 +113,7 @@ export function duplicateInput(w: Workout, existingKeys: string[]) {
   const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = cloneWorkout(w)
   let key = rest.key
   for (let n = 2; existingKeys.includes(key); n++) key = `${rest.key.slice(0, 2)}${n}`
-  return { ...rest, key, name: `${rest.name} (copy)` }
+  return { ...rest, key, name: t('workout.copyName', { name: rest.name }) }
 }
 
 /**
