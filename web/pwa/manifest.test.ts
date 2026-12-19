@@ -16,7 +16,17 @@ function size(file: string): string {
   return `${b.readUInt16LE(v + 14) & 0x3fff}x${b.readUInt16LE(v + 16) & 0x3fff}`
 }
 
+const fr = JSON.parse(readFileSync(join(PUBLIC, 'manifest.fr.webmanifest'), 'utf8'))
+
 describe('manifest', () => {
+  it('a French twin: the same app (id, icons, screenshots), its words in French', () => {
+    expect([manifest.lang, fr.lang]).toEqual(['en', 'fr'])
+    const words = (m: typeof manifest) => ({ ...m, lang: '', description: '', screenshots: m.screenshots.map((s: object) => ({ ...s, label: '' })) })
+    expect(words(fr)).toEqual(words(manifest))
+    expect(fr.description).not.toBe(manifest.description)
+    fr.screenshots.forEach((s: { label: string }, i: number) => expect(s.label).not.toBe(manifest.screenshots[i].label))
+  })
+
   it('installable: name, start url, standalone, 192 and 512 icons, a maskable one', () => {
     expect(manifest).toMatchObject({ name: 'Train Track', start_url: '/', scope: '/', display: 'standalone' })
     const sizes = manifest.icons.map((i: { sizes: string }) => i.sizes)

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick } from 'vue'
+import { setLanguage } from '@/lib/i18n'
 import HistoryView from './HistoryView.vue'
 import LineChart from '@/components/history/LineChart.vue'
 import Sparkline from '@/components/history/Sparkline.vue'
@@ -216,6 +217,17 @@ describe('WeeklyVolume', () => {
     expect(w.find('[data-change]').text()).toContain('+50%')
     expect(w.findAll('table tr')).toHaveLength(9)
     w.unmount()
+  })
+
+  it("labels a peak past a thousand kg short, the language's way", () => {
+    const weeks = weeklyVolume([at(10, [{ reps: 10, weightKg: 123.4 }])], 8, now)
+    const w = mount(WeeklyVolume, { props: { weeks } })
+    expect(w.find('svg text.font-semibold').text()).toBe('1.2K')
+    setLanguage('fr')
+    return nextTick().then(() => {
+      expect(w.find('svg text.font-semibold').text()).toBe('1,2\u00a0k')
+      w.unmount()
+    })
   })
 
   it('counts sets when nothing carried weight', () => {

@@ -2,6 +2,7 @@
   "id": "/",
   "name": "Train Track",
   "short_name": "Train Track",
+  "lang": "en",
   "description": "Workouts, sets and progress.",
   "start_url": "/",
   "scope": "/",

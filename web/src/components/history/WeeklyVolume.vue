@@ -16,7 +16,8 @@ const props = withDefaults(defineProps<{ weeks: WeekVolume[]; height?: number }>
 const byKg = computed(() => props.weeks.some((w) => w.volumeKg > 0))
 const valueOf = (w: WeekVolume) => (byKg.value ? w.volumeKg : w.sets)
 const fmt = (v: number) => (byKg.value ? `${num(v, { maximumFractionDigits: 0 })} kg` : t('history.sets', { n: v }))
-const short = (v: number) => (byKg.value && v >= 1000 ? `${num(Math.round(v / 100) / 10)}k` : num(v))
+/** The peak's label: kg past a thousand short, the language's way ("1.2K" / "1,2 k"). */
+const short = (v: number) => (byKg.value && v >= 1000 ? num(v, { notation: 'compact', maximumFractionDigits: 1 }) : num(v))
 
 const box = ref<HTMLElement>()
 const { width } = useElementSize(box)

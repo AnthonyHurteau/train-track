@@ -125,7 +125,6 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      tour, rest = repos, cue = consigne, plates = disques, dumbbell = haltère, handle = poignée.
      Reviewed by subagents, all of it (session 21: history, sign-in, admin, shell; findings fixed: "1 set",
      "1 session"/"1 minute", percent in the app's language, shorter French "vs semaine dernière", admin wording).
-     Not done: `short()` in WeeklyVolume writes "1.2k" in French too (axis labels; minor).
    - (a) API messages (session 22): `Msg { code, vars, text }` (`api/src/msg.rs`) in `BadRequest`/`InUse`; error
      bodies add `reason` + `vars`. A code for what a user can hit; `"…".into()` = `invalid` (malformed requests:
      the web shows the caller's fallback). Web: `errorText(e, fallback)` (`lib/api.ts`) everywhere an error is
@@ -134,6 +133,10 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
      + `api.<code>` in en/fr + the demo twin.
      A session left open over 6 h (the API's longest) ends at its last logged set (`sessionEnd`, `lastSetAt` in
      the active session; one from before it: at 6 h); a device clock > 5 min fast still gets `log_time`.
+   - (c) done (session 22): the demo's program in French for a French visitor (`lib/demo/seed-fr.ts`, applied at
+     `freshState`; then kept as made, like an account's data), a French PWA manifest twin (`manifest.fr.webmanifest`,
+     picked by `theme-init.js` and `i18n.ts`), WeeklyVolume's peak label via Intl compact ("1.2K" / "1,2 k").
+     When (b) lands, the B/C notes in `seed-fr.ts` name exercises: match the catalog's French names.
    - Left: (b) the built-in catalog in French (26
      exercises: name, description, cues in `api/seed/program.json`; built-ins shown in the chosen language, users'
      own edits as typed; search should match the shown name); (c) the demo's data, the PWA manifest, push

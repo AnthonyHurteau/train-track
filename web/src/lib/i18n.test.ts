@@ -47,15 +47,20 @@ describe('i18n', () => {
     expect(t('history.sets', { n: 2 })).toBe('2 sets')
   })
 
-  it('sets <html lang> and a choice is kept on the device', async () => {
+  it('sets <html lang> and the install manifest, and a choice is kept on the device', async () => {
+    const link = Object.assign(document.createElement('link'), { rel: 'manifest', href: '/manifest.webmanifest' })
+    document.head.append(link)
     setLanguage('fr')
     await nextTick()
     expect(document.documentElement.lang).toBe('fr')
+    expect(link.getAttribute('href')).toBe('/manifest.fr.webmanifest')
     expect(localStorage.getItem(LANG_KEY)).toBe('fr')
     expect(t('settings.language')).toBe('Langue')
     setLanguage('en')
     await nextTick()
     expect(document.documentElement.lang).toBe('en')
+    expect(link.getAttribute('href')).toBe('/manifest.webmanifest')
+    link.remove()
   })
 
   it("the account's language wins once fetched, unless one was chosen here meanwhile; a choice is saved to it", async () => {

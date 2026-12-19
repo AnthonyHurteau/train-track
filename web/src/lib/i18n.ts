@@ -21,6 +21,9 @@ export type { Key }
 
 const MESSAGES: Record<Locale, Record<Key, Msg>> = { en, fr }
 
+/** The install manifest of each language (`public/`; `theme-init.js` picks it before the first paint too). */
+export const MANIFEST: Record<Locale, string> = { en: '/manifest.webmanifest', fr: '/manifest.fr.webmanifest' }
+
 const valid = (v: unknown): Locale | undefined => (LOCALES.includes(v as Locale) ? (v as Locale) : undefined)
 
 /** The device's first language we have (by its order of preference), else English. */
@@ -39,7 +42,11 @@ const device = ref<Locale>(deviceLocale())
 export const locale = computed<Locale>(() => chosen.value ?? device.value)
 
 if (typeof document !== 'undefined') {
-  watchEffect(() => (document.documentElement.lang = locale.value))
+  watchEffect(() => {
+    document.documentElement.lang = locale.value
+    // what installing the app shows (name, description, screenshot labels): `public/manifest.<lang>.webmanifest`
+    document.querySelector('link[rel="manifest"]')?.setAttribute('href', MANIFEST[locale.value])
+  })
   window.addEventListener?.('languagechange', () => (device.value = deviceLocale()))
 }
 

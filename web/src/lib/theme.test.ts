@@ -150,6 +150,19 @@ describe('theme', () => {
     expect(accentAttr()).toBe('ocean')
   })
 
+  it('the pre-paint script picks the language: <html lang> and its install manifest', () => {
+    stubMatchMedia(false)
+    for (const [chosen, want] of [['fr', 'fr'], ['en', 'en'], [null, 'en']] as const) {
+      document.head.innerHTML = '<link rel="manifest" href="/manifest.webmanifest">'
+      localStorage.clear()
+      if (chosen) localStorage.setItem('tt-lang', chosen)
+      new Function(initScript)()
+      expect(document.documentElement.lang).toBe(want)
+      expect(document.querySelector('link[rel="manifest"]')!.getAttribute('href')).toBe(want === 'fr' ? '/manifest.fr.webmanifest' : '/manifest.webmanifest')
+    }
+    document.head.innerHTML = ''
+  })
+
   it('the pre-paint script (no flash) matches what the app applies', async () => {
     for (const [theme, os, accent] of [['system', true, 'berry'], ['light', true, 'ocean'], ['dark', false, null], [null, false, null]] as const) {
       localStorage.clear()

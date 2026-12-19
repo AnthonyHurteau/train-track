@@ -4,6 +4,7 @@ import { DEMO_KEY, DEMO_STATE_KEY } from '../demo'
 import type { Exercise, Library, Rotations, SessionLog, Workout } from '../types'
 import { catalog } from './catalog'
 import { freshState, handle, resetDemoServer } from './server'
+import { FRENCH } from './seed-fr'
 
 const call = <T = unknown>(method: string, path: string, body?: unknown) => handle<T>(method, path, body)
 /** `reason` + `vars`: as the API's `Msg` (what the web words in the app's language). */
@@ -145,6 +146,21 @@ describe('demo backend', () => {
     expect(a.logs).toEqual(b.logs)
     const ran = a.logs.filter((l) => a.rotations.rotations[0]!.order.includes(l.workoutId)).length
     expect(a.rotations.rotations[0]!.pointer).toBe(ran % a.rotations.rotations[0]!.order.length)
+  })
+
+  it("a French visitor's demo starts with the program in French (every workout and note has its French)", () => {
+    const at = new Date(2026, 11, 15, 12).getTime()
+    const en = freshState(at, false, 'en')
+    const fr = freshState(at, false, 'fr')
+    expect(en.workouts.map((w) => w.id).sort()).toEqual(Object.keys(FRENCH.workouts).sort())
+    const notes = new Set(en.workouts.flatMap((w) => w.blocks.flatMap((b) => b.items.map((i) => i.note).filter(Boolean))))
+    expect([...notes].filter((n) => !FRENCH.notes[n!])).toEqual([])
+    expect(fr.workouts.find((w) => w.id === 'a')).toMatchObject({ key: 'A', name: 'Haut du corps · Poussée' })
+    expect(fr.workouts.flatMap((w) => w.blocks.flatMap((b) => b.items.map((i) => i.note)))).not.toContain('Easy')
+    expect(fr.rotations.rotations[0]!.name).toBe('Principale')
+    // the same history, under the French names
+    expect(fr.logs.map((l) => l.startedAt)).toEqual(en.logs.map((l) => l.startedAt))
+    expect(fr.logs.find((l) => l.workoutId === 'a')?.workoutName).toBe('Haut du corps · Poussée')
   })
 
   it('the empty demo is the same program with no history, as a new account', async () => {

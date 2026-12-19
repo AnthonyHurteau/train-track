@@ -9,11 +9,12 @@
 import { isAnimationSpec } from '@/animations/validate'
 import { ApiError } from '../api'
 import { DEMO_STATE_KEY, DEMO_USER, endDemo, isEmptyDemo } from '../demo'
-import { LOCALES, type Locale } from '../i18n'
+import { LOCALES, locale, type Locale } from '../i18n'
 import { MAX_ROTATION_LENGTH, MAX_ROTATION_NAME, MAX_ROTATIONS } from '../rotations'
 import type { BlockItem, Exercise, PlateInventory, Rotation, Rotations, SessionLog, Tracking, Workout } from '../types'
 import { catalog, seedRotations, seedWorkouts } from './catalog'
 import { DEMO_INVENTORY, generateHistory } from './history'
+import { rotationsInFrench, workoutsInFrench } from './seed-fr'
 
 interface DemoState {
   v: 1
@@ -48,11 +49,13 @@ function newId(): string {
 
 /**
  * A fresh demo: the built-in program, about eight weeks of generated history, the rotation moved on to match.
- * `empty`: no history, as a new account starts.
+ * `empty`: no history, as a new account starts. The program in the app's language (`lang`): made once, it then
+ * stays as it is, as an account's own data.
  */
-export function freshState(at = Date.now(), empty = false): DemoState {
-  const workouts = seedWorkouts(Math.floor(at / 1000) - 60 * 86400)
-  const rotations = seedRotations()
+export function freshState(at = Date.now(), empty = false, lang: Locale = locale.value): DemoState {
+  const seeded = seedWorkouts(Math.floor(at / 1000) - 60 * 86400)
+  const workouts = lang === 'fr' ? workoutsInFrench(seeded) : seeded
+  const rotations = lang === 'fr' ? rotationsInFrench(seedRotations()) : seedRotations()
   if (empty) return { v: 1, workouts, rotations, edits: {}, own: [], logs: [], inventory: clone(DEMO_INVENTORY), prefs: {} }
   const { logs, pointer } = generateHistory({ workouts, exercises: catalog(), rotation: rotations.rotations[0]!, inventory: DEMO_INVENTORY, now: at })
   rotations.rotations[0]!.pointer = pointer
