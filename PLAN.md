@@ -102,7 +102,28 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-18, session 22)
+## Status (updated 2026-12-20, session 23)
+
+**Handoff, end of session 23 (REVIEW-2 batches, run in parallel worktrees):**
+- Committed on main, not pushed: batch 1 `caf3a4c` (F1–F3, H1, H3), batch 2 merged (F4–F7, H7), batch 4 merged
+  (H2, H4–H6, I2–I5), reconcile `91c8524` (web 600-set cap only, demo server-set fields as H1, Strict 413,
+  DynamoDB conformance empty-prefix cases back). `pnpm test` green. Batches 1, 2, 4 each had a reviewer; the
+  reconcile commit didn't (small, tested; review if wanted).
+- **Batch 3 (G1–G6, G8; G7 kept as is, the user's call)** was still running at the end, in worktree
+  `.claude/worktrees/agent-a0254701bb29cd86c` (branch `worktree-agent-a0254701bb29cd86c`). Next: check whether it
+  committed (`git -C <worktree> log -1`), merge it (PLAN.md tick conflicts: keep all ticks), `pnpm test`, and
+  review its diff if it wasn't reviewed. If it didn't finish, redo what's left from REVIEW-2.md batch 3.
+- **Before the next push (I2), the user:** (1) `gh api -X PUT repos/AnthonyHurteau/train-track/actions/oidc/customization/sub
+  -F use_default=false -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' -f 'include_claim_keys[]=job_workflow_ref'`,
+  (2) `pnpm --filter infra deploy:github`, (3) push and watch the deploy: `AssumeRoleWithWebIdentity` failing = the
+  subject's form is off (names vs ids in `job_workflow_ref`; the stack's `workflow` prop in `infra/bin/github.ts`);
+  undo = `use_default=true` + redeploy. CI now runs DynamoDB Local: its first real run of `DynamoStore`.
+- Open, minor: `.pnpm-store/` appeared untracked (gitignore it); an old auto-delete log group without retention
+  (delete by hand); account delete reads whole items to get keys (a `pk, sk` projection would be cheaper);
+  `logs_within` costs ~2 queries per chunk (`query_last`'s inclusive BETWEEN); the API is now `log_exists` 409 for
+  another log in the same second (web retries a second later).
+- Then: batch 5 (I1, phase-5 design input), then phase 5.
+
 
 **Start of next session (handoff, end of session 21, a short one):**
 0. Deploy of session 19 went green. Sessions 20–21's commits (up to `1712b73`) were not pushed at the end of
