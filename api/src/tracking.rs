@@ -76,6 +76,10 @@ fn log_time(text: &str) -> Msg {
     Msg::new("log_time", text).with("hours", 6)
 }
 
+fn log_sets() -> Msg {
+    Msg::new("log_sets", format!("a log has at most {MAX_LOG_SETS} sets")).with("max", MAX_LOG_SETS)
+}
+
 impl SessionLog {
     pub fn validate(&self, now: i64) -> Result<(), Msg> {
         if !valid_id(&self.workout_id) {
@@ -87,8 +91,13 @@ impl SessionLog {
         if self.ended_at < self.started_at || self.ended_at - self.started_at > 6 * 3600 {
             return Err(log_time("endedAt must be after startedAt, within 6 hours"));
         }
-        if self.entries.is_empty() || self.entries.len() > 64 {
-            return Err("a log has 1 to 64 entries".into());
+        // no cap of its own past the sets' (each entry has one at least): a workout's 24 blocks × 8 items and
+        // its add-ons log more than any fixed number of entries would allow
+        if self.entries.is_empty() {
+            return Err("a log has at least one entry".into());
+        }
+        if self.entries.len() > MAX_LOG_SETS {
+            return Err(log_sets());
         }
         for e in &self.entries {
             if !valid_id(&e.exercise_id) {
@@ -102,7 +111,7 @@ impl SessionLog {
             }
         }
         if self.entries.iter().map(|e| e.sets.len()).sum::<usize>() > MAX_LOG_SETS {
-            return Err(Msg::new("log_sets", format!("a log has at most {MAX_LOG_SETS} sets")).with("max", MAX_LOG_SETS));
+            return Err(log_sets());
         }
         // a DynamoDB item is at most 400 KB (names included): well under it
         if serde_json::to_vec(self).map_or(true, |b| b.len() > MAX_LOG_BYTES) {
@@ -130,8 +139,13 @@ impl LoggedSet {
         if self.weight_kg.is_some_and(|w| !w.is_finite() || !(0.0..=500.0).contains(&w)) {
             return Err("weight must be 0 to 500 kg".into());
         }
-        if self.plates_per_side.len() > 20 || self.plates_per_side.iter().any(|p| !p.is_finite() || *p <= 0.0 || *p > 50.0) {
-            return Err("plates: at most 20 per side, each up to 50 kg".into());
+        if self.plates_per_side.iter().any(|p| !p.is_finite() || *p <= 0.0 || *p > 50.0) {
+            return Err("plates: each up to 50 kg".into());
+        }
+        // the inventory allows more (100 of each size): a dumbbell loaded past this is refused in words
+        if self.plates_per_side.len() > MAX_PLATES_PER_SIDE {
+            let text = format!("at most {MAX_PLATES_PER_SIDE} plates per side");
+            return Err(Msg::new("log_plates", text).with("max", MAX_PLATES_PER_SIDE));
         }
         if self.fixed && (self.weight_kg.is_none() || !self.plates_per_side.is_empty()) {
             return Err("a fixed dumbbell has a weight and no plates".into());
@@ -154,6 +168,8 @@ pub struct PlateCount {
 }
 
 
+/// Plates on one side of one dumbbell, in a logged set.
+pub const MAX_PLATES_PER_SIDE: usize = 20;
 /// Sets in one log, all entries together (a long session is ~60).
 pub const MAX_LOG_SETS: usize = 600;
 /// One log's JSON (a DynamoDB item is at most 400 KB).

@@ -6,6 +6,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::msg::Msg;
 use crate::store::{now_secs, Cond, StoreError, Update};
 use crate::users;
+use super::Body;
 use crate::AppState;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
@@ -30,7 +31,7 @@ struct LoginBody {
     password: String,
 }
 
-async fn login(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<LoginBody>) -> ApiResult<Response> {
+async fn login(State(state): State<AppState>, headers: HeaderMap, Body(body): Body<LoginBody>) -> ApiResult<Response> {
     if body.username.is_empty() || body.username.len() > 64 || body.password.len() > 256 {
         verify_dummy(&body.password);
         return Err(ApiError::Unauthorized);
@@ -143,7 +144,7 @@ fn wrong_password() -> Msg {
 async fn change_password(
     State(state): State<AppState>,
     user: CurrentUser,
-    Json(body): Json<ChangePasswordBody>,
+    Body(body): Body<ChangePasswordBody>,
 ) -> ApiResult<StatusCode> {
     let n = body.new_password.chars().count();
     if !(12..=256).contains(&n) {

@@ -427,3 +427,37 @@ async fn a_pointer_advanced_meanwhile_isnt_put_back() {
     assert_eq!(Library::new(&store, "ana").rotations().await.unwrap(), after);
     assert_eq!(store.inner.get("USER#ana", "ROT").await.unwrap().unwrap()["rev"], 2);
 }
+
+#[tokio::test]
+async fn a_rotation_saved_from_an_older_page_keeps_the_pointer_moved_meanwhile() {
+    let (store, state) = with_admin().await;
+    train_track_api::library::ensure_program(store.inner.as_ref(), "admin").await.unwrap();
+    let (_, token) = login(&state, PASSWORD).await;
+    let token = token.unwrap();
+    let r = Library::new(store.inner.as_ref(), "admin").rotations().await.unwrap().active().unwrap().clone();
+    let due = r.order[r.pointer].clone();
+    let moved = (r.pointer + 1) % r.order.len();
+    // a session saved on another device moves the rotation on while this rename (opened before it) is written
+    store.before("put", &user_pk("admin"), "ROT", 0, move |s| async move {
+        Library::new(s.as_ref(), "admin").advance_for_log(&due, 1_800_000_000).await.unwrap();
+    });
+    let uri = format!("/api/rotations/{}", r.id);
+    let renamed = json!({"name": "Renamed", "order": r.order});
+    assert_eq!(send(&state, Method::PUT, &uri, Some(renamed), Some(&token)).await.0, StatusCode::OK);
+    assert!(store.fired());
+    let after = Library::new(store.inner.as_ref(), "admin").rotations().await.unwrap();
+    let a = after.rotations.iter().find(|x| x.id == r.id).unwrap();
+    assert_eq!((a.name.as_str(), a.pointer), ("Renamed", moved), "the pointer moved meanwhile stays");
+    // a pointer the user picks still wins
+    let picked = json!({"name": "Renamed", "order": r.order, "pointer": r.pointer});
+    assert_eq!(send(&state, Method::PUT, &uri, Some(picked), Some(&token)).await.0, StatusCode::OK);
+    let after = Library::new(store.inner.as_ref(), "admin").rotations().await.unwrap();
+    assert_eq!(after.rotations.iter().find(|x| x.id == r.id).unwrap().pointer, r.pointer);
+    // a new order without a pointer starts at its first workout
+    let mut order = r.order.clone();
+    order.reverse();
+    let reordered = json!({"name": "Renamed", "order": order});
+    assert_eq!(send(&state, Method::PUT, &uri, Some(reordered), Some(&token)).await.0, StatusCode::OK);
+    let after = Library::new(store.inner.as_ref(), "admin").rotations().await.unwrap();
+    assert_eq!(after.rotations.iter().find(|x| x.id == r.id).unwrap().pointer, 0);
+}

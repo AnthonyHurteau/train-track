@@ -406,6 +406,9 @@ async fn workout_input_is_validated() {
     extra["blocks"][0]["items"][0]["weight"] = json!(10);
     let mut no_blocks = simple_workout();
     no_blocks["blocks"] = json!([]);
+    // an add-on gone (deleted on another device): the words a user gets, as for a rotation's workout
+    let (s, v) = h.call(Method::POST, "/api/workouts", Some(bad_addon.clone())).await;
+    assert_eq!((s, v["reason"].as_str(), v["vars"]["id"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_workout"), Some("ghost")), "{v}");
     for body in [unknown_ex, bad_target, bad_addon, extra, no_blocks] {
         let (s, v) = h.call(Method::POST, "/api/workouts", Some(body.clone())).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{body} → {v}");

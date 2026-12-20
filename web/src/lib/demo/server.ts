@@ -3,15 +3,16 @@
  * from data kept in sessionStorage. Loaded only in demo mode (a chunk of its own, see `lib/demo`).
  *
  * It mirrors the server's behaviour the app relies on (ids and timestamps, built-in exercises with the
- * user's edits on top, in-use guards, the rotation moving on, a repeated session → 409), not every input
- * check: the app's forms check those first. Accounts, passwords and rest alerts are off in the demo.
+ * user's edits on top, in-use guards, the rotation moving on, a repeated session → 409) and its input checks
+ * on what can be saved (unknown fields, limits, the reason a user is given), so the demo refuses what the
+ * API would, whoever sends it. Accounts, passwords and rest alerts are off in the demo.
  */
 import { isAnimationSpec } from '@/animations/validate'
 import { ApiError } from '../api'
 import { DEMO_STATE_KEY, DEMO_USER, endDemo, isEmptyDemo } from '../demo'
 import { LOCALES, locale, type Locale } from '../i18n'
 import { MAX_ROTATION_LENGTH, MAX_ROTATION_NAME, MAX_ROTATIONS } from '../rotations'
-import type { BlockItem, Exercise, PlateInventory, Rotation, Rotations, SessionLog, Tracking, Workout } from '../types'
+import { MUSCLES, type BlockItem, type Exercise, type PlateInventory, type Rotation, type Rotations, type SessionLog, type Tracking, type Workout } from '../types'
 import { catalog, seedRotations, seedWorkouts } from './catalog'
 import { DEMO_INVENTORY, generateHistory } from './history'
 import { rotationsInFrench, workoutsInFrench } from './seed-fr'
@@ -170,13 +171,20 @@ const exerciseOf = (s: DemoState, id: string) => {
 const usesExercise = (w: Workout, id: string) => w.blocks.some((b) => b.items.some((i) => i.exerciseId === id))
 const sortWorkouts = (ws: Workout[]) => ws.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
-/** The server's `BlockItem::validate`, for the part that depends on the exercise's tracking. */
-function fits(i: BlockItem, tracking: Tracking): boolean {
+/** The server's `BlockItem::validate`, for the part that depends on the exercise's tracking: what's wrong, or nothing. */
+function targetError(i: BlockItem, tracking: Tracking): ApiError | undefined {
   const reps = i.repMin !== undefined || i.repMax !== undefined || !!i.toFailure
-  if (tracking === 'time') return !reps && i.durationSec !== undefined
-  if (i.durationSec !== undefined) return !reps
-  return i.toFailure ? i.repMin === undefined && i.repMax === undefined : i.repMin !== undefined && (i.repMax === undefined || i.repMax >= i.repMin)
+  const duration = (d: number) => (d >= 5 && d <= 3600 ? undefined : badRequest('duration must be 5 to 3600 sec', 'duration_range', { min: 5, max: 3600 }))
+  if (tracking === 'time') {
+    if (reps) return badRequest('timed items take a duration, not reps', 'timed_no_reps')
+    return i.durationSec === undefined ? badRequest('duration must be 5 to 3600 sec', 'duration_range', { min: 5, max: 3600 }) : duration(i.durationSec)
+  }
+  if (i.durationSec !== undefined) return reps ? badRequest('give either reps or a duration, not both', 'reps_or_duration') : duration(i.durationSec)
+  const lo = i.repMin, hi = i.repMax
+  const ok = i.toFailure ? lo === undefined && hi === undefined : lo !== undefined && lo >= 1 && lo <= 100 && (hi === undefined || (lo <= hi && hi <= 100))
+  return ok ? undefined : badRequest('reps: give a range 1–100 (min ≤ max) or to-failure', 'reps_range', { max: 100 })
 }
+const fits = (i: BlockItem, tracking: Tracking) => !targetError(i, tracking)
 
 function checkTargets(s: DemoState, id: string, tracking: Tracking) {
   for (const w of s.workouts)
@@ -184,10 +192,52 @@ function checkTargets(s: DemoState, id: string, tracking: Tracking) {
       if (i.exerciseId === id && !fits(i, tracking)) throw badRequest(`used in “${w.name}” with an incompatible target`, 'incompatible_target', { workout: w.name })
 }
 
-/** What the server keeps of an exercise body (server-owned fields dropped, defaults filled in). */
-function exerciseBody(input: Partial<Exercise>): Exercise {
-  if (!input.name?.trim()) throw textLength('name', 1, 80)
-  if (!input.muscles?.main?.length || !input.tracking || !input.equipment) throw badRequest('missing fields')
+/** The API's `text` (model.rs): trimmed at least `min` characters, at most `max`, no control characters but newlines. */
+function text(field: string, value: unknown, min: number, max: number) {
+  if (typeof value !== 'string') throw badRequest(`${field} must be text`)
+  if ([...value.trim()].length < min || chars(value) > max) {
+    throw min > 0 ? textLength(field, min, max) : badRequest(`${field} must be at most ${max} characters`, 'text_max', { field, max })
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(value)) throw badRequest(`${field} contains control characters`, 'text_control', { field })
+}
+/** A serde enum: one of `values`. */
+function oneOf(what: string, v: unknown, values: readonly string[]) {
+  if (typeof v !== 'string' || !values.includes(v)) throw badRequest(`unknown variant \`${String(v)}\` for ${what}`)
+}
+const unique = (list: unknown[]) => new Set(list).size === list.length
+
+/** Fields the server sets itself: sent back as read (an MCP client echoing a GET), they're accepted and ignored. */
+const SERVER_SET = ['id', 'createdAt', 'updatedAt', 'builtIn', 'edited', 'fr']
+/** As the API's `Strict` today: `builtIn`/`edited` only as `true`, `fr` only as an object (their defaults vanish when
+ * it re-serializes the body, so they read as unknown fields: REVIEW-2.md H1). */
+function serverSetAsRead(b: Record<string, unknown>) {
+  for (const k of ['builtIn', 'edited'] as const) if (k in b && b[k] !== true) throw badRequest(`unknown field \`${k}\``)
+  if ('fr' in b && !isObject(b.fr)) throw badRequest('unknown field `fr`')
+}
+
+/** What the server keeps of an exercise body (server-owned fields dropped, defaults filled in): its serde types
+ * and `Exercise::validate`. */
+function exerciseBody(raw: unknown): Exercise {
+  const input = known(raw, [...SERVER_SET, 'name', 'description', 'cues', 'muscles', 'tracking', 'perSide', 'equipment', 'animation', 'status']) as Partial<Exercise>
+  serverSetAsRead(input as Record<string, unknown>)
+  if (input.name === undefined || input.muscles === undefined || input.tracking === undefined || input.equipment === undefined) throw badRequest('missing fields')
+  const muscles = known(input.muscles, ['main', 'helps'], 'muscles') as Partial<Exercise['muscles']>
+  const main = muscles.main, helps = muscles.helps ?? []
+  if (!Array.isArray(main) || !Array.isArray(helps)) throw badRequest('muscles are lists')
+  for (const m of [...main, ...helps]) oneOf('muscle', m, MUSCLES)
+  oneOf('tracking', input.tracking, ['reps', 'time'])
+  oneOf('equipment', input.equipment, ['dumbbell', 'bodyweight', 'bike', 'gripper'])
+  if (input.status !== undefined) oneOf('status', input.status, ['active', 'draft'])
+  if (input.perSide !== undefined && typeof input.perSide !== 'boolean') throw badRequest('perSide must be true or false')
+  const cues = input.cues ?? []
+  if (!Array.isArray(cues)) throw badRequest('cues are a list')
+  text('name', input.name, 1, 80)
+  text('description', input.description ?? '', 0, 600)
+  if (cues.length > 8) throw badRequest('at most 8 cues', 'cues_count', { max: 8 })
+  for (const c of cues) text('cue', c, 1, 140)
+  if (!main.length || main.length > 6 || helps.length > 6) throw badRequest('muscles: 1 to 6 main, at most 6 helpers', 'muscles_count', { max: 6 })
+  if (!unique(main) || !unique(helps) || main.some((m) => helps.includes(m))) throw badRequest('muscles: each muscle at most once', 'muscles_twice')
   if (input.animation != null && new TextEncoder().encode(JSON.stringify(input.animation)).length > 64 * 1024) throw badRequest('animation is too large', 'animation_large')
   if (input.animation != null && !isAnimationSpec(input.animation)) {
     throw badRequest("animation isn't a spec the app can draw (see AnimationSpec in web/src/lib/rig.ts)", 'animation_invalid')
@@ -196,8 +246,8 @@ function exerciseBody(input: Partial<Exercise>): Exercise {
     id: '',
     name: input.name,
     description: input.description ?? '',
-    cues: input.cues ?? [],
-    muscles: { main: input.muscles.main, helps: input.muscles.helps ?? [] },
+    cues,
+    muscles: { main, helps },
     tracking: input.tracking,
     perSide: !!input.perSide,
     equipment: input.equipment,
@@ -208,18 +258,66 @@ function exerciseBody(input: Partial<Exercise>): Exercise {
   }
 }
 
-function workoutBody(s: DemoState, input: Partial<Workout>): Omit<Workout, 'id' | 'createdAt' | 'updatedAt'> {
-  if (!input.key?.trim()) throw textLength('key', 1, 3)
-  if (!input.name?.trim()) throw textLength('name', 1, 80)
-  if (!Array.isArray(input.blocks) || !input.blocks.length) throw badRequest('a workout has 1 to 24 blocks', 'blocks_count', { max: 24 })
-  const tracking = new Map(exercises(s).map((e) => [e.id, e.tracking]))
-  for (const i of input.blocks.flatMap((b) => b.items)) {
-    const t = tracking.get(i.exerciseId)
-    if (!t) throw unknownExercise(i.exerciseId)
-    if (!fits(i, t)) throw badRequest('a target does not fit its exercise')
+/** `Workout::validate` (with its serde types), then the add-ons against the library; `id`: the workout's own. */
+function workoutBody(s: DemoState, raw: unknown, id = ''): Omit<Workout, 'id' | 'createdAt' | 'updatedAt'> {
+  const input = known(raw, ['id', 'createdAt', 'updatedAt', 'key', 'name', 'focus', 'notes', 'blocks', 'addons', 'status']) as Partial<Workout>
+  if (input.key === undefined || input.name === undefined || input.blocks === undefined) throw badRequest('missing fields')
+  if (!Array.isArray(input.blocks)) throw badRequest('blocks are a list')
+  const addons = input.addons ?? []
+  if (!Array.isArray(addons) || addons.some((a) => typeof a !== 'string')) throw badRequest('addons are a list of ids')
+  if (input.status !== undefined) oneOf('status', input.status, ['active', 'draft'])
+  // the serde part first (types, unknown fields), as the API parses before it validates
+  for (const b of input.blocks) {
+    const block = known(b, ['kind', 'rounds', 'restSec', 'restAfterSec', 'items'], 'a block')
+    oneOf('kind', block.kind, ['warmup', 'main', 'finisher'])
+    if (!uint(block.rounds, 255)) throw badRequest('rounds must be a whole number')
+    if (block.restSec !== undefined && !uint(block.restSec, 65535)) throw badRequest('restSec must be a whole number')
+    if (block.restAfterSec != null && !uint(block.restAfterSec, 65535)) throw badRequest('restAfterSec must be a whole number')
+    if (!Array.isArray(block.items)) throw badRequest('items are a list')
+    for (const it of block.items) {
+      const item = known(it, ['exerciseId', 'repMin', 'repMax', 'toFailure', 'durationSec', 'tempo', 'restSec', 'note'], 'an item')
+      if (typeof item.exerciseId !== 'string') throw badRequest('exerciseId must be text')
+      for (const k of ['repMin', 'repMax', 'durationSec', 'restSec']) if (item[k] != null && !uint(item[k], 65535)) throw badRequest(`${k} must be a whole number`)
+      if (item.toFailure !== undefined && typeof item.toFailure !== 'boolean') throw badRequest('toFailure must be true or false')
+      if (item.note !== undefined && typeof item.note !== 'string') throw badRequest('note must be text')
+      if (item.tempo != null) {
+        const tempo = known(item.tempo, ['down', 'pauseBottom', 'up', 'pauseTop'], 'a tempo')
+        for (const k of ['down', 'pauseBottom', 'up', 'pauseTop']) if (!uint(tempo[k], 255)) throw badRequest(`tempo ${k} must be a whole number`)
+      }
+    }
   }
-  for (const a of input.addons ?? []) if (!s.workouts.some((w) => w.id === a)) throw badRequest(`unknown addon workout '${a}'`)
-  return { key: input.key, name: input.name, focus: input.focus ?? '', notes: input.notes ?? '', blocks: input.blocks, addons: input.addons ?? [], status: input.status ?? 'active' }
+  text('key', input.key, 1, 3)
+  text('name', input.name, 1, 80)
+  text('focus', input.focus ?? '', 0, 120)
+  text('notes', input.notes ?? '', 0, 2000)
+  if (!input.blocks.length || input.blocks.length > 24) throw badRequest('a workout has 1 to 24 blocks', 'blocks_count', { max: 24 })
+  const tracking = new Map(exercises(s).map((e) => [e.id, e.tracking]))
+  // `in_block`: the block's number (1-based) with the words
+  const at = (n: number, e: ApiError) => new ApiError(400, 'bad_request', `block ${n}: ${e.message}`, undefined, e.reason, { ...e.vars, block: n })
+  input.blocks.forEach((b, i) => {
+    const n = i + 1
+    if (b.rounds < 1 || b.rounds > 20) throw at(n, badRequest('rounds must be 1 to 20', 'rounds_range', { max: 20 }))
+    if ((b.restSec ?? 0) > 600 || (b.restAfterSec ?? 0) > 600) throw at(n, badRequest('rest must be at most 600 sec', 'rest_max', { max: 600 }))
+    if (!b.items.length || b.items.length > 8) throw at(n, badRequest('1 to 8 exercises', 'block_items', { max: 8 }))
+    for (const item of b.items) {
+      const t = tracking.get(item.exerciseId)
+      if (!t) throw at(n, unknownExercise(item.exerciseId))
+      try {
+        text('note', item.note ?? '', 0, 140)
+      } catch (e) {
+        throw at(n, e as ApiError)
+      }
+      if ((item.restSec ?? 0) > 600) throw at(n, badRequest('item rest must be at most 600 sec', 'rest_max', { max: 600 }))
+      const tempo = item.tempo
+      if (tempo && [tempo.down, tempo.pauseBottom, tempo.up, tempo.pauseTop].some((x) => x > 10)) throw at(n, badRequest('tempo phases must be 0 to 10 sec', 'tempo_max', { max: 10 }))
+      const wrong = targetError(item, t)
+      if (wrong) throw at(n, wrong)
+    }
+  })
+  if (addons.length > 4 || addons.some((a) => !validId(a) || a === id)) throw badRequest('addons: at most 4 other workouts', 'addons_count', { max: 4 })
+  // gone (deleted on another device): the words a user gets for a rotation's workout too
+  for (const a of addons) if (!s.workouts.some((w) => w.id === a)) throw badRequest(`unknown workout '${a}'`, 'unknown_workout', { id: a })
+  return { key: input.key, name: input.name, focus: input.focus ?? '', notes: input.notes ?? '', blocks: input.blocks, addons, status: input.status ?? 'active' }
 }
 
 // ── Input checks, as the API's (serde types, `Strict` bodies, the `validate` methods) ──────────────────
@@ -253,7 +351,8 @@ function checkLog(b: unknown): SessionLog {
   if ((started as number) < EARLIEST || (started as number) > now() + 300) throw badRequest('startedAt is out of range', 'log_time', { hours: 6 })
   if ((ended as number) < (started as number) || (ended as number) - (started as number) > 6 * 3600) throw badRequest('endedAt must be after startedAt, within 6 hours', 'log_time', { hours: 6 })
   const entries = log.entries
-  if (!Array.isArray(entries) || !entries.length || entries.length > 64) throw badRequest('a log has 1 to 64 entries')
+  if (!Array.isArray(entries) || !entries.length) throw badRequest('a log has at least one entry')
+  if (entries.length > MAX_LOG_SETS) throw badRequest(`a log has at most ${MAX_LOG_SETS} sets`, 'log_sets', { max: MAX_LOG_SETS })
   for (const raw of entries) {
     const e = known(raw, ['exerciseId', 'block', 'sets'], 'an entry')
     if (!validId(e.exerciseId)) throw badRequest('bad exercise id')
@@ -272,8 +371,8 @@ function checkSet(raw: unknown) {
   const w = x.weightKg
   if (has('weightKg') && !(typeof w === 'number' && Number.isFinite(w) && w >= 0 && w <= 500)) throw badRequest('weight must be 0 to 500 kg')
   const plates = x.platesPerSide ?? []
-  if (!Array.isArray(plates) || plates.length > 20 || plates.some((p) => !(typeof p === 'number' && Number.isFinite(p) && p > 0 && p <= 50)))
-    throw badRequest('plates: at most 20 per side, each up to 50 kg')
+  if (!Array.isArray(plates) || plates.some((p) => !(typeof p === 'number' && Number.isFinite(p) && p > 0 && p <= 50))) throw badRequest('plates: each up to 50 kg')
+  if (plates.length > 20) throw badRequest('at most 20 plates per side', 'log_plates', { max: 20 })
   if (has('fixed') && typeof x.fixed !== 'boolean') throw badRequest('fixed must be true or false')
   if (x.fixed && (!has('weightKg') || plates.length)) throw badRequest('a fixed dumbbell has a weight and no plates')
   if (has('difficulty') && !(uint(x.difficulty, 255) && (x.difficulty as number) <= 5)) throw badRequest('difficulty must be 0 to 5')
@@ -317,11 +416,14 @@ function putRotation(s: DemoState, id: string, body: unknown): Rotations {
   if (!Array.isArray(order) || !order.length || order.length > MAX_ROTATION_LENGTH) throw badRequest(`rotation needs 1 to ${MAX_ROTATION_LENGTH} entries`, 'rotation_entries', { max: MAX_ROTATION_LENGTH })
   const bad = order.find((w) => !s.workouts.some((x) => x.id === w))
   if (bad !== undefined) throw badRequest(`unknown workout '${bad}'`, 'unknown_workout', { id: bad })
-  const pointer = input.pointer ?? 0
-  if (!Number.isInteger(pointer) || pointer < 0 || pointer >= order.length) throw badRequest('pointer is out of range')
+  const sent = input.pointer
+  if (sent !== undefined && (!Number.isInteger(sent) || sent < 0 || sent >= order.length)) throw badRequest('pointer is out of range')
   if (input.active !== undefined && typeof input.active !== 'boolean') throw badRequest('active must be true or false')
   const set = s.rotations
   const existing = set.rotations.findIndex((r) => r.id === id)
+  // left out: the stored pointer stays if the order is the same (a session may have moved it on meanwhile)
+  const stored = set.rotations[existing]
+  const pointer = sent ?? (stored && stored.order.join() === order.join() ? stored.pointer : 0)
   if (existing < 0 && set.rotations.length >= MAX_ROTATIONS) throw badRequest(`at most ${MAX_ROTATIONS} rotations`, 'rotations_count', { max: MAX_ROTATIONS })
   const r: Rotation = { id, name, order, pointer }
   if (input.active || !set.rotations.some((x) => x.id === set.active)) set.active = id
@@ -434,7 +536,7 @@ on('PUT', '/workouts/:id', (s, [, id], b) => {
   const old = s.workouts.find((w) => w.id === id)
   if (!old) throw notFound()
   checkBase(b, old.updatedAt)
-  const w: Workout = { id: id!, ...workoutBody(s, b), createdAt: old.createdAt, updatedAt: nextVersion(old.updatedAt) }
+  const w: Workout = { id: id!, ...workoutBody(s, b, id), createdAt: old.createdAt, updatedAt: nextVersion(old.updatedAt) }
   withinBudget(s, { workout: w, replacing: id! })
   s.workouts = sortWorkouts(s.workouts.map((x) => (x.id === id ? w : x)))
   return w

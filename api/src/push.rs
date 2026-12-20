@@ -165,7 +165,8 @@ impl Subscription {
             return Err("endpoint must be a plain https URL".into());
         }
         if !url.host_str().is_some_and(known_push_host) {
-            return Err("endpoint is not a known push service".into());
+            // another browser's push service (one this API doesn't send to): the user is told alerts can't work there
+            return Err(Msg::new("push_service", "endpoint is not a known push service"));
         }
         let key = B64.decode(&self.keys.p256dh).map_err(|_| "p256dh is not base64url".to_string())?;
         if key.len() != 65 || PublicKey::from_sec1_bytes(&key).is_err() {

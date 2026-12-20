@@ -36,11 +36,15 @@ watch(open, (o) => {
   const r = editing.value
   entries.value = (r?.order ?? []).map((id) => ({ id }))
   pointer.value = r?.pointer ?? 0
+  opened = r ? { order: [...r.order], pointer: r.pointer } : null
   name.value = r?.name ?? newRotationName(lib.rotations)
   makeActive.value = false
   confirming.value = false
   error.value = ''
 })
+
+/** The rotation as this sheet opened it: its pointer is sent only if the user moved it (or the order). */
+let opened: { order: string[]; pointer: number } | null = null
 
 const nextEntry = computed(() => entries.value[pointer.value])
 
@@ -78,7 +82,10 @@ async function run(call: () => Promise<void>) {
 const cleanedName = computed(() => cleanName(name.value))
 function save() {
   const id = editing.value?.id ?? newRotationId(lib.rotations)
-  const r = { id, name: cleanedName.value, order: entries.value.map((e) => e.id), pointer: pointer.value }
+  const order = entries.value.map((e) => e.id)
+  // left out when untouched: a session saved meanwhile (another device) may have moved it on, and stays
+  const untouched = opened && opened.pointer === pointer.value && opened.order.join() === order.join()
+  const r = { id, name: cleanedName.value, order, ...(untouched ? {} : { pointer: pointer.value }) }
   return run(() => lib.saveRotation(r, makeActive.value))
 }
 /** Delete asks first, in place. */

@@ -3,7 +3,7 @@
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::{built_in, Library};
-use crate::model::{rotations_max, valid_id, Exercise, Rotation, Rotations, Workout, LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_ROTATIONS, MAX_WORKOUTS};
+use crate::model::{rotations_max, unknown_workout, valid_id, Exercise, Rotation, Rotations, Workout, LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_ROTATIONS, MAX_WORKOUTS};
 use crate::msg::Msg;
 use crate::store::{now_secs, PutMode};
 use crate::AppState;
@@ -286,7 +286,8 @@ async fn validate_workout(lib: &Library<'_>, w: &Workout) -> ApiResult<()> {
     w.validate(|id| tracking.get(id).copied()).map_err(ApiError::BadRequest)?;
     for a in &w.addons {
         if lib.workout(a).await?.is_none() {
-            return Err(ApiError::BadRequest(format!("unknown addon workout '{a}'").into()));
+            // gone (deleted on another device): the words a user gets for a rotation's workout too
+            return Err(ApiError::BadRequest(unknown_workout(a)));
         }
     }
     Ok(())
@@ -355,8 +356,10 @@ async fn get_rotations(State(s): State<AppState>, user: CurrentUser) -> ApiResul
 struct RotationInput {
     name: String,
     order: Vec<String>,
-    #[serde(default)]
-    pointer: usize,
+    /// Sent when the user picks the next workout or the order changes. Left out: the stored pointer stays (a
+    /// page opened before a session moved it on can't put it back), or the first workout of a new order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pointer: Option<usize>,
     #[serde(default)]
     active: bool,
 }
@@ -372,14 +375,20 @@ async fn put_rotation(
     check_id(&id)?;
     let lib = Library::new(s.store.as_ref(), &user.username);
     let workouts = lib.workouts().await?;
-    let r = Rotation { id, name: input.name, order: input.order, pointer: input.pointer };
+    let r = Rotation { id, name: input.name, order: input.order, pointer: input.pointer.unwrap_or(0) };
     r.validate(|w| workouts.iter().any(|x| x.id == w)).map_err(ApiError::BadRequest)?;
     let set = lib
         .change_rotations(|set| {
             if set.rotations.len() >= MAX_ROTATIONS && !set.rotations.iter().any(|x| x.id == r.id) {
                 return Err(ApiError::BadRequest(rotations_max()));
             }
-            set.upsert(r.clone(), input.active);
+            let mut r = r.clone();
+            if input.pointer.is_none() {
+                // read again on each try: the pointer as stored now, if the order is the same
+                let kept = set.rotations.iter().find(|x| x.id == r.id && x.order == r.order).map(|x| x.pointer);
+                r.pointer = kept.unwrap_or(0);
+            }
+            set.upsert(r, input.active);
             Ok(true)
         })
         .await?;

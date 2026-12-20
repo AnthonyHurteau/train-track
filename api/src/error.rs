@@ -33,6 +33,9 @@ pub enum ApiError {
     /// The account's password must be changed (a new account, or reset by an admin) before anything else.
     #[error("change your password first")]
     PasswordChangeRequired,
+    /// A body past the API's limit (`routes::MAX_BODY_BYTES`).
+    #[error("request body is too large")]
+    TooLarge,
     #[error("too many attempts")]
     TooManyAttempts { retry_after: i64 },
     #[error(transparent)]
@@ -65,6 +68,7 @@ impl IntoResponse for ApiError {
             ApiError::Disabled => (StatusCode::FORBIDDEN, "account_disabled", self.to_string()),
             ApiError::PasswordChangeRequired => (StatusCode::FORBIDDEN, "password_change_required", self.to_string()),
             ApiError::InUse(m) => (StatusCode::CONFLICT, "in_use", m.to_string()),
+            ApiError::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "too_large", self.to_string()),
             ApiError::TooManyAttempts { .. } => {
                 (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts", self.to_string())
             }

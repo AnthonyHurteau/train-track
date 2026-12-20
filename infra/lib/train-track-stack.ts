@@ -1,7 +1,7 @@
 import { createECDH } from 'node:crypto'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
+import { ArnFormat, CfnOutput, CfnResource, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
 import type { Construct } from 'constructs'
 import * as budgets from 'aws-cdk-lib/aws-budgets'
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront'
@@ -265,7 +265,14 @@ export class TrainTrackStack extends Stack {
     // - everything else (index.html, sw.js, the manifest, icons, theme-init.js) keeps its name across
     //   deploys: `no-cache` makes browsers revalidate on every load, and the deploy invalidates them at
     //   the edge (the job waits for it), so a new version is live the moment the deploy is green.
+    // - sw.js goes last, on its own: a worker fetched mid-deploy must not precache the old index.html under
+    //   the new build's name (an offline launch would load a shell whose chunks aren't cached).
+    // The upload function (one for all three) logs to a group that keeps a month, as the functions' do.
     const site = s3deploy.Source.asset(props.siteAssetPath ?? path.join(root, 'web/dist'))
+    const deployLogs = new logs.LogGroup(this, 'DeployLogs', {
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    })
     const hashedAssets = new s3deploy.BucketDeployment(this, 'DeployAssets', {
       sources: [site],
       destinationBucket: siteBucket,
@@ -274,17 +281,45 @@ export class TrainTrackStack extends Stack {
       prune: false,
       cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')],
       memoryLimit: 256,
+      logGroup: deployLogs,
     })
     const shell = new s3deploy.BucketDeployment(this, 'DeploySite', {
       sources: [site],
       destinationBucket: siteBucket,
-      exclude: ['assets/*'], // also keeps prune off them
+      exclude: ['assets/*', 'sw.js'], // also keeps prune off them
       cacheControl: [s3deploy.CacheControl.noCache()],
       distribution,
       distributionPaths: ['/*'], // one wildcard = one billed path (first 1,000 a month are free)
       memoryLimit: 256,
+      logGroup: deployLogs,
     })
     shell.node.addDependency(hashedAssets) // the new index.html only goes live once its assets are there
+    const worker = new s3deploy.BucketDeployment(this, 'DeployWorker', {
+      sources: [site],
+      destinationBucket: siteBucket,
+      exclude: ['*'],
+      include: ['sw.js'],
+      prune: false,
+      cacheControl: [s3deploy.CacheControl.noCache()],
+      distribution,
+      distributionPaths: ['/sw.js'], // a worker fetched between the shell's invalidation and this upload
+      memoryLimit: 256,
+      logGroup: deployLogs,
+    })
+    worker.node.addDependency(shell) // the new worker precaches the new shell, never the old one
+    // The API first: a new shell may call a new route; an old shell (still open, or cached by the worker)
+    // works with the new API.
+    shell.node.addDependency(fn)
+    if (pushFn) shell.node.addDependency(pushFn)
+
+    // The bucket's auto-delete handler (a CDK provider, not a lambda.Function): its logs keep a month too.
+    const autoDelete = this.node.tryFindChild('Custom::S3AutoDeleteObjectsCustomResourceProvider')?.node.tryFindChild('Handler')
+    if (!(autoDelete instanceof CfnResource)) throw new Error('the auto-delete provider moved: give its handler a log group')
+    const autoDeleteLogs = new logs.LogGroup(this, 'AutoDeleteLogs', {
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    })
+    autoDelete.addPropertyOverride('LoggingConfig', { LogGroup: autoDeleteLogs.logGroupName })
 
     // VAPID `sub`: who push services can reach about these pushes; the app's own address.
     pushFn?.addEnvironment('PUSH_SUBJECT', `https://${distribution.distributionDomainName}`)

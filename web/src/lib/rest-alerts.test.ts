@@ -152,6 +152,17 @@ describe('the device subscription', () => {
     expect(alertsOn.value).toBe(false)
   })
 
+  it('a subscription the server refuses (a push service it doesn\'t send to) is dropped: nothing reads as "on"', async () => {
+    vi.resetModules()
+    const { enableAlerts, alertsOn } = await import('./rest-alerts')
+    const sub = device()
+    mockFetch({ status: 200, body: { publicKey: KEY } }, { status: 400, body: { error: 'bad_request', message: 'x', reason: 'push_service', vars: {} } })
+    await expect(enableAlerts('ana')).rejects.toMatchObject({ reason: 'push_service' })
+    expect(sub.unsubscribe).toHaveBeenCalledOnce()
+    expect(alertsOn.value).toBe(false)
+    expect(localStorage.getItem('tt.push-user')).toBeNull()
+  })
+
   it("keeps the subscription when the server can't be asked (offline, an error), and tries again later", async () => {
     const { enableAlerts } = await import('./rest-alerts')
     const sub = device()

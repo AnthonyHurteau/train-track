@@ -3,6 +3,7 @@
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::users;
+use super::Body;
 use crate::AppState;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -55,7 +56,7 @@ struct CreateBody {
     admin: bool,
 }
 
-async fn create(State(state): State<AppState>, _admin: AdminUser, Json(body): Json<CreateBody>) -> ApiResult<(StatusCode, Json<Value>)> {
+async fn create(State(state): State<AppState>, _admin: AdminUser, Body(body): Body<CreateBody>) -> ApiResult<(StatusCode, Json<Value>)> {
     if body.username.len() > 64 {
         return Err(ApiError::BadRequest(users::bad_username()));
     }
@@ -79,7 +80,7 @@ async fn update(
     State(state): State<AppState>,
     AdminUser(me): AdminUser,
     Path(username): Path<String>,
-    Json(body): Json<UpdateBody>,
+    Body(body): Body<UpdateBody>,
 ) -> ApiResult<Json<users::UserView>> {
     if body.admin.is_none() && body.disabled.is_none() {
         return Err(ApiError::BadRequest("nothing to change".into()));

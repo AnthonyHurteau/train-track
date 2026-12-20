@@ -21,6 +21,8 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
   Outside the Claude Code sandbox (Chrome, a local port). Screens: `SCREENS` in `web/scripts/ui-check.mjs`.
 - While iterating on web code run `pnpm --filter web exec vitest run` (seconds); the full `pnpm test` before a commit.
 - `cd infra && CDK_DEFAULT_ACCOUNT=123456789012 ADMIN_USERNAME=admin npx cdk synth -q` — synth without an AWS account
+- `cd api && DYNAMODB_ENDPOINT=http://localhost:8000 cargo test --features aws --test store_conformance` — `DynamoStore`
+  against DynamoDB Local (CI runs it as a service container; without the variable those cases are skipped)
 
 ## Rules
 - Run `pnpm test` before every push; all tests must pass. Don't push on a red run.
@@ -42,7 +44,9 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - Infra cost target: under $0.05/month. Nothing with a fixed monthly fee (SSM advanced params, Secrets
   Manager, KMS CMKs, NAT, alarms beyond the free 10, provisioned capacity, WAF). Reset all local data by deleting `.data/`.
 - Deploys: GitHub Actions (`.github/workflows/deploy.yml`) on push to main, via OIDC into the role from the
-  `TrainTrackGitHub` stack (`infra/bin/github.ts`, `pnpm --filter infra deploy:github`, deployed once by hand).
+  `TrainTrackGitHub` stack (`infra/bin/github.ts`, `pnpm --filter infra deploy:github`, deployed once by hand). The role
+  trusts only `deploy.yml`'s job on main: the repo's OIDC subject is customized (`repo`, `context`, `job_workflow_ref`;
+  see `deploySubject` in `infra/lib/github-deploy-stack.ts`).
   Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `VAPID_PRIVATE_KEY` (rest alerts;
   `pnpm set-vapid-key`, once: a new key drops every device's subscription; absent = no alerts, no worker), `BUDGET_EMAIL` (optional: the
   monthly cost alert's address, an AWS Budget over $1; absent = no budget). AWS credentials are hidden from Claude's sandbox:

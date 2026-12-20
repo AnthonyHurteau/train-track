@@ -11,6 +11,11 @@ export interface GitHubDeployStackProps extends StackProps {
   repo: string
   /** The only branch whose workflows may assume the role. */
   branch?: string
+  /**
+   * The one workflow file whose jobs may assume the role (`job_workflow_ref`), as `owner/name/<path>`. Default:
+   * `<repo without its @ids>/.github/workflows/deploy.yml`.
+   */
+  workflow?: string
   /** CDK bootstrap qualifier (the default unless bootstrapped with `--qualifier`). */
   qualifier?: string
   /** Reuse an OIDC provider for GitHub that already exists in the account (one per account). */
@@ -18,8 +23,21 @@ export interface GitHubDeployStackProps extends StackProps {
 }
 
 /**
+ * The OIDC subject the role trusts: the deploy workflow's jobs on `branch`, nothing else. Needs the
+ * repository's subject customized (once, by the owner) to these claims, in this order:
+ * `gh api -X PUT repos/<owner>/<name>/actions/oidc/customization/sub -F use_default=false
+ *  -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' -f 'include_claim_keys[]=job_workflow_ref'`.
+ * The default subject (`repo:…:ref:refs/heads/main`) is the same for every workflow run on main: a workflow
+ * started by an issue comment, `pull_request_target`, `workflow_run` or a schedule could assume the role.
+ */
+export function deploySubject(repo: string, branch: string, workflow: string): string {
+  const ref = `refs/heads/${branch}`
+  return `repo:${repo}:ref:${ref}:job_workflow_ref:${workflow}@${ref}`
+}
+
+/**
  * Lets GitHub Actions deploy without stored AWS keys: GitHub's OIDC provider, and a role that only
- * workflows on `branch` of `repo` can assume. The role assumes the CDK bootstrap roles (deploy, publish
+ * the deploy workflow's jobs on `branch` of `repo` can assume (`deploySubject`). The role assumes the CDK bootstrap roles (deploy, publish
  * assets, look up), which hold the deploy permissions. Besides that it may only run `cdk gc` on S3, which
  * uses the caller's own credentials: read the stacks' templates, and tag and delete objects in the
  * bootstrap asset bucket. Deployed once by hand (`pnpm --filter infra deploy:github`); the workflow then
@@ -32,6 +50,7 @@ export class GitHubDeployStack extends Stack {
     super(scope, id, props)
     const branch = props.branch ?? 'main'
     const qualifier = props.qualifier ?? 'hnb659fds'
+    const workflow = props.workflow ?? `${props.repo.replace(/@\d+/g, '')}/.github/workflows/deploy.yml`
 
     const provider = props.existingProviderArn
       ? iam.OpenIdConnectProvider.fromOpenIdConnectProviderArn(this, 'GitHubOidc', props.existingProviderArn)
@@ -42,12 +61,12 @@ export class GitHubDeployStack extends Stack {
 
     this.role = new iam.Role(this, 'DeployRole', {
       roleName: 'train-track-github-deploy',
-      description: `GitHub Actions deploys of ${props.repo} (${branch} only)`,
+      description: `GitHub Actions deploys of ${props.repo} (${workflow} on ${branch} only)`,
       maxSessionDuration: Duration.hours(1),
       assumedBy: new iam.WebIdentityPrincipal(provider.openIdConnectProviderArn, {
         StringEquals: {
           'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-          'token.actions.githubusercontent.com:sub': `repo:${props.repo}:ref:refs/heads/${branch}`,
+          'token.actions.githubusercontent.com:sub': deploySubject(props.repo, branch, workflow),
         },
       }),
     })

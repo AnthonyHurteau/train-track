@@ -49,7 +49,17 @@ describe('RotationSheet', () => {
     const calls = mockFetch({ status: 200, body: rotations(['w1', 'w2'], 1) })
     await click(buttonWith(dialog(), 'Save'))
     await vi.waitFor(() => expect(calls).toHaveLength(1))
-    expect(lastCall(calls)).toEqual({ what: 'PUT /api/rotations/main', body: { name: 'Strength', order: ['w1', 'w2'], pointer: 1 } })
+    // the pointer untouched is left out: a session saved meanwhile on another device may have moved it on
+    expect(lastCall(calls)).toEqual({ what: 'PUT /api/rotations/main', body: { name: 'Strength', order: ['w1', 'w2'] } })
+  })
+
+  it('sends the pointer when the user picks the next workout', async () => {
+    const { dialog } = await open('main')
+    await click(buttonWith(dialog(), 'Push'))
+    const calls = mockFetch({ status: 200, body: rotations(['w1', 'w2'], 0) })
+    await click(buttonWith(dialog(), 'Save'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    expect(lastCall(calls).body).toEqual({ name: 'Main', order: ['w1', 'w2'], pointer: 0 })
   })
 
   it('a new one: numbered name, added after the others, made active when asked', async () => {

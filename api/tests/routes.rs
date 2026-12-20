@@ -140,9 +140,23 @@ async fn csrf_guard_blocks_mutations_without_header() {
 #[tokio::test]
 async fn oversized_body_is_rejected() {
     let h = Harness::new().await;
-    let big = json!({"username": "admin", "password": "x".repeat(300 * 1024)});
+    let big = json!({"username": "admin", "password": "x".repeat(600 * 1024)});
     let res = h.send(req(Method::POST, "/api/auth/login", None, Some(big))).await;
     assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "application/json");
+    assert_eq!(json_body(res).await["error"], "too_large", "our JSON, not the limit's plain text");
+    // said up front (Content-Length): refused before it's read, in our JSON too
+    let body = json!({"username": "admin", "password": "x".repeat(600 * 1024)}).to_string();
+    let r = Request::post("/api/auth/login")
+        .header("x-requested-with", "train-track")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_LENGTH, body.len())
+        .body(Body::from(body))
+        .unwrap();
+    let res = h.send(r).await;
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(json_body(res).await["error"], "too_large");
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────
@@ -163,15 +177,52 @@ async fn bad_login_bodies_are_rejected() {
             .body(body)
             .unwrap();
         let res = h.send(r).await;
-        assert!(res.status().is_client_error(), "got {}", res.status());
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         assert!(res.headers().get(header::SET_COOKIE).is_none());
+        let v = json_body(res).await;
+        assert_eq!((v["error"].as_str(), v["reason"].as_str()), (Some("bad_request"), Some("invalid")), "{v}");
     }
-    // Missing content type.
+    // Missing content type: our JSON too.
     let r = Request::post("/api/auth/login")
         .header("x-requested-with", "train-track")
         .body(Body::from(json!({"username": "admin", "password": PASSWORD}).to_string()))
         .unwrap();
-    assert_eq!(h.send(r).await.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let res = h.send(r).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json_body(res).await["reason"], "invalid");
+}
+
+/// Every body the API reads answers a malformed one with its JSON error (`error` + `reason`), never
+/// axum's plain-text 400/415/422.
+#[tokio::test]
+async fn malformed_bodies_get_json_errors_everywhere() {
+    let h = Harness::new().await;
+    let token = h.token().await;
+    let mut p = h.profile().await;
+    p.insert("mustChangePassword".into(), json!(false));
+    h.store.put(p, PutMode::Overwrite).await.unwrap();
+    for (m, uri) in [
+        (Method::POST, "/api/auth/password"),
+        (Method::POST, "/api/admin/users"),
+        (Method::PATCH, "/api/admin/users/someone"),
+        (Method::PUT, "/api/preferences"),
+        (Method::POST, "/api/logs"),
+    ] {
+        for body in [Body::from("not json"), Body::from(json!({"what": 1}).to_string()), Body::from("[]")] {
+            let r = Request::builder()
+                .method(m.clone())
+                .uri(uri)
+                .header("x-requested-with", "train-track")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, format!("{COOKIE}={token}"))
+                .body(body)
+                .unwrap();
+            let res = h.send(r).await;
+            let status = res.status();
+            let v = json_body(res).await;
+            assert_eq!((status, v["error"].as_str(), v["reason"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request"), Some("invalid")), "{m} {uri}: {v}");
+        }
+    }
 }
 
 #[tokio::test]

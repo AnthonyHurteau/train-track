@@ -16,6 +16,67 @@ impl DynamoStore {
     pub fn new(client: Client, table: String) -> Self {
         Self { client, table }
     }
+
+    /// `update`, refused (`ConditionFailed`) when the stored item is expired, as well as when a condition fails.
+    async fn update_live(&self, pk: &str, sk: &str, update: &Update) -> Result<Item, StoreError> {
+        let mut x = Expr::default();
+        let mut set = Vec::new();
+        for (f, v) in &update.set {
+            set.push(format!("{} = {}", x.name(f), x.json(v)?));
+        }
+        let remove: Vec<String> = update.remove.iter().map(|f| x.name(f)).collect();
+        let mut add = Vec::new();
+        for (f, n) in &update.add {
+            add.push(format!("{} {}", x.name(f), x.value(AttributeValue::N(n.to_string()))));
+        }
+        let mut expr = Vec::new();
+        for (word, parts) in [("SET", set), ("REMOVE", remove), ("ADD", add)] {
+            if !parts.is_empty() {
+                expr.push(format!("{word} {}", parts.join(", ")));
+            }
+        }
+        let not_expired = x.not_expired();
+        let cond = match x.condition(&update.when)? {
+            Some(c) => format!("{not_expired} AND ({c})"),
+            None => not_expired,
+        };
+        let req = self
+            .client
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(sk.into()))
+            .update_expression(expr.join(" "))
+            .condition_expression(cond)
+            .set_expression_attribute_names(x.names())
+            .set_expression_attribute_values(x.values())
+            .return_values(aws_sdk_dynamodb::types::ReturnValue::AllNew);
+        match req.send().await {
+            Ok(out) => Ok(from_attrs(out.attributes.unwrap_or_default())?),
+            Err(e) if condition_failed(&e) => Err(StoreError::ConditionFailed),
+            Err(e) => Err(anyhow::Error::new(e).context("dynamodb update_item").into()),
+        }
+    }
+
+    /// Deletes the item if it is there but expired (not reaped yet). True if it did.
+    async fn delete_expired(&self, pk: &str, sk: &str) -> Result<bool, StoreError> {
+        let mut x = Expr::default();
+        let expired = x.expired();
+        let req = self
+            .client
+            .delete_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(sk.into()))
+            .condition_expression(format!("attribute_exists(pk) AND {expired}"))
+            .set_expression_attribute_names(x.names())
+            .set_expression_attribute_values(x.values());
+        match req.send().await {
+            Ok(_) => Ok(true),
+            Err(e) if condition_failed(&e) => Ok(false),
+            Err(e) => Err(anyhow::Error::new(e).context("dynamodb delete_item").into()),
+        }
+    }
 }
 
 fn to_attrs(item: Item) -> anyhow::Result<HashMap<String, AttributeValue>> {
@@ -53,15 +114,31 @@ impl Expr {
         Ok(self.value(serde_dynamo::to_attribute_value(v).context("serialize value")?))
     }
 
+    /// The stored item's TTL has passed (DynamoDB has not reaped it yet).
+    fn expired(&mut self) -> String {
+        let ttl = self.name("ttl");
+        let now = match self.values.iter().find(|(k, _)| k.as_str() == ":now") {
+            Some((k, _)) => k.clone(),
+            None => {
+                self.values.insert(":now".into(), AttributeValue::N(now_secs().to_string()));
+                ":now".into()
+            }
+        };
+        format!("(attribute_exists({ttl}) AND {ttl} <= {now})")
+    }
+
+    /// No item, or a live one.
+    fn not_expired(&mut self) -> String {
+        format!("(NOT {})", self.expired())
+    }
+
     /// `when` as a condition expression. An item whose TTL has passed but which DynamoDB has not reaped
     /// yet counts as missing, as in the other stores.
     fn condition(&mut self, when: &[Cond]) -> anyhow::Result<Option<String>> {
         if when.is_empty() {
             return Ok(None);
         }
-        let ttl = self.name("ttl");
-        let now = self.value(AttributeValue::N(now_secs().to_string()));
-        let expired = format!("(attribute_exists({ttl}) AND {ttl} <= {now})");
+        let expired = self.expired();
         let live = format!("(attribute_exists(pk) AND NOT {expired})");
         let mut parts = Vec::new();
         for c in when {
@@ -179,43 +256,18 @@ impl Store for DynamoStore {
         }
     }
 
-    /// Fields the update leaves alone stay as stored, also on an expired item not reaped yet (the other
-    /// stores start it afresh): nothing here relies on those.
+    /// An expired item not reaped yet counts as missing, as in the other stores: the update is made only
+    /// over a live item (or none); over an expired one, that item is deleted first and the update tried again
+    /// (so a counter on it starts from 0 and its other fields don't carry over).
     async fn update(&self, pk: &str, sk: &str, update: Update) -> Result<Item, StoreError> {
         update.check()?;
-        let mut x = Expr::default();
-        let mut set = Vec::new();
-        for (f, v) in &update.set {
-            set.push(format!("{} = {}", x.name(f), x.json(v)?));
-        }
-        let remove: Vec<String> = update.remove.iter().map(|f| x.name(f)).collect();
-        let mut add = Vec::new();
-        for (f, n) in &update.add {
-            add.push(format!("{} {}", x.name(f), x.value(AttributeValue::N(n.to_string()))));
-        }
-        let mut expr = Vec::new();
-        for (word, parts) in [("SET", set), ("REMOVE", remove), ("ADD", add)] {
-            if !parts.is_empty() {
-                expr.push(format!("{word} {}", parts.join(", ")));
+        for _ in 0..4 {
+            match self.update_live(pk, sk, &update).await {
+                Err(StoreError::ConditionFailed) if self.delete_expired(pk, sk).await? => continue,
+                other => return other,
             }
         }
-        let cond = x.condition(&update.when)?;
-        let req = self
-            .client
-            .update_item()
-            .table_name(&self.table)
-            .key("pk", AttributeValue::S(pk.into()))
-            .key("sk", AttributeValue::S(sk.into()))
-            .update_expression(expr.join(" "))
-            .set_condition_expression(cond)
-            .set_expression_attribute_names(x.names())
-            .set_expression_attribute_values(x.values())
-            .return_values(aws_sdk_dynamodb::types::ReturnValue::AllNew);
-        match req.send().await {
-            Ok(out) => Ok(from_attrs(out.attributes.unwrap_or_default())?),
-            Err(e) if condition_failed(&e) => Err(StoreError::ConditionFailed),
-            Err(e) => Err(anyhow::Error::new(e).context("dynamodb update_item").into()),
-        }
+        Err(StoreError::Other(anyhow::anyhow!("dynamodb update: the item kept expiring")))
     }
 
     async fn delete(&self, pk: &str, sk: &str) -> Result<(), StoreError> {

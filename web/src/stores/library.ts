@@ -122,7 +122,8 @@ export const useLibrary = defineStore('library', () => {
     if (seq === rotationSeq) rotations.value = set
   }
   /** Creates or replaces one rotation (`active`: make it the active one). */
-  function saveRotation(r: Rotation, active = false) {
+  /** `pointer` left out: the server keeps the stored one (if the order is the same). */
+  function saveRotation(r: Omit<Rotation, 'pointer'> & { pointer?: number }, active = false) {
     const { id, ...body } = r
     return rotationCall(() => api.put<Rotations>(`/rotations/${id}`, active ? { ...body, active } : body))
   }

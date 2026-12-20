@@ -147,6 +147,87 @@ describe('demo backend', () => {
     await fails(call('PUT', '/rotations/bad', { name: 'Bad', order: ['a'], pointer: 1 }), 400)
   })
 
+  it("as the API: a rotation saved without a pointer keeps the stored one (a session may have moved it on)", async () => {
+    await call('PUT', '/rotations/two', { name: 'Two', order: ['a', 'b', 'c'], pointer: 2 })
+    let set = await call<Rotations>('PUT', '/rotations/two', { name: 'Renamed', order: ['a', 'b', 'c'] })
+    expect(set.rotations.find((r) => r.id === 'two')).toMatchObject({ name: 'Renamed', pointer: 2 })
+    set = await call<Rotations>('PUT', '/rotations/two', { name: 'Renamed', order: ['c', 'b'] }) // a new order: its first
+    expect(set.rotations.find((r) => r.id === 'two')!.pointer).toBe(0)
+    set = await call<Rotations>('PUT', '/rotations/two', { name: 'Renamed', order: ['c', 'b'], pointer: 1 }) // picked
+    expect(set.rotations.find((r) => r.id === 'two')!.pointer).toBe(1)
+  })
+
+  it('as the API: exercise bodies (unknown fields, limits, server-set fields echoed back)', async () => {
+    const input = { name: 'Mine', description: '', cues: [], muscles: { main: ['biceps'], helps: [] }, tracking: 'reps', perSide: false, equipment: 'dumbbell', status: 'active' }
+    const bad = (body: unknown, reason = 'invalid', vars?: Record<string, unknown>) => fails(call('POST', '/exercises', body), 400, 'bad_request', reason, vars)
+    await bad({ ...input, colour: 'red' })
+    await bad({ ...input, muscles: { main: ['biceps'], helps: [], extra: [] } })
+    await bad({ ...input, muscles: { main: ['wings'], helps: [] } })
+    await bad({ ...input, tracking: 'distance' })
+    await bad({ ...input, name: 'x'.repeat(81) }, 'text_length', { field: 'name', min: 1, max: 80 })
+    await bad({ ...input, description: 'x'.repeat(601) }, 'text_max', { field: 'description', max: 600 })
+    await bad({ ...input, name: 'Bad\u0007' }, 'text_control', { field: 'name' })
+    await bad({ ...input, cues: Array(9).fill('Go') }, 'cues_count', { max: 8 })
+    await bad({ ...input, cues: ['x'.repeat(141)] }, 'text_length', { field: 'cue', min: 1, max: 140 })
+    await bad({ ...input, cues: ['  '] }, 'text_length')
+    await bad({ ...input, muscles: { main: [], helps: [] } }, 'muscles_count', { max: 6 })
+    await bad({ ...input, muscles: { main: ['biceps'], helps: ['chest', 'abs', 'lats', 'traps', 'quads', 'glutes', 'calves'] } }, 'muscles_count')
+    await bad({ ...input, muscles: { main: ['biceps', 'biceps'], helps: [] } }, 'muscles_twice')
+    await bad({ ...input, muscles: { main: ['biceps'], helps: ['biceps'] } }, 'muscles_twice')
+    // what a GET answers, sent back as it came: accepted, the server-set fields ignored
+    for (const k of ['builtIn', 'edited']) await bad({ ...input, [k]: false }) // as the API today (H1)
+    await bad({ ...input, fr: null })
+    const made = await call<Exercise>('POST', '/exercises', { ...input, id: 'mine', createdAt: 1, updatedAt: 1 })
+    expect(made.id).not.toBe('mine')
+    const back = await call<Exercise>('PUT', `/exercises/${made.id}`, { ...made, name: 'Mine too' })
+    expect(back.name).toBe('Mine too')
+    const builtIn = await call<Exercise>('GET', '/exercises/goblet-squat')
+    expect((await call<Exercise>('PUT', '/exercises/goblet-squat', builtIn)).name).toBe(builtIn.name)
+  })
+
+  it('as the API: workout bodies (unknown fields, limits, the reason and its block)', async () => {
+    const item = { exerciseId: 'goblet-squat', repMin: 8, repMax: 12 }
+    const block = { kind: 'main', rounds: 3, restSec: 60, items: [item] }
+    const input = { key: 'E', name: 'Extra', focus: '', notes: '', addons: [], status: 'active', blocks: [block] }
+    const bad = (body: unknown, reason = 'invalid', vars?: Record<string, unknown>) => fails(call('POST', '/workouts', body), 400, 'bad_request', reason, vars)
+    const withBlock = (b: Record<string, unknown>) => ({ ...input, blocks: [block, { ...block, ...b }] })
+    const withItem = (i: Record<string, unknown>) => withBlock({ items: [{ ...item, ...i }] })
+    await bad({ ...input, colour: 'red' })
+    await bad(withBlock({ colour: 'red' }))
+    await bad(withItem({ weight: 10 }))
+    await bad(withItem({ tempo: { down: 2, up: 1, pauseTop: 0, pauseBottom: 0, hold: 1 } }))
+    await bad(withBlock({ kind: 'cooldown' }))
+    await bad({ ...input, key: 'ABCD' }, 'text_length', { field: 'key', min: 1, max: 3 })
+    await bad({ ...input, name: '' }, 'text_length', { field: 'name', min: 1, max: 80 })
+    await bad({ ...input, focus: 'x'.repeat(121) }, 'text_max', { field: 'focus', max: 120 })
+    await bad({ ...input, notes: 'x'.repeat(2001) }, 'text_max', { field: 'notes', max: 2000 })
+    await bad({ ...input, blocks: [] }, 'blocks_count', { max: 24 })
+    await bad({ ...input, blocks: Array(25).fill(block) }, 'blocks_count', { max: 24 })
+    await bad(withBlock({ rounds: 21 }), 'rounds_range', { max: 20, block: 2 })
+    await bad(withBlock({ rounds: 0 }), 'rounds_range', { max: 20, block: 2 })
+    await bad(withBlock({ restSec: 601 }), 'rest_max', { max: 600, block: 2 })
+    await bad(withBlock({ restAfterSec: 601 }), 'rest_max', { max: 600, block: 2 })
+    await bad(withBlock({ items: [] }), 'block_items', { max: 8, block: 2 })
+    await bad(withBlock({ items: Array(9).fill(item) }), 'block_items', { max: 8, block: 2 })
+    await bad(withItem({ exerciseId: 'nope' }), 'unknown_exercise', { id: 'nope', block: 2 })
+    await bad(withItem({ note: 'x'.repeat(141) }), 'text_max', { field: 'note', max: 140, block: 2 })
+    await bad(withItem({ restSec: 601 }), 'rest_max', { max: 600, block: 2 })
+    await bad(withItem({ tempo: { down: 11, pauseBottom: 0, up: 1, pauseTop: 0 } }), 'tempo_max', { max: 10, block: 2 })
+    await bad(withItem({ repMin: 0, repMax: 5 }), 'reps_range', { max: 100, block: 2 })
+    await bad(withItem({ repMin: 8, repMax: 101 }), 'reps_range', { max: 100, block: 2 })
+    await bad(withItem({ durationSec: 30 }), 'reps_or_duration', { block: 2 })
+    await bad(withItem({ repMin: undefined, repMax: undefined, durationSec: 4 }), 'duration_range', { min: 5, max: 3600, block: 2 })
+    await bad(withItem({ exerciseId: 'plank', repMin: undefined, repMax: undefined }), 'duration_range', { min: 5, max: 3600, block: 2 })
+    await bad(withItem({ exerciseId: 'plank', durationSec: 30 }), 'timed_no_reps', { block: 2 })
+    await bad({ ...input, addons: ['a', 'b', 'c', 'd', 'forearm'] }, 'addons_count', { max: 4 })
+    await bad({ ...input, addons: ['Bad Id'] }, 'addons_count', { max: 4 })
+    await bad({ ...input, addons: ['ghost'] }, 'unknown_workout', { id: 'ghost' })
+    // a workout can't be its own add-on; what a GET answers, sent back as it came, is accepted
+    const w = await call<Workout>('POST', '/workouts', input)
+    await fails(call('PUT', `/workouts/${w.id}`, { ...w, addons: [w.id] }), 400, 'bad_request', 'addons_count')
+    expect((await call<Workout>('PUT', `/workouts/${w.id}`, { ...w, name: 'Renamed' })).name).toBe('Renamed')
+  })
+
   it('a finished session is saved, moves the rotation on if it was due, and a retry gets 409', async () => {
     const before = await call<Library>('GET', '/library')
     const r = before.rotations.rotations[0]!
@@ -282,6 +363,13 @@ describe('demo backend', () => {
       { round: 1, reps: 1, side: 'up' }, { round: 1, reps: 1, tempo: 3 }])
       await bad(call('POST', '/logs', log({}, set)))
     await call('POST', '/logs', log({}, { round: 1, skipped: true }))
+    // what a user can reach: its own words
+    await fails(call('POST', '/logs', log({ startedAt: at + 1 }, { round: 1, reps: 5, weightKg: 30, platesPerSide: Array(21).fill(1) })), 400, 'bad_request', 'log_plates', { max: 20 })
+    // a long workout logs more than 64 entries: fine (the sets cap is what counts)
+    const many = Array.from({ length: 100 }, (_, i) => ({ exerciseId: 'bike', block: i % 24, sets: [{ round: 1, durationSec: 30 }] }))
+    await call('POST', '/logs', log({ startedAt: at + 2, entries: many }))
+    const tooMany = Array.from({ length: 601 }, () => ({ exerciseId: 'bike', block: 0, sets: [{ round: 1, durationSec: 30 }] }))
+    await fails(call('POST', '/logs', log({ startedAt: at + 3, entries: tooMany })), 400, 'bad_request', 'log_sets', { max: 600 })
     // a rotation: the name, the order's length, unknown workouts and fields
     await bad(call('PUT', '/rotations/r2', { name: ' Spaced ', order: [w] }))
     await bad(call('PUT', '/rotations/r2', { name: 'x'.repeat(41), order: [w] }))
