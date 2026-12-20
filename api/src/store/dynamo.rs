@@ -35,11 +35,7 @@ impl DynamoStore {
                 expr.push(format!("{word} {}", parts.join(", ")));
             }
         }
-        let not_expired = x.not_expired();
-        let cond = match x.condition(&update.when)? {
-            Some(c) => format!("{not_expired} AND ({c})"),
-            None => not_expired,
-        };
+        let cond = x.update_condition(&update.when)?;
         let req = self
             .client
             .update_item()
@@ -132,6 +128,16 @@ impl Expr {
         format!("(NOT {})", self.expired())
     }
 
+    /// An update's condition: the item is live (or missing) and `when` holds.
+    fn update_condition(&mut self, when: &[Cond]) -> anyhow::Result<String> {
+        let not_expired = self.not_expired();
+        Ok(match self.condition(when)? {
+            // each part is parenthesized already: DynamoDB refuses `((…))` as redundant parentheses
+            Some(c) => format!("{not_expired} AND {c}"),
+            None => not_expired,
+        })
+    }
+
     /// `when` as a condition expression. An item whose TTL has passed but which DynamoDB has not reaped
     /// yet counts as missing, as in the other stores.
     fn condition(&mut self, when: &[Cond]) -> anyhow::Result<Option<String>> {
@@ -199,21 +205,6 @@ fn prefix_values(pk: &str, sk_prefix: &str) -> HashMap<String, AttributeValue> {
         v.insert(":sk".into(), AttributeValue::S(sk_prefix.into()));
     }
     v
-}
-
-#[cfg(test)]
-mod key_tests {
-    use super::*;
-
-    #[test]
-    fn an_empty_prefix_sends_no_empty_key_value() {
-        assert_eq!(key_condition("", false), "pk = :pk");
-        assert_eq!(key_condition("", true), "pk = :pk AND sk < :below");
-        assert!(!prefix_values("USER#sam", "").contains_key(":sk"));
-        assert_eq!(key_condition("LOG#", false), "pk = :pk AND begins_with(sk, :sk)");
-        assert_eq!(key_condition("LOG#", true), "pk = :pk AND sk BETWEEN :sk AND :below");
-        assert!(matches!(prefix_values("USER#sam", "LOG#").get(":sk"), Some(AttributeValue::S(s)) if s == "LOG#"));
-    }
 }
 
 #[async_trait]
@@ -379,5 +370,42 @@ impl Store for DynamoStore {
         }
         items.truncate(limit);
         Ok(items)
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_prefix_sends_no_empty_key_value() {
+        assert_eq!(key_condition("", false), "pk = :pk");
+        assert_eq!(key_condition("", true), "pk = :pk AND sk < :below");
+        assert!(!prefix_values("USER#sam", "").contains_key(":sk"));
+        assert_eq!(key_condition("LOG#", false), "pk = :pk AND begins_with(sk, :sk)");
+        assert_eq!(key_condition("LOG#", true), "pk = :pk AND sk BETWEEN :sk AND :below");
+        assert!(matches!(prefix_values("USER#sam", "LOG#").get(":sk"), Some(AttributeValue::S(s)) if s == "LOG#"));
+    }
+
+    /// DynamoDB refuses doubled parentheses ("redundant parentheses"), DynamoDB Local too.
+    #[test]
+    fn conditions_have_no_redundant_parentheses() {
+        let conds = [
+            Cond::Exists,
+            Cond::Missing,
+            Cond::Is("a".into(), serde_json::Value::Null),
+            Cond::Is("a".into(), serde_json::json!(1)),
+            Cond::Below("n".into(), 5),
+        ];
+        let mut cases: Vec<Vec<Cond>> = vec![vec![]];
+        cases.extend(conds.iter().map(|c| vec![c.clone()]));
+        cases.push(conds.to_vec());
+        for when in cases {
+            let update = Expr::default().update_condition(&when).unwrap();
+            assert!(!update.contains("(("), "update {when:?}: {update}");
+            if let Some(put) = Expr::default().condition(&when).unwrap() {
+                assert!(!put.contains("(("), "put {when:?}: {put}");
+            }
+        }
     }
 }

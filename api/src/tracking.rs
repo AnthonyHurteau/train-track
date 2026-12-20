@@ -488,7 +488,7 @@ mod tests {
         }
         assert_eq!(seen, ids.iter().rev().cloned().collect::<Vec<_>>(), "no gap, no repeat");
         // a limit below the budget: not cut, short only at the end
-        assert_eq!(t.logs_within(60, None, 250, size).await.unwrap().1, true);
+        assert!(t.logs_within(60, None, 250, size).await.unwrap().1);
         assert_eq!(t.logs_within(20, None, 250, size).await.unwrap(), (all[..20].to_vec(), false));
         // a log over the budget on its own still comes, alone
         let (one, more) = t.logs_within(10, None, 5, size).await.unwrap();
