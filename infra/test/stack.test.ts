@@ -44,6 +44,17 @@ describe('API', () => {
     for (const p of list) expect(p.Properties.Principal).toBe('cloudfront.amazonaws.com')
   })
 
+  it("only this distribution may invoke it (SourceArn), on both permissions OAC needs", () => {
+    const [distId] = Object.keys(t.findResources('AWS::CloudFront::Distribution'))
+    const perms = Object.values(t.findResources('AWS::Lambda::Permission')).filter((p) => p.Properties.Principal === 'cloudfront.amazonaws.com')
+    expect(perms.map((p) => p.Properties.Action).sort()).toEqual(['lambda:InvokeFunction', 'lambda:InvokeFunctionUrl'])
+    for (const p of perms) {
+      const arn = JSON.stringify(p.Properties.SourceArn)
+      expect(arn, arn).toContain(distId)
+      expect(arn).toMatch(/:distribution\//)
+    }
+  })
+
   it('lambda IAM is scoped to the table', () => {
     const [, fn] = apiFunction()
     const roleId = fn.Properties.Role['Fn::GetAtt'][0]
@@ -122,8 +133,23 @@ describe('rest alerts', () => {
     const api = fnOf(tpl, 'bootstrap')!.Properties.Environment.Variables
     expect(api).toMatchObject({ VAPID_PUBLIC_KEY: PUBLIC, PUSH_FUNCTION: 'T-push' })
     expect(JSON.stringify(api)).not.toContain(PRIVATE)
-    // the API may invoke it (by name: no reference, which would make a cycle with the site)
-    expect(JSON.stringify(tpl.findResources('AWS::IAM::Policy'))).toMatch(/lambda:InvokeFunction.*function:T-push/)
+    // the API may invoke it (by name: no reference, which would make a cycle with the site), and only it
+    const apiRole = (fnOf(tpl, 'bootstrap')!.Properties.Role as { 'Fn::GetAtt': string[] })['Fn::GetAtt'][0]
+    const statements = Object.values(tpl.findResources('AWS::IAM::Policy'))
+      .filter((p) => JSON.stringify(p.Properties.Roles).includes(apiRole!))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+    const invoke = statements.filter((st: { Action: string | string[] }) => [st.Action].flat().some((a) => a.startsWith('lambda:')))
+    expect(invoke).toEqual([
+      expect.objectContaining({
+        Action: 'lambda:InvokeFunction',
+        Resource: { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, ':lambda:us-east-1:123456789012:function:T-push']] },
+      }),
+    ])
+    // the rest: the table only
+    for (const st of statements.filter((x: unknown) => !invoke.includes(x))) {
+      expect([st.Action].flat().every((a: string) => a.startsWith('dynamodb:'))).toBe(true)
+      expect(JSON.stringify(st.Resource)).toMatch(/Table/)
+    }
   })
 
   it("the worker may only read, update and delete the table's items", () => {
@@ -178,6 +204,30 @@ describe('cost alert', () => {
     expect(n.map((x: { Notification: { NotificationType: string } }) => x.Notification.NotificationType).sort()).toEqual(['ACTUAL', 'FORECASTED'])
     expect(n[0].Subscribers).toEqual([{ SubscriptionType: 'EMAIL', Address: 'me@example.com' }])
     expect(() => make('not an email')).toThrow(/budgetEmail/)
+  })
+})
+
+describe('logs', () => {
+  it('every function logs to a group that keeps a month (none left to "never expire")', () => {
+    const groups = t.findResources('AWS::Logs::LogGroup')
+    for (const g of Object.values(groups)) expect(g.Properties.RetentionInDays).toBe(30)
+    const named = (id: RegExp) => Object.keys(groups).some((k) => id.test(k))
+    expect(named(/^ApiLogs/) && named(/^DeployLogs/) && named(/^AutoDeleteLogs/)).toBe(true)
+    // every function, the CDK's own included (the uploads, the bucket's auto-delete), names its group
+    for (const [id, fn] of Object.entries(t.findResources('AWS::Lambda::Function'))) {
+      const group = fn.Properties.LoggingConfig?.LogGroup
+      expect(group, id).toBeDefined()
+      expect(Object.keys(groups).some((g) => JSON.stringify(group).includes(g)), `${id}: ${JSON.stringify(group)}`).toBe(true)
+    }
+  })
+
+  it('the push worker too', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-infra-'))
+    fs.writeFileSync(path.join(dir, 'bootstrap'), '')
+    const tpl = Template.fromStack(new TrainTrackStack(new App(), 'T', { env: { account: '123456789012', region: 'us-east-1' }, adminUsername: 'coach', apiCodePath: dir, siteAssetPath: dir, vapidPrivateKey: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' }))
+    const groups = tpl.findResources('AWS::Logs::LogGroup')
+    const push = Object.entries(groups).find(([k]) => k.startsWith('PushLogs'))
+    expect(push?.[1].Properties.RetentionInDays).toBe(30)
   })
 })
 
@@ -247,7 +297,7 @@ describe('static site', () => {
     it('everything else: revalidated on every load, invalidated at the edge, after the assets', () => {
       const [assetsId] = find(/DeployAssets/)
       const [, shell] = find(/DeploySite/)
-      expect(shell.Properties.Exclude).toEqual(['assets/*'])
+      expect(shell.Properties.Exclude).toEqual(['assets/*', 'sw.js'])
       expect(shell.Properties.Prune).not.toBe(false)
       expect(shell.Properties.SystemMetadata['cache-control']).toBe('no-cache')
       expect(shell.Properties.DistributionId).toBeDefined()
@@ -255,11 +305,38 @@ describe('static site', () => {
       expect(shell.Properties.WaitForDistributionInvalidation).not.toBe(false)
       expect([shell.DependsOn].flat().some((d: string) => d.startsWith(assetsId.slice(0, 12)))).toBe(true)
     })
+
+    it('the service worker: alone, after the shell (it precaches the new index.html, never the old one)', () => {
+      const [shellId, shell] = find(/DeploySite/)
+      expect(shell.Properties.Exclude).toContain('sw.js') // and kept from its prune
+      const [, worker] = find(/DeployWorker/)
+      expect(worker.Properties).toMatchObject({ Include: ['sw.js'], Exclude: ['*'], Prune: false, DistributionPaths: ['/sw.js'] })
+      expect(worker.Properties.SystemMetadata['cache-control']).toBe('no-cache')
+      expect([worker.DependsOn].flat().some((d: string) => d.startsWith(shellId.slice(0, 12)))).toBe(true)
+    })
+
+    it('the API is updated before the shell (a new page may call a new route)', () => {
+      const [, shell] = find(/DeploySite/)
+      const [apiId] = apiFunction()
+      expect([shell.DependsOn].flat()).toContain(apiId)
+    })
   })
 })
 
 describe('CloudFront', () => {
   const config = () => Object.values(t.findResources('AWS::CloudFront::Distribution'))[0]!.Properties.DistributionConfig
+
+  it('the API gets every viewer header but Host (Lambda OAC signs for the function URL host)', () => {
+    const api = config().CacheBehaviors.find((b: { PathPattern: string }) => b.PathPattern === '/api/*')
+    expect(api.OriginRequestPolicyId).toBe('b689b0a8-53d0-40ab-baf2-68738e2966ac') // Managed-AllViewerExceptHostHeader
+    expect(api.AllowedMethods).toHaveLength(7)
+  })
+
+  it('the SPA rewrite runs on the site only, never on /api/*', () => {
+    const c = config()
+    expect(c.DefaultCacheBehavior.FunctionAssociations).toEqual([expect.objectContaining({ EventType: 'viewer-request' })])
+    for (const b of c.CacheBehaviors) expect(b.FunctionAssociations, b.PathPattern).toBeUndefined()
+  })
 
   it('serves HTTPS only and never caches the API', () => {
     const c = config()

@@ -301,3 +301,30 @@ async fn preferences_round_trip_and_are_validated() {
     assert_eq!(app(h.state.clone()).oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
     assert_eq!(h.get("/api/preferences").await.1["theme"], "dark");
 }
+
+/// What a user can run into saving a session: its own words (a reason), never a plain `invalid` or text.
+#[tokio::test]
+async fn session_limits_a_user_can_reach_have_their_own_reasons() {
+    let h = H::new().await;
+    let t = now() - 4000;
+    // a long workout (24 blocks × 8 items, add-ons after) logs more than 64 entries: fine under the sets cap
+    let mut long = session("a", t);
+    long["entries"] = json!((0..100).map(|i| json!({"exerciseId": "plank", "block": i % 24, "sets": [{"round": 1, "durationSec": 30}]})).collect::<Vec<_>>());
+    let (s, v) = h.send(Method::POST, "/api/logs", long).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // more plates on a side than a log keeps
+    let mut plates = session("a", t + 10);
+    plates["entries"][0]["sets"][0]["platesPerSide"] = json!(vec![1.0; 21]);
+    let (s, v) = h.send(Method::POST, "/api/logs", plates).await;
+    assert_eq!((s, v["reason"].as_str(), v["vars"]["max"].as_u64()), (StatusCode::BAD_REQUEST, Some("log_plates"), Some(20)), "{v}");
+    // a log just over its size cap: our refusal, not the body limit's plain 413
+    let mut big = session("a", t + 20);
+    // (within every other cap: plates whose weights print long, as 0.1 + 0.2 does)
+    let odd = 0.1 + 0.2;
+    let sets: Vec<Value> = (0..40).map(|_| json!({"round": 1, "reps": 5, "weightKg": odd, "platesPerSide": vec![odd; 20], "difficulty": 3})).collect();
+    big["entries"] = json!((0..15).map(|_| json!({"exerciseId": "floor-press", "block": 0, "sets": sets})).collect::<Vec<_>>());
+    let len = big.to_string().len();
+    assert!(len > 256 * 1024, "the test log is over the cap ({len} bytes)");
+    let (s, v) = h.send(Method::POST, "/api/logs", big).await;
+    assert_eq!((s, v["reason"].as_str()), (StatusCode::BAD_REQUEST, Some("log_large")), "{v}");
+}

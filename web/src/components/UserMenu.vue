@@ -16,6 +16,7 @@ import Stepper from '@/components/ui/Stepper.vue'
 import { defaultGoal, setWeeklyGoal, weeklyGoal } from '@/lib/goal'
 import { useLibrary } from '@/stores/library'
 import { alertStatus, disableAlerts, enableAlerts, type AlertStatus } from '@/lib/rest-alerts'
+import { ApiError, errorText } from '@/lib/api'
 import { locale, setLanguage, t, type Locale } from '@/lib/i18n'
 import { ACCENTS, useTheme, type AccentId, type ThemeMode } from '@/lib/theme'
 import { formatKg } from '@/lib/plates'
@@ -84,8 +85,9 @@ const alertsOn = computed({
       if (on && alerts.value === 'off') alertsError.value = t('alerts.notAllowed')
       // the switch gave way to a note (blocked, not installed…): focus goes there, not to the page
       if (alerts.value !== 'on' && alerts.value !== 'off') void nextTick(() => alertsNote.value?.focus())
-    } catch {
-      alertsError.value = t('alerts.failed')
+    } catch (e) {
+      // a browser whose push service the server doesn't support: say so; anything else, the general words
+      alertsError.value = e instanceof ApiError && e.reason === 'push_service' ? errorText(e, t('alerts.failed')) : t('alerts.failed')
     } finally {
       alertsBusy.value = false
     }

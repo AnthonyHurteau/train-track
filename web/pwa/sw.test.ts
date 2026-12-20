@@ -140,6 +140,19 @@ describe('sw.js', () => {
     expect(await sw.request('/history', { mode: 'navigate' })).toBe('cached /index.html')
   })
 
+  it('pages the server fails (5xx, a 403 mid-deploy): the cached shell, not the error', async () => {
+    sw.fetch.mockResolvedValue(new Response('<Error>AccessDenied</Error>', { status: 403 }))
+    expect(await sw.request('/history', { mode: 'navigate' })).toBe('cached /index.html')
+    sw.fetch.mockResolvedValue(new Response('bad gateway', { status: 502 }))
+    expect(await sw.request('/', { mode: 'navigate' })).toBe('cached /index.html')
+  })
+
+  it('a failed page with nothing cached: the error as it came', async () => {
+    sw.stores.clear()
+    sw.fetch.mockResolvedValue(new Response('bad gateway', { status: 502 }))
+    expect(await sw.request('/', { mode: 'navigate' })).toBe('bad gateway')
+  })
+
   it('pages on a network that hangs: the cached shell after 3 s', async () => {
     vi.useFakeTimers()
     sw.fetch.mockReturnValue(new Promise(() => {}))

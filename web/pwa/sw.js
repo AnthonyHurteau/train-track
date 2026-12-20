@@ -3,7 +3,7 @@
  * - The whole build is precached under `tt-<build>`, so a version is always complete: an open page never
  *   mixes files of two deploys, and the app opens offline (the API still needs the network).
  * - Pages (navigations): network first, so an online launch always gets the deployed index.html; the
- *   cached one after NAV_TIMEOUT_MS or when offline.
+ *   cached one after NAV_TIMEOUT_MS, when offline, or when the server fails (an error page is no app).
  * - /api/*: never touched (no caching of user data, cookies and CSRF stay as they are).
  * - Everything else: the precache, else the network.
  * - A new build installs alongside; it takes over only when a page asks (`skip-waiting`, see src/lib/pwa.ts),
@@ -49,8 +49,8 @@ async function page(req) {
       fetch(req),
       new Promise((resolve) => setTimeout(resolve, NAV_TIMEOUT_MS)),
     ])
-    if (res) return res
-    return (await cached()) || fetch(req)
+    if (res && res.ok) return res
+    return (await cached()) || res || fetch(req)
   } catch (e) {
     const hit = await cached()
     if (hit) return hit

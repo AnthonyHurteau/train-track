@@ -94,7 +94,13 @@ export async function enableAlerts(user: string): Promise<AlertStatus> {
     sub = null
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
-  await api.put('/push/subscription', sub.toJSON())
+  try {
+    await api.put('/push/subscription', sub.toJSON())
+  } catch (e) {
+    // refused (a push service the server doesn't send to) or failed: no subscription left that reads as "on"
+    await sub.unsubscribe().catch(() => {})
+    throw e
+  }
   localStorage.setItem(OWNER_KEY, user)
   alertsOn.value = true
   return 'on'

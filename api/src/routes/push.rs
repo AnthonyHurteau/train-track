@@ -2,6 +2,7 @@
 //! it when the rest ends early. Needs a session. Off (404, `publicKey: null`) without a VAPID key.
 
 use super::library::Strict;
+use super::Body;
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::push::{self, AlarmRequest, SetOutcome, Subscription};
@@ -29,7 +30,7 @@ async fn info(State(s): State<AppState>, _user: CurrentUser) -> Json<Value> {
     Json(json!({ "publicKey": s.push.as_ref().map(|p| p.public_key.clone()) }))
 }
 
-async fn subscribe(State(s): State<AppState>, user: CurrentUser, Json(sub): Json<Subscription>) -> ApiResult<StatusCode> {
+async fn subscribe(State(s): State<AppState>, user: CurrentUser, Body(sub): Body<Subscription>) -> ApiResult<StatusCode> {
     enabled(&s)?;
     sub.validate().map_err(ApiError::BadRequest)?;
     push::subscribe(s.store.as_ref(), &user.username, &sub).await?;

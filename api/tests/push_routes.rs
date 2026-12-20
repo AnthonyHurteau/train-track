@@ -81,7 +81,11 @@ async fn subscribe_then_alarm_wakes_a_worker() {
 
     let mut bad = subscription();
     bad["endpoint"] = json!("https://evil.example/x");
-    assert_eq!(call(&s, Method::PUT, "/api/push/subscription", Some(bad), Some(&t)).await.0, StatusCode::BAD_REQUEST);
+    // a browser whose push service isn't one we send to: words of its own (the web says alerts can't work there)
+    let (st, v, _) = call(&s, Method::PUT, "/api/push/subscription", Some(bad), Some(&t)).await;
+    assert_eq!((st, v["reason"].as_str()), (StatusCode::BAD_REQUEST, Some("push_service")), "{v}");
+    let (st, v, _) = call(&s, Method::PUT, "/api/push/subscription", Some(json!({"endpoint": 1})), Some(&t)).await;
+    assert_eq!((st, v["reason"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid")), "our JSON, not axum's text: {v}");
     assert_eq!(call(&s, Method::PUT, "/api/push/subscription", Some(subscription()), Some(&t)).await.0, StatusCode::NO_CONTENT);
 
     assert_eq!(call(&s, Method::PUT, "/api/push/alarm", Some(alarm.clone()), Some(&t)).await.0, StatusCode::NO_CONTENT);

@@ -2,8 +2,10 @@ name: Deploy
 
 # Push to main: the full suite, then build and `cdk deploy` the TrainTrack stack. AWS access is GitHub
 # OIDC into the role from the TrainTrackGitHub stack (no stored keys); set its ARN as the repository
-# secret AWS_DEPLOY_ROLE_ARN, and the account id as the secret AWS_ACCOUNT_ID. No GitHub environment on the job:
-# it would change the OIDC subject from the branch, which is what the role trusts.
+# secret AWS_DEPLOY_ROLE_ARN, and the account id as the secret AWS_ACCOUNT_ID. The role trusts exactly this
+# file's job on main: the repository's OIDC subject is customized to `repo`, `context`, `job_workflow_ref`
+# (see infra/lib/github-deploy-stack.ts), so another workflow on main (a comment bot, say) can't assume it.
+# No GitHub environment on the job: it would change the subject's context from the branch.
 on:
   push:
     branches: [main]
@@ -40,10 +42,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable # pinned to a commit, the action no longer reads it from the ref
-          targets: aarch64-unknown-linux-gnu
+      - name: Rust (the version api/rust-toolchain.toml names, with the arm64 target)
+        working-directory: api
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: api
