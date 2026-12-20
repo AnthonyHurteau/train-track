@@ -109,10 +109,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   (H2, H4–H6, I2–I5), reconcile `91c8524` (web 600-set cap only, demo server-set fields as H1, Strict 413,
   DynamoDB conformance empty-prefix cases back). `pnpm test` green. Batches 1, 2, 4 each had a reviewer; the
   reconcile commit didn't (small, tested; review if wanted).
-- **Batch 3 (G1–G6, G8; G7 kept as is, the user's call)** was still running at the end, in worktree
-  `.claude/worktrees/agent-a0254701bb29cd86c` (branch `worktree-agent-a0254701bb29cd86c`). Next: check whether it
-  committed (`git -C <worktree> log -1`), merge it (PLAN.md tick conflicts: keep all ticks), `pnpm test`, and
-  review its diff if it wasn't reviewed. If it didn't finish, redo what's left from REVIEW-2.md batch 3.
+- Batch 3 merged too (`ad47391`: G1–G6, G8; G7 kept as is, the user's call; reviewed, axe clean 44 screens).
+  **Not yet run after the last merge: `pnpm test` on main** — run it first (each batch was green alone).
+  Ask the user: French `workout.inSession` ("Cette séance est en cours : terminez-la ou abandonnez-la d’abord.").
 - **Before the next push (I2), the user:** (1) `gh api -X PUT repos/AnthonyHurteau/train-track/actions/oidc/customization/sub
   -F use_default=false -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' -f 'include_claim_keys[]=job_workflow_ref'`,
   (2) `pnpm --filter infra deploy:github`, (3) push and watch the deploy: `AssumeRoleWithWebIdentity` failing = the
