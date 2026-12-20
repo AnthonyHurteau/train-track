@@ -31,7 +31,7 @@ function key(e: KeyboardEvent) {
   <div class="rounded-2xl bg-surface px-4 pt-3 pb-4 ring-1 ring-border">
     <div class="mb-3 flex items-baseline justify-between">
       <span class="text-sm font-medium text-fg-muted">{{ t('difficulty') }}</span>
-      <Transition mode="out-in" enter-active-class="transition duration-200" enter-from-class="opacity-0 translate-y-1" leave-active-class="transition duration-100" leave-to-class="opacity-0">
+      <Transition mode="out-in" enter-active-class="motion-fade transition duration-200" enter-from-class="opacity-0 motion-safe:translate-y-1" leave-active-class="motion-fade transition duration-100" leave-to-class="opacity-0">
         <span :key="model" class="font-display text-sm font-semibold" :style="{ color: difficultyTextColor(model) }">
           {{ model }} · {{ difficultyLabel(model) }}
         </span>

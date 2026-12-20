@@ -3,6 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import RestOverlay from './RestOverlay.vue'
 import { cue } from '@/lib/haptics'
 
+// the overlay's template writes the clock with formatClock on each render: counting its calls counts renders
+const renders = vi.hoisted(() => ({ n: 0 }))
+vi.mock('@/lib/session', async (importOriginal) => {
+  const m = await importOriginal<typeof import('@/lib/session')>()
+  return { ...m, formatClock: (s: number) => (renders.n++, m.formatClock(s)) }
+})
+
 const mountRest = (leftMs: number) =>
   mount(RestOverlay, { props: { until: Date.now() + leftMs, total: 60, next: [] }, attachTo: document.body })
 
@@ -40,5 +47,23 @@ describe('RestOverlay', () => {
     w.unmount()
     skip.mockRestore()
     nudge.mockRestore()
+  })
+
+  it('the ring moves every frame, the screen re-renders once a second', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = mountRest(30_000)
+      await vi.advanceTimersByTimeAsync(100)
+      const before = renders.n
+      const offset = () => Number(w.findAll('circle')[1]!.attributes('stroke-dashoffset'))
+      const at = offset()
+      await vi.advanceTimersByTimeAsync(2000)
+      // the ring went on (about 120 frames) while the screen rendered about twice (the seconds)
+      expect(offset()).toBeGreaterThan(at)
+      expect(renders.n - before).toBeLessThanOrEqual(3)
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

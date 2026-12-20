@@ -28,7 +28,14 @@ const when = computed(() =>
     ? `${date(props.log.startedAt * 1000, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} · ${formatClock(props.log.endedAt - props.log.startedAt)}`
     : '',
 )
-const stats = computed(() => (props.log ? summarize(props.log.entries) : null))
+/** Sets, then reps and weight lifted when there are any (a timed-only session has neither). */
+const statsLine = computed(() => {
+  if (!props.log) return ''
+  const s = summarize(props.log.entries)
+  return [t('history.sets', { n: s.sets }), s.reps ? t('unit.reps', { n: s.reps }) : '', s.volumeKg ? t('history.lifted', { kg: num(s.volumeKg) }) : '']
+    .filter(Boolean)
+    .join(' · ')
+})
 
 // Another session (or none): its own sheet, without the last one's error or confirm.
 watch(
@@ -59,7 +66,7 @@ async function remove() {
 <template>
   <Sheet v-model:open="open" :title="title" :description="when">
     <div v-if="log" class="space-y-3 pb-4">
-      <p v-if="stats" class="text-sm text-fg-muted">{{ t('history.sets', { n: stats.sets }) }} · {{ t('unit.reps', { n: stats.reps }) }} · {{ t('history.lifted', { kg: num(stats.volumeKg) }) }}</p>
+      <p class="text-sm text-fg-muted">{{ statsLine }}</p>
       <div v-for="e in log.entries" :key="`${e.block}-${e.exerciseId}`" class="rounded-2xl bg-surface p-3 ring-1 ring-border">
         <RouterLink :to="`/exercises/${e.exerciseId}`" class="font-semibold hover:text-accent-ink">
           {{ shownName(lib.exerciseById.get(e.exerciseId)) ?? e.exerciseId }}

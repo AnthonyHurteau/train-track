@@ -80,7 +80,7 @@ const note = computed({
     <div v-if="item" class="space-y-3 pb-4">
       <Segmented v-if="modes.length > 1" v-model="mode" :options="modes" :label="t('item.type')" />
 
-      <Transition mode="out-in" enter-active-class="transition duration-200" enter-from-class="opacity-0 translate-y-1" leave-active-class="transition duration-100" leave-to-class="opacity-0">
+      <Transition mode="out-in" enter-active-class="motion-fade transition duration-200" enter-from-class="opacity-0 motion-safe:translate-y-1" leave-active-class="motion-fade transition duration-100" leave-to-class="opacity-0">
         <div v-if="mode === 'range'" key="range" class="space-y-2">
           <Stepper v-model="repMin" :label="t('item.min')" :min="1" :max="100" />
           <Stepper v-model="repMax" :label="t('item.max')" :min="1" :max="100" />

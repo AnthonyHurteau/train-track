@@ -223,21 +223,21 @@ No high-severity finding; session-16 fixes hold. **Details, fixes, tests and the
   [x] F7 `finish()` takes any 409 as "already saved": another log in the same second drops this session → a distinct
   code (or compare workoutId).
 - **G. UI / a11y / i18n / motion:**
-  [ ] G1 WorkoutView.vue:143 English literal ("A session of this workout is in progress…"); `lib/rotations.ts:20`
+  [x] G1 WorkoutView.vue:143 English literal ("A session of this workout is in progress…"); `lib/rotations.ts:20`
   "Rotation n" literal; ExerciseAnimation `{{ b.sec }}s` not via `num()` (0.5s → 0,5 s).
-  [ ] G2 focus lost when the focused control is disabled/swapped: TimedSet Play/Pause (two v-if buttons), Stepper
+  [x] G2 focus lost when the focused control is disabled/swapped: TimedSet Play/Pause (two v-if buttons), Stepper
   ends, session Previous, HistoryView next month, move up/down (SessionEditSheet, RotationSheet, WorkoutView).
-  [ ] G3 reduced motion: Sheet slide, CSS Transition/TransitionGroup translate/scale (plan/edit sheets, WorkoutView,
+  [x] G3 reduced motion: Sheet slide, CSS Transition/TransitionGroup translate/scale (plan/edit sheets, WorkoutView,
   RotationSheet, PlateStack, save bars), LineChart draw (and its dasharray cut past 2000 px), play/pause button
   that does nothing under reduced motion.
-  [ ] G4 ExerciseAnimation pause/resume jumps (start from Date.now(), paused time not subtracted).
-  [ ] G5 TextField errors not tied to the input (aria-invalid/aria-describedby); RotationSheet move/remove labels
+  [x] G4 ExerciseAnimation pause/resume jumps (start from Date.now(), paused time not subtracted).
+  [x] G5 TextField errors not tied to the input (aria-invalid/aria-describedby); RotationSheet move/remove labels
   don't name the workout; "next" workout shown by colour alone (Home, Workouts); save-bar status not announced.
-  [ ] G6 new workout/exercise: Discard (and Back) ask twice / with nothing typed; cue list keyed by index (wrong row
+  [x] G6 new workout/exercise: Discard (and Back) ask twice / with nothing typed; cue list keyed by index (wrong row
   animates); delete/reset errors not cleared on reopen; a day with two sessions opens only the first; timed-only
   session sheet shows "0 reps · 0 kg"; session Plan button 26 px.
-  [ ] G7 ask the user: a fast double tap on Log in a superset logs the next item with its prefill (deliberate today).
-  [ ] G8 perf: the 1 s session clock re-renders the whole SessionView; RestOverlay re-renders per frame.
+  [x] G7 a fast double tap on Log in a superset logs the next item with its prefill — kept as is (user's call, session 23).
+  [x] G8 perf: the 1 s session clock re-renders the whole SessionView; RestOverlay re-renders per frame.
 - **H. API / demo consistency, limits (phase-5 prep: MCP clients send what the forms never did):**
   [x] H1 `Strict` refuses server-set fields sent with their default (`builtIn: false`, `edited`, `fr: null`,
   equipment `updatedAt: null`); `Versioned`'s null branch can't apply to i64 `updatedAt`.

@@ -56,8 +56,8 @@ const keysUsing = (id: string) => lib.usedIn(id).map((w) => w.key)
     </div>
 
     <TransitionGroup tag="ul" class="relative space-y-2" move-class="transition-transform duration-300 ease-out"
-      enter-active-class="transition duration-200" enter-from-class="opacity-0"
-      leave-active-class="transition duration-150 absolute inset-x-0" leave-to-class="opacity-0">
+      enter-active-class="motion-fade transition duration-200" enter-from-class="opacity-0"
+      leave-active-class="motion-fade transition duration-150 absolute inset-x-0" leave-to-class="opacity-0">
       <li v-for="e in results" :key="e.id">
         <RouterLink :to="`/exercises/${e.id}`" class="group flex items-center gap-3 rounded-[22px] bg-bg-elev p-4 ring-1 ring-border transition hover:ring-accent/40 active:scale-[0.99]">
           <div class="min-w-0 flex-1">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Streak and month totals, then two swipe tabs: the session calendar (a month at a time) and Progress. */
 import { computed, onMounted, ref } from 'vue'
+import Sheet from '@/components/ui/Sheet.vue'
 import { motion } from 'motion-v'
 import { useRoute, useRouter } from 'vue-router'
 import { CalendarDays, ChevronLeft, ChevronRight, Flame, TrendingUp } from 'lucide-vue-next'
@@ -66,6 +67,26 @@ const streak = computed(() => weekStreak(t.logs))
 const monthMinutes = computed(() => Math.round(inMonth.value.reduce((s, l) => s + (l.endedAt - l.startedAt), 0) / 60))
 const open = ref<SessionLog | null>(null)
 const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
+/** A day with several sessions: a short list to pick one from (one session opens straight away). */
+const dayPick = ref<{ date: Date; logs: SessionLog[] } | null>(null)
+/** Its own flag: the list stays as it was while the sheet slides out. */
+const pickOpen = ref(false)
+function openDay(d: Date) {
+  const logs = days.value.get(keyOf(d)) ?? []
+  if (logs.length > 1) {
+    dayPick.value = { date: d, logs: [...logs].sort((a, b) => a.startedAt - b.startedAt) }
+    pickOpen.value = true
+  }
+  else if (logs[0]) open.value = logs[0]
+}
+function pick(l: SessionLog) {
+  pickOpen.value = false
+  open.value = l
+}
+/** Last month is reachable; there's nothing after this one (kept focusable at the end: see `Switch`). */
+function nextMonth() {
+  if (!isCurrentMonth.value) shift(1)
+}
 </script>
 
 <template>
@@ -100,10 +121,10 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
             </button>
             <h2 class="font-display font-semibold">{{ monthLabel }}</h2>
             <button
-              class="grid size-10 place-items-center rounded-xl text-fg-muted transition hover:bg-surface hover:text-fg disabled:opacity-30"
-              :disabled="isCurrentMonth"
+              class="grid size-10 place-items-center rounded-xl text-fg-muted transition hover:bg-surface hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:bg-transparent aria-disabled:hover:text-fg-muted"
+              :aria-disabled="isCurrentMonth || undefined"
               :aria-label="tr('history.nextMonth')"
-              @click="shift(1)"
+              @click="nextMonth"
             >
               <ChevronRight class="size-5" />
             </button>
@@ -124,7 +145,7 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
                 <button
                   v-else-if="days.get(keyOf(d))"
                   class="relative grid aspect-square place-items-center rounded-xl bg-gradient-accent font-display text-sm font-bold text-white shadow-glow transition active:scale-95"
-                  @click="open = days.get(keyOf(d))![0]!"
+                  @click="openDay(d)"
                 >
                   <span aria-hidden="true">{{ days.get(keyOf(d))!.map((l) => l.workoutKey).join('') }}</span>
                   <span class="absolute top-1 left-1.5 text-[9px] font-medium opacity-75" aria-hidden="true">{{ d.getDate() }}</span>
@@ -179,6 +200,23 @@ const keyOf = (d: Date) => dayKey(d.getTime() / 1000)
         </ProgressPanel>
       </template>
     </SwipeTabs>
+    <Sheet v-model:open="pickOpen" :title="dayPick ? fmtDate(dayPick.date, { weekday: 'long', day: 'numeric', month: 'long' }) : ''" :description="tr('history.pickSession')">
+      <ul v-if="dayPick" class="space-y-2 pb-4">
+        <li v-for="l in dayPick.logs" :key="l.id">
+          <button class="flex w-full items-center gap-3 rounded-2xl bg-surface p-3 text-left ring-1 ring-border transition hover:ring-accent/50 active:scale-[0.99]" @click="pick(l)">
+            <KeyBadge :letter="l.workoutKey || '?'" size="sm" />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-semibold">{{ l.workoutName }}</span>
+              <span class="block text-xs text-fg-muted">
+                {{ fmtDate(l.startedAt * 1000, { hour: '2-digit', minute: '2-digit' }) }}
+                · {{ formatClock(l.endedAt - l.startedAt) }} · {{ tr('history.sets', { n: summarize(l.entries).sets }) }}
+              </span>
+            </span>
+            <ChevronRight class="size-4 text-fg-muted" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+    </Sheet>
     <SessionSheet :log="open" @close="open = null" />
   </main>
 </template>

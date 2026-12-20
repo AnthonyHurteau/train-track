@@ -55,6 +55,8 @@ const GO_MS = 720
 /** The ring refilling during "Go" (0..1). */
 const refill = ref(0)
 const ringProgress = computed(() => (phase.value === 'go' ? refill.value : leftMs.value / (props.total * 1000)))
+/** Read by the ring itself: the per-frame clock re-renders the ring, not this screen (it changes once a second). */
+const readRing = () => ringProgress.value
 let goTimer: ReturnType<typeof setTimeout> | undefined
 let stopRefill: (() => void) | undefined
 onUnmounted(() => (clearTimeout(goTimer), stopRefill?.()))
@@ -132,7 +134,7 @@ const exit = computed(() =>
             aria-hidden="true"
           />
         </template>
-        <Ring :progress="ringProgress" :size="next.length > 3 ? 196 : next.length > 2 ? 228 : 268" :stroke="9">
+        <Ring :progress="readRing" :size="next.length > 3 ? 196 : next.length > 2 ? 228 : 268" :stroke="9">
           <!-- both faces in one grid cell: "Go" takes the clock's place without moving the ring -->
           <span class="grid place-items-center">
             <motion.span

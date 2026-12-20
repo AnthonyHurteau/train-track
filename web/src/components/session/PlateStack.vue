@@ -52,7 +52,7 @@ const layers = computed(() => (pair.value ? (['back', 'front'] as const) : (['fr
         <template v-else>
         <!-- left: outermost first -->
         <div class="h-2.5 w-3 rounded-l-full" :style="{ background: steel(60, layer === 'back') }" />
-        <TransitionGroup tag="div" class="flex items-center gap-[2px]" move-class="transition duration-300" enter-active-class="transition duration-300 ease-[var(--ease-spring)]" enter-from-class="opacity-0 scale-y-50" leave-active-class="absolute transition duration-150" leave-to-class="opacity-0">
+        <TransitionGroup tag="div" class="flex items-center gap-[2px]" move-class="transition duration-300" enter-active-class="motion-fade transition duration-300 ease-[var(--ease-spring)]" enter-from-class="opacity-0 motion-safe:scale-y-50" leave-active-class="motion-fade absolute transition duration-150" leave-to-class="opacity-0">
           <span
             v-for="(p, i) in [...plates].reverse()"
             :key="`l${plates.length - 1 - i}-${p}`"
@@ -66,7 +66,7 @@ const layers = computed(() => (pair.value ? (['back', 'front'] as const) : (['fr
           class="h-3 w-24 rounded-sm"
           :style="{ background: `linear-gradient(to bottom, ${steel(80, layer === 'back')}, ${steel(40, layer === 'back')})` }"
         />
-        <TransitionGroup tag="div" class="flex items-center gap-[2px]" move-class="transition duration-300" enter-active-class="transition duration-300 ease-[var(--ease-spring)]" enter-from-class="opacity-0 scale-y-50" leave-active-class="absolute transition duration-150" leave-to-class="opacity-0">
+        <TransitionGroup tag="div" class="flex items-center gap-[2px]" move-class="transition duration-300" enter-active-class="motion-fade transition duration-300 ease-[var(--ease-spring)]" enter-from-class="opacity-0 motion-safe:scale-y-50" leave-active-class="motion-fade absolute transition duration-150" leave-to-class="opacity-0">
           <span
             v-for="(p, i) in plates"
             :key="`r${i}-${p}`"

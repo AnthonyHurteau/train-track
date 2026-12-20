@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { motion } from 'motion-v'
 import { ArrowLeft, ChevronRight, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-vue-next'
@@ -51,9 +51,32 @@ watch(
 const usedIn = computed(() => (saved.value ? lib.usedIn(saved.value.id) : []))
 const dirty = computed(() => {
   if (!editing.value || !draft.value) return false
-  return isNew.value || !from.value || JSON.stringify(cleanInput(draft.value)) !== JSON.stringify(cleanInput(from.value.shown))
+  // a new one: only once something is typed or picked
+  const base = isNew.value ? blankExercise() : from.value?.shown
+  return !base || JSON.stringify(cleanInput(draft.value)) !== JSON.stringify(cleanInput(base))
 })
 const problem = computed(() => (draft.value ? exerciseProblem(draft.value) : ''))
+
+/** A stable key per cue row (cues are plain strings): removing one animates that row, not the last. */
+let cueSeq = 0
+const cueIds = ref<number[]>([])
+watch(draft, (d) => (cueIds.value = d ? d.cues.map(() => ++cueSeq) : []), { immediate: true })
+const cueList = ref<{ $el: HTMLElement }>()
+function addCue() {
+  draft.value?.cues.push('')
+  cueIds.value.push(++cueSeq)
+  // straight into the new cue
+  void nextTick(() => cueList.value?.$el.querySelector<HTMLInputElement>('li:last-child input')?.focus())
+}
+function removeCue(i: number) {
+  if (!draft.value) return
+  draft.value.cues.splice(i, 1)
+  cueIds.value.splice(i, 1)
+  // focus stays in the list: the next row's remove button, else the one before, else "Add a cue"
+  const id = cueIds.value[i] ?? cueIds.value[i - 1]
+  void nextTick(() => (id === undefined ? addCueButton.value : cueList.value?.$el.querySelector<HTMLElement>(`[data-cue="${id}"] button`))?.focus())
+}
+const addCueButton = ref<HTMLElement>()
 
 const trackingOptions = computed<{ value: Tracking; label: string }[]>(() => [
   { value: 'reps', label: t('session.reps') },
@@ -73,8 +96,13 @@ function startEdit() {
   base = saved.value.updatedAt
   editing.value = true
 }
+/** Discard was tapped: leaving doesn't ask again. */
+let discarding = false
 function discard() {
-  if (isNew.value) return router.replace('/exercises')
+  if (isNew.value) {
+    discarding = true
+    return router.replace('/exercises').finally(() => (discarding = false))
+  }
   editing.value = false
   draft.value = null
 }
@@ -104,7 +132,7 @@ async function save() {
     saving.value = false
   }
 }
-onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('editor.discardChanges')) : true))
+onBeforeRouteLeave(() => (dirty.value && !saving.value && !discarding ? window.confirm(t('editor.discardChanges')) : true))
 
 const deleteOpen = ref(false)
 const deleteError = ref('')
@@ -122,6 +150,9 @@ async function confirmDelete() {
 // built-ins can't be deleted; once edited they can go back to the catalog's version
 const resetOpen = ref(false)
 const resetError = ref('')
+// opened again: without the last try's error
+watch(deleteOpen, (o) => o && (deleteError.value = ''))
+watch(resetOpen, (o) => o && (resetError.value = ''))
 async function confirmReset() {
   resetError.value = ''
   try {
@@ -205,13 +236,17 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
 
       <div>
         <p class="mb-1.5 px-1 text-sm font-medium text-fg-muted">{{ t('exercise.cues') }}</p>
-        <TransitionGroup tag="ul" class="space-y-2" enter-active-class="transition duration-200" enter-from-class="opacity-0 -translate-y-1" leave-active-class="transition duration-150" leave-to-class="opacity-0">
-          <li v-for="(_, i) in draft.cues" :key="i" class="flex items-center gap-2">
+        <TransitionGroup
+          ref="cueList" tag="ul" class="relative space-y-2" move-class="motion-safe:transition-transform duration-300 ease-[var(--ease-spring)]"
+          enter-active-class="motion-fade transition duration-200" enter-from-class="opacity-0 motion-safe:-translate-y-1"
+          leave-active-class="motion-fade transition duration-150 absolute inset-x-0" leave-to-class="opacity-0"
+        >
+          <li v-for="(_, i) in draft.cues" :key="cueIds[i]" :data-cue="cueIds[i]" class="flex items-center gap-2">
             <input v-model="draft.cues[i]" maxlength="140" class="h-12 flex-1 rounded-2xl bg-surface px-4 ring-1 ring-border outline-none focus:bg-bg-elev focus:ring-2 focus:ring-accent" :aria-label="t('exercise.cue', { n: i + 1 })" />
-            <button type="button" class="grid size-10 place-items-center rounded-xl text-fg-muted hover:text-danger" :aria-label="t('exercise.removeCue')" @click="draft.cues.splice(i, 1)"><X class="size-4" /></button>
+            <button type="button" class="grid size-10 place-items-center rounded-xl text-fg-muted hover:text-danger" :aria-label="t('exercise.removeCue')" @click="removeCue(i)"><X class="size-4" /></button>
           </li>
         </TransitionGroup>
-        <button v-if="draft.cues.length < 8" type="button" class="mt-2 inline-flex items-center gap-1.5 px-1 text-sm font-medium text-accent-ink" @click="draft.cues.push('')">
+        <button v-if="draft.cues.length < 8" ref="addCueButton" type="button" class="mt-2 inline-flex items-center gap-1.5 px-1 text-sm font-medium text-accent-ink" @click="addCue">
           <Plus class="size-4" /> {{ t('exercise.addCue') }}
         </button>
       </div>
@@ -232,13 +267,14 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
       </div>
     </form>
 
-    <Transition enter-active-class="transition duration-[420ms] ease-[var(--ease-spring)]" enter-from-class="translate-y-[150%]"
-      leave-active-class="transition duration-200" leave-to-class="translate-y-[150%]">
+    <Transition enter-active-class="motion-fade transition duration-[420ms] ease-[var(--ease-spring)]" enter-from-class="motion-safe:translate-y-[150%] motion-reduce:opacity-0"
+      leave-active-class="motion-fade transition duration-200" leave-to-class="motion-safe:translate-y-[150%] motion-reduce:opacity-0">
       <div v-if="editing" class="glass fixed inset-x-0 z-30 mx-auto w-[min(32rem,calc(100%-2rem))] rounded-[26px] p-2 shadow-xl ring-1 ring-border"
         style="bottom: max(1rem, env(safe-area-inset-bottom))">
-        <p v-if="error || (dirty && problem)" class="px-3 pt-1 pb-2 text-sm" :class="error ? 'text-danger' : 'text-fg-muted'" role="status">{{ error || problem }}</p>
+        <!-- always there (empty: hidden), so what comes into it is said -->
+        <p class="text-sm" :class="[error ? 'text-danger' : 'text-fg-muted', error || ((dirty || isNew) && problem) ? 'px-3 pt-1 pb-2' : 'sr-only']" role="status">{{ error || (dirty || isNew ? problem : '') }}</p>
         <div class="flex gap-2">
-          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty ? t('action.discard') : t('action.done') }}</Button>
+          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty || isNew ? t('action.discard') : t('action.done') }}</Button>
           <Button class="flex-1" :loading="saving" :disabled="!dirty || !!problem" @click="save">{{ t('action.save') }}</Button>
         </div>
       </div>

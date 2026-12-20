@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { motion } from 'motion-v'
 import {
@@ -25,6 +25,7 @@ import {
 import type { Block, BlockItem, Exercise, Workout } from '@/lib/types'
 import UserMenu from '@/components/UserMenu.vue'
 import { t } from '@/lib/i18n'
+import { keepFocus } from '@/lib/utils'
 import { shownName } from '@/lib/exercise-text'
 
 const props = defineProps<{ id: string }>()
@@ -51,7 +52,12 @@ watch(
 
 /** What's on screen: the draft while editing, otherwise the saved workout. */
 const w = computed(() => (editing.value ? draft.value : saved.value) ?? null)
-const dirty = computed(() => editing.value && !!draft.value && (isNew.value || !saved.value || !sameWorkout(draft.value, saved.value)))
+/** Something to lose: a change to the saved workout, or anything typed into a new one. */
+const dirty = computed(() => {
+  if (!editing.value || !draft.value) return false
+  if (isNew.value) return !sameWorkout(draft.value, blank())
+  return !saved.value || !sameWorkout(draft.value, saved.value)
+})
 const invalid = computed(() => {
   const d = draft.value
   if (!d) return t('workout.nothing')
@@ -66,8 +72,13 @@ function startEdit() {
   draft.value = cloneWorkout(saved.value)
   editing.value = true
 }
+/** Discard was tapped: leaving doesn't ask again. */
+let discarding = false
 function discard() {
-  if (isNew.value) return router.replace('/workouts')
+  if (isNew.value) {
+    discarding = true
+    return router.replace('/workouts').finally(() => (discarding = false))
+  }
   editing.value = false
   draft.value = null
 }
@@ -99,7 +110,7 @@ async function save() {
   }
 }
 
-onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('editor.discardChanges')) : true))
+onBeforeRouteLeave(() => (dirty.value && !saving.value && !discarding ? window.confirm(t('editor.discardChanges')) : true))
 
 // ── Sheets ────────────────────────────────────────────────────────────────
 const itemSheet = ref<{ bi: number; ii: number } | null>(null)
@@ -136,11 +147,13 @@ function pick(ex: Exercise) {
 const training = useTraining()
 const deleteOpen = ref(false)
 const deleteError = ref('')
+// opened again: without the last try's error
+watch(deleteOpen, (o) => o && (deleteError.value = ''))
 async function confirmDelete() {
   deleteError.value = ''
   // the session needs its workout to be saved
   if (training.active?.workoutId === props.id) {
-    deleteError.value = 'A session of this workout is in progress: finish or discard it first.'
+    deleteError.value = t('workout.inSession')
     return
   }
   try {
@@ -182,7 +195,19 @@ const blockNumbers = computed(() => {
   let n = 0
   return w.value?.blocks.map((b) => (b.kind === 'warmup' ? 0 : ++n)) ?? []
 })
-const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)]'
+const listMove = 'motion-safe:transition-transform duration-[400ms] ease-[var(--ease-spring)]'
+/** Move buttons stay focusable at an end (`aria-disabled`): a disabled one would drop keyboard focus to the page (the moves do nothing past an end). */
+/**
+ * An item moved out of its block gets a new row (another list): focus goes to the same button on it, found by
+ * the item (`data-item`), not the old node.
+ */
+function moveItemKeepingFocus(bi: number, ii: number, d: -1 | 1, e: MouseEvent) {
+  const item = draft.value?.blocks[bi]?.items[ii]
+  const label = (e.currentTarget as HTMLElement).getAttribute('aria-label')
+  if (!item || !moveItem(draft.value!, bi, ii, d)) return
+  void nextTick(() => document.querySelector<HTMLElement>(`[data-item="${keyOf(item)}"]:not(.absolute) button[aria-label="${label}"]`)?.focus())
+}
+const endClass = 'aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted'
 </script>
 
 <template>
@@ -250,8 +275,8 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
 
       <!-- Blocks -->
       <TransitionGroup tag="ol" class="relative" :move-class="listMove"
-        enter-active-class="transition duration-300 ease-out" enter-from-class="opacity-0 scale-95"
-        leave-active-class="transition duration-200 ease-in absolute inset-x-0" leave-to-class="opacity-0 scale-95">
+        enter-active-class="motion-fade transition duration-300 ease-out" enter-from-class="opacity-0 motion-safe:scale-95"
+        leave-active-class="motion-fade transition duration-200 ease-in absolute inset-x-0" leave-to-class="opacity-0 motion-safe:scale-95">
         <li v-for="(b, bi) in w.blocks" :key="keyOf(b)" class="relative">
           <!-- Link with previous block -->
           <div v-if="editing && bi > 0" class="relative z-10 -my-1 flex justify-center">
@@ -278,15 +303,15 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
                 <SlidersHorizontal v-if="editing" class="size-3.5 shrink-0 text-fg-muted" />
               </component>
               <template v-if="editing">
-                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === 0" :aria-label="t('edit.blockUp')" @click="moveBlock(draft!, bi, -1)"><ArrowUp class="size-4" /></button>
-                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === w.blocks.length - 1" :aria-label="t('edit.blockDown')" @click="moveBlock(draft!, bi, 1)"><ArrowDown class="size-4" /></button>
+                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg" :class="endClass" :aria-disabled="bi === 0 || undefined" :aria-label="t('edit.blockUp')" @click="keepFocus(() => moveBlock(draft!, bi, -1))"><ArrowUp class="size-4" /></button>
+                <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg" :class="endClass" :aria-disabled="bi === w.blocks.length - 1 || undefined" :aria-label="t('edit.blockDown')" @click="keepFocus(() => moveBlock(draft!, bi, 1))"><ArrowDown class="size-4" /></button>
               </template>
             </header>
 
             <TransitionGroup tag="ul" class="relative px-2 pb-2" :move-class="listMove"
-              enter-active-class="transition duration-300" enter-from-class="opacity-0"
-              leave-active-class="transition duration-150 absolute inset-x-2" leave-to-class="opacity-0">
-              <li v-for="(it, ii) in b.items" :key="keyOf(it)" class="relative">
+              enter-active-class="motion-fade transition duration-300" enter-from-class="opacity-0"
+              leave-active-class="motion-fade transition duration-150 absolute inset-x-2" leave-to-class="opacity-0">
+              <li v-for="(it, ii) in b.items" :key="keyOf(it)" :data-item="keyOf(it)" class="relative">
                 <!-- Superset connector -->
                 <span v-if="b.items.length > 1 && ii < b.items.length - 1" class="absolute top-11 bottom-[-6px] left-[1.6rem] w-px bg-gradient-to-b from-accent/60 to-accent/10" aria-hidden="true" />
                 <div class="flex items-center gap-1">
@@ -312,8 +337,8 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
                     <ChevronRight v-if="!editing" class="mt-1 size-4 shrink-0 text-fg-muted opacity-0 transition group-hover:opacity-100" />
                   </component>
                   <div v-if="editing" class="flex flex-col">
-                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === 0 && ii === 0" :aria-label="t('workout.itemUp')" @click="moveItem(draft!, bi, ii, -1)"><ArrowUp class="size-4" /></button>
-                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="bi === w.blocks.length - 1 && ii === b.items.length - 1" :aria-label="t('workout.itemDown')" @click="moveItem(draft!, bi, ii, 1)"><ArrowDown class="size-4" /></button>
+                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg" :class="endClass" :aria-disabled="(bi === 0 && ii === 0) || undefined" :aria-label="t('workout.itemUp')" @click="moveItemKeepingFocus(bi, ii, -1, $event)"><ArrowUp class="size-4" /></button>
+                    <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg" :class="endClass" :aria-disabled="(bi === w.blocks.length - 1 && ii === b.items.length - 1) || undefined" :aria-label="t('workout.itemDown')" @click="moveItemKeepingFocus(bi, ii, 1, $event)"><ArrowDown class="size-4" /></button>
                   </div>
                 </div>
                 <div v-if="editing && ii < b.items.length - 1" class="relative z-10 -my-1.5 flex justify-center">
@@ -349,13 +374,14 @@ const listMove = 'transition-transform duration-[400ms] ease-[var(--ease-spring)
     </template>
 
     <!-- Save bar -->
-    <Transition enter-active-class="transition duration-[420ms] ease-[var(--ease-spring)]" enter-from-class="translate-y-[150%]"
-      leave-active-class="transition duration-200" leave-to-class="translate-y-[150%]">
+    <Transition enter-active-class="motion-fade transition duration-[420ms] ease-[var(--ease-spring)]" enter-from-class="motion-safe:translate-y-[150%] motion-reduce:opacity-0"
+      leave-active-class="motion-fade transition duration-200" leave-to-class="motion-safe:translate-y-[150%] motion-reduce:opacity-0">
       <div v-if="editing" class="glass fixed inset-x-0 bottom-4 z-30 mx-auto w-[min(32rem,calc(100%-2rem))] rounded-[26px] p-2 shadow-xl ring-1 ring-border"
         style="bottom: max(1rem, env(safe-area-inset-bottom))">
-        <p v-if="error || (dirty && invalid)" class="px-3 pt-1 pb-2 text-sm" :class="error ? 'text-danger' : 'text-fg-muted'" role="status">{{ error || invalid }}</p>
+        <!-- always there (empty: hidden), so what comes into it is said -->
+        <p class="text-sm" :class="[error ? 'text-danger' : 'text-fg-muted', error || ((dirty || isNew) && invalid) ? 'px-3 pt-1 pb-2' : 'sr-only']" role="status">{{ error || (dirty || isNew ? invalid : '') }}</p>
         <div class="flex gap-2">
-          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty ? t('action.discard') : t('action.done') }}</Button>
+          <Button variant="secondary" class="flex-1" @click="discard">{{ dirty || isNew ? t('action.discard') : t('action.done') }}</Button>
           <Button class="flex-1" :loading="saving" :disabled="!dirty || !!invalid" @click="save">{{ t('action.save') }}</Button>
         </div>
       </div>

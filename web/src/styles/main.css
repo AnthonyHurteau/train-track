@@ -206,6 +206,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ambient::before, .ambient::after { animation: none; }
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  /* Vue <Transition>s (sheets, save bars, lists, pages) still fade: their active classes carry `motion-fade`,
+     their moves are `motion-safe:` (so only the opacity changes). A class beats `*` among !important rules. */
+  .motion-fade { transition-property: opacity !important; transition-duration: 200ms !important; }
 }
 
 /* Full-height screens fit below the status bar inset (body padding above), so they don't scroll by it.

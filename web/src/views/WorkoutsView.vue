@@ -66,7 +66,7 @@ function openRotation(id: string | null) {
               <span class="flex flex-wrap items-center gap-x-1.5 font-display text-xl font-semibold">
                 <template v-for="(id, i) in r.order" :key="i">
                   <span v-if="i" class="text-sm text-fg-muted">→</span>
-                  <span :class="i === r.pointer && 'text-gradient'">{{ lib.workoutById.get(id)?.key }}</span>
+                  <span :class="i === r.pointer && 'text-gradient'">{{ lib.workoutById.get(id)?.key }}<span v-if="i === r.pointer" class="sr-only"> ({{ t('home.nextUp') }})</span></span>
                 </template>
               </span>
             </span>

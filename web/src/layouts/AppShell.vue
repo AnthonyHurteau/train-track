@@ -57,9 +57,9 @@ onMounted(load)
     <RouterView v-else v-slot="{ Component, route: r }">
       <Transition
         mode="out-in"
-        enter-active-class="transition duration-300 ease-out"
-        enter-from-class="opacity-0 translate-y-2"
-        leave-active-class="transition duration-150 ease-in"
+        enter-active-class="motion-fade transition duration-300 ease-out"
+        enter-from-class="opacity-0 motion-safe:translate-y-2"
+        leave-active-class="motion-fade transition duration-150 ease-in"
         leave-to-class="opacity-0"
         @after-leave="pageLeft"
       >

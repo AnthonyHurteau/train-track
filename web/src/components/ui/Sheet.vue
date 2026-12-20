@@ -102,18 +102,18 @@ function up() {
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <Transition
-        enter-active-class="transition duration-300 ease-out"
+        enter-active-class="motion-fade transition duration-300 ease-out"
         enter-from-class="opacity-0"
-        leave-active-class="transition duration-200 ease-in"
+        leave-active-class="motion-fade transition duration-200 ease-in"
         leave-to-class="opacity-0"
       >
         <DialogOverlay v-if="open" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" ref="overlay" />
       </Transition>
       <Transition
-        enter-active-class="transition duration-[420ms] ease-[var(--ease-spring)]"
-        enter-from-class="translate-y-full sm:translate-y-8 sm:opacity-0"
-        leave-active-class="transition duration-200 ease-in"
-        leave-to-class="translate-y-full sm:translate-y-8 sm:opacity-0"
+        enter-active-class="motion-fade transition duration-[420ms] ease-[var(--ease-spring)]"
+        enter-from-class="motion-safe:translate-y-full motion-safe:sm:translate-y-8 sm:opacity-0 motion-reduce:opacity-0"
+        leave-active-class="motion-fade transition duration-200 ease-in"
+        leave-to-class="motion-safe:translate-y-full motion-safe:sm:translate-y-8 sm:opacity-0 motion-reduce:opacity-0"
       >
         <DialogContent
           v-if="open"

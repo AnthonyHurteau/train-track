@@ -90,4 +90,27 @@ describe('RotationSheet', () => {
     await vi.waitFor(() => expect(dialog().textContent).toContain('The last rotation can’t be deleted.'))
     expect(lastCall(calls).what).toBe('DELETE /api/rotations/main')
   })
+
+  it('row buttons name the workout; Move up keeps focus at the top; removing moves focus to the next row', async () => {
+    const { dialog } = await open('main', rotations(['w1', 'w2', 'w1'], 0))
+    const byLabel = (l: string) => dialog().querySelector<HTMLButtonElement>(`[aria-label="${l}"]`)!
+    // the workout twice: its day tells the rows apart
+    expect(byLabel('Move Pull up')).not.toBeNull()
+    expect(byLabel('Remove Push (Day 1)')).not.toBeNull()
+    const up = byLabel('Move Pull up')
+    up.focus()
+    await click(up)
+    // now first: still focused, aria-disabled (not disabled), a press does nothing
+    expect(document.activeElement).toBe(up)
+    expect(up.getAttribute('aria-disabled')).toBe('true')
+    expect(up.disabled).toBe(false)
+    await click(up)
+    expect([...dialog().querySelectorAll('li [aria-label^="Remove"]')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Remove Pull', 'Remove Push (Day 2)', 'Remove Push (Day 3)',
+    ])
+    const remove = byLabel('Remove Pull')
+    remove.focus()
+    await click(remove)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove Push (Day 1)')
+  })
 })
