@@ -11,6 +11,13 @@ import { useTraining } from '@/stores/training'
 import { mockFetch } from '@/__tests__/helpers'
 import { block, exercise, workout, rotations } from '@/__tests__/fixtures'
 
+// the session template calls blockLabel on each render: counting its calls counts the screen's renders
+const renders = vi.hoisted(() => ({ blockLabel: 0 }))
+vi.mock('@/lib/format', async (importOriginal) => {
+  const m = await importOriginal<typeof import('@/lib/format')>()
+  return { ...m, blockLabel: (...a: Parameters<typeof m.blockLabel>) => (renders.blockLabel++, m.blockLabel(...a)) }
+})
+
 const Stub = defineComponent({ render: () => null })
 const INV = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 2, count: 4 }, { kg: 1, count: 8 }] }
 const LAST = {
@@ -157,6 +164,49 @@ describe('SessionView', () => {
     expect(live()).toBe('Floor press: 10–12 reps, round 2 of 2.')
     expect(wrapper.find('footer').attributes('inert')).toBeUndefined()
     expect(document.activeElement?.textContent).toBe('Floor press')
+  })
+
+  it("moving an exercise up in the edit sheet keeps focus on its button (the block isn't remounted)", async () => {
+    const { wrapper } = await mountSession()
+    await button(wrapper, 'Edit this session').trigger('click')
+    await flushPromises()
+    const sheet = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)!
+    const up = sheet().querySelector<HTMLButtonElement>('[aria-label="Move Push-ups up"]')!
+    up.focus()
+    up.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(up)
+    expect(up.isConnected).toBe(true)
+    expect(up.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('the 1 s clock re-renders only the elapsed time, not the session screen', async () => {
+    vi.useFakeTimers()
+    try {
+      localStorage.clear()
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const lib = useLibrary()
+      lib.exercises = [exercise('press', { name: 'Floor press' })]
+      lib.workouts = [workout([block(['press'])], { id: 'w1', name: 'Push' })]
+      lib.rotations = rotations(['w1'])
+      lib.loaded = true
+      useTraining().start('w1')
+      mockFetch({ status: 200, body: [] }, { status: 200, body: INV })
+      const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: Stub }, { path: '/session', component: SessionView }] })
+      await router.push('/session')
+      wrapper = mount(SessionView, { global: { plugins: [pinia, router] }, attachTo: document.body })
+      await vi.advanceTimersByTimeAsync(1000)
+      const before = renders.blockLabel
+      const clock = () => wrapper!.find('header .tabular').text()
+      const shown = clock()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(clock()).not.toBe(shown)
+      // the session's template (block label, targets) wasn't rendered again
+      expect(renders.blockLabel).toBe(before)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('logging a set: a double tap, the button says Logged for a moment, then Log set again', async () => {

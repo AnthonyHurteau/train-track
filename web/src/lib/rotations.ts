@@ -1,5 +1,6 @@
 /** Helpers for editing rotations (the server applies the changes: `PUT /rotations/:id` and co.). */
 import type { Rotations } from './types'
+import { t } from './i18n'
 
 export const MAX_ROTATIONS = 10
 export const MAX_ROTATION_NAME = 40
@@ -14,10 +15,13 @@ export function newRotationId(set: Rotations, random: () => number = Math.random
   }
 }
 
-/** "Rotation 2", "Rotation 3"…: the first name not taken. */
+/** "Rotation 2", "Rotation 3"… (in the app's language): the first name not taken. */
 export function newRotationName(set: Rotations): string {
   const taken = new Set(set.rotations.map((r) => r.name.toLowerCase()))
-  for (let n = set.rotations.length + 1; ; n++) if (!taken.has(`rotation ${n}`)) return `Rotation ${n}`
+  for (let n = set.rotations.length + 1; ; n++) {
+    const name = t('rotation.defaultName', { n })
+    if (!taken.has(name.toLowerCase())) return name
+  }
 }
 
 /** The name as the API takes it (trimmed), or '' when it can't be used. */

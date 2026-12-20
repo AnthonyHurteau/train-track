@@ -43,4 +43,22 @@ describe('SessionSheet', () => {
     expect(document.querySelector('[role="alert"]')).toBeNull()
     expect(buttonWith('Delete session')).toBeDefined()
   })
+
+  it('a timed-only session shows its sets, not "0 reps · 0 kg lifted"', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useLibrary().exercises = [exercise('plank', { name: 'Plank', tracking: 'time' })]
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)', component: defineComponent({ render: () => null }) }] })
+    const timed: SessionLog = { ...log('1000'), entries: [{ exerciseId: 'plank', block: 0, sets: [{ round: 1, durationSec: 45 }, { round: 2, durationSec: 40 }] }] }
+    wrapper = mount(SessionSheet, { props: { log: timed }, global: { plugins: [pinia, router] }, attachTo: document.body })
+    await flushPromises()
+    const text = document.querySelector('[role="dialog"]')!.textContent!
+    expect(text).toContain('2 sets')
+    expect(text).not.toMatch(/0 reps|kg lifted/)
+    // bodyweight reps: reps, no weight
+    await wrapper.setProps({ log: { ...timed, entries: [{ exerciseId: 'plank', block: 0, sets: [{ round: 1, reps: 12 }] }] } })
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('1 set · 12 reps')
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('kg lifted')
+  })
 })

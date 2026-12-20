@@ -85,11 +85,38 @@ describe('HistoryView', () => {
     expect(wrapper.text()).toContain('No sessions yet')
   })
 
-  it('moves between months, not past this one', async () => {
-    const { wrapper } = await mountHistory([])
-    expect(wrapper.find('[aria-label="Next month"]').attributes('disabled')).toBeDefined()
+  it('moves between months, not past this one; Next month keeps focus at the end', async () => {
+    const { wrapper } = await mountHistory([log('1', 8)])
+    const next = () => wrapper.find<HTMLButtonElement>('[aria-label="Next month"]')
+    expect(next().attributes('aria-disabled')).toBe('true')
     await wrapper.find('[aria-label="Previous month"]').trigger('click')
     expect(wrapper.text()).toContain('November 2026')
+    // back to this month from the keyboard: the button stays focusable (not `disabled`), and does nothing more
+    next().element.focus()
+    await next().trigger('click')
+    expect(wrapper.text()).toContain('December 2026')
+    expect(next().attributes('disabled')).toBeUndefined()
+    expect(document.activeElement).toBe(next().element)
+    await next().trigger('click')
+    expect(wrapper.text()).toContain('December 2026')
+  })
+
+  it('a day with two sessions offers both, in order; picking one opens it', async () => {
+    const later = { ...log('2', 8, 'B'), startedAt: at(8) + 3 * 3600 }
+    const { wrapper } = await mountHistory([later, log('1', 8)])
+    const day = wrapper.findAll('button').find((b) => b.classes('aspect-square'))!
+    expect(day.find('.sr-only').text()).toMatch(/Legs, Push|Legs and Push/)
+    await day.trigger('click')
+    await flushPromises()
+    const dialog = () => document.querySelector('[role="dialog"]')!
+    expect(dialog().textContent).toContain('Several sessions that day')
+    const rows = [...dialog().querySelectorAll('li button')]
+    expect(rows.map((b) => b.textContent!.includes('Push') ? 'Push' : 'Legs')).toEqual(['Push', 'Legs'])
+    ;(rows[1] as HTMLElement).click()
+    await flushPromises()
+    await vi.waitFor(() => expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1))
+    expect(dialog().textContent).toContain('B · Legs')
+    expect(dialog().textContent).toContain('Delete session')
   })
 })
 

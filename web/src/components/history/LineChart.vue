@@ -100,7 +100,8 @@ const peak = computed(() => xy.value.reduce((b, p, i) => (p.value >= xy.value[b]
         <text v-if="xy.length > 1" :x="xy[lastIdx]!.x" :y="H - 6" text-anchor="end">{{ date(xy[lastIdx]!.t) }}</text>
       </g>
       <path v-if="area" :d="area" :fill="`url(#area-${uid})`" />
-      <path :d="line" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" class="chart-line" />
+      <!-- pathLength 1: the dash covers a line of any length (a fixed 2000 cut long ones short) -->
+      <path :d="line" pathLength="1" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" class="chart-line" />
       <line v-if="tip" :x1="tip.x" :x2="tip.x" :y1="PAD.t" :y2="H - PAD.b" stroke="var(--fg-muted)" stroke-width="1" stroke-dasharray="3 3" />
       <circle
         v-for="(p, i) in xy" :key="p.t" :cx="p.x" :cy="p.y" :r="hover === i ? 6 : 4"
@@ -128,11 +129,18 @@ const peak = computed(() => xy.value.reduce((b, p, i) => (p.value >= xy.value[b]
 
 <style scoped>
 .chart-line {
-  stroke-dasharray: 2000;
-  stroke-dashoffset: 2000;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
   animation: draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 @keyframes draw {
   to { stroke-dashoffset: 0; }
+}
+/* reduced motion: the line is there whole and fades in (no drawing along) */
+@media (prefers-reduced-motion: reduce) {
+  .chart-line { stroke-dasharray: none; stroke-dashoffset: 0; animation: chart-fade 0.4s ease-out both !important; }
+}
+@keyframes chart-fade {
+  from { opacity: 0; }
 }
 </style>

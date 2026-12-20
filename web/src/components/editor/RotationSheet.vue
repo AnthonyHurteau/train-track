@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Edits one rotation (or makes a new one): name, order, which workout is next, active or not. */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-vue-next'
 import Sheet from '@/components/ui/Sheet.vue'
 import Button from '@/components/ui/Button.vue'
@@ -11,6 +11,7 @@ import { useLibrary } from '@/stores/library'
 import { errorText } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { keyOf } from '@/lib/workout-edit'
+import { keepFocus } from '@/lib/utils'
 import { cleanName, MAX_ROTATION_LENGTH, newRotationId, newRotationName } from '@/lib/rotations'
 
 const open = defineModel<boolean>('open', { default: false })
@@ -43,13 +44,22 @@ watch(open, (o) => {
 })
 
 const nextEntry = computed(() => entries.value[pointer.value])
+/** For the row's buttons: "Move Push up" (the day too when the workout is in the rotation twice). */
+function entryName(e: { id: string }) {
+  const name = lib.workoutById.get(e.id)?.name ?? '?'
+  const i = entries.value.indexOf(e)
+  return entries.value.filter((x) => x.id === e.id).length > 1 ? `${name} (${t('home.day', { n: i + 1 })})` : name
+}
+const list = ref<{ $el: HTMLElement }>()
 
 function move(i: number, dir: -1 | 1) {
   const j = i + dir
   if (j < 0 || j >= entries.value.length) return
   const keep = nextEntry.value
-  const [e] = entries.value.splice(i, 1)
-  entries.value.splice(j, 0, e!)
+  keepFocus(() => {
+    const [e] = entries.value.splice(i, 1)
+    entries.value.splice(j, 0, e!)
+  })
   pointer.value = Math.max(0, entries.value.indexOf(keep!))
 }
 function remove(i: number) {
@@ -57,7 +67,14 @@ function remove(i: number) {
   entries.value.splice(i, 1)
   const idx = keep ? entries.value.indexOf(keep) : -1
   pointer.value = idx >= 0 ? idx : Math.min(pointer.value, Math.max(0, entries.value.length - 1))
+  // focus stays in the sheet: on the next row's remove button (else the one before, else the name)
+  const to = entries.value[i] ?? entries.value[i - 1]
+  void nextTick(() => {
+    const next = to && list.value?.$el.querySelector<HTMLElement>(`[data-entry="${keyOf(to)}"] [data-remove]`)
+    ;(next || nameField.value?.$el.querySelector('input'))?.focus()
+  })
 }
+const nameField = ref<{ $el: HTMLElement }>()
 function add(id: string) {
   entries.value.push({ id })
 }
@@ -93,16 +110,17 @@ function del() {
 <template>
   <Sheet v-model:open="open" :title="editing ? t('home.rotation') : t('rotation.new')" :description="t('rotation.body')">
     <div class="mb-4 space-y-3">
-      <TextField v-model="name" :label="t('rotation.name')" :error="name && !cleanedName ? t('rotation.nameLong') : undefined" />
+      <TextField ref="nameField" v-model="name" :label="t('rotation.name')" :error="name && !cleanedName ? t('rotation.nameLong') : undefined" />
       <p v-if="isActive" class="px-1 text-sm text-fg-muted">{{ t('rotation.isActive') }}</p>
       <Switch v-else-if="!first" v-model="makeActive" :label="t('rotation.makeActive')" :hint="t('rotation.makeActiveHint')" />
     </div>
-    <TransitionGroup tag="ol" class="relative space-y-2" move-class="transition-transform duration-300 ease-[var(--ease-spring)]"
-      enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-x-4"
-      leave-active-class="transition duration-200 absolute inset-x-0" leave-to-class="opacity-0 translate-x-4">
+    <TransitionGroup ref="list" tag="ol" class="relative space-y-2" move-class="motion-safe:transition-transform duration-300 ease-[var(--ease-spring)]"
+      enter-active-class="motion-fade transition duration-300" enter-from-class="opacity-0 motion-safe:-translate-x-4"
+      leave-active-class="motion-fade transition duration-200 absolute inset-x-0" leave-to-class="opacity-0 motion-safe:translate-x-4">
       <li
         v-for="(e, i) in entries"
         :key="keyOf(e)"
+        :data-entry="keyOf(e)"
         class="flex items-center gap-3 rounded-2xl p-2 pr-1 ring-1 transition-colors"
         :class="i === pointer ? 'bg-surface ring-accent/60' : 'ring-border'"
       >
@@ -115,13 +133,13 @@ function del() {
             </span>
           </span>
         </button>
-        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg disabled:opacity-30" :disabled="i === 0" :aria-label="t('action.moveUp')" @click="move(i, -1)">
+        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="i === 0 || undefined" :aria-label="t('edit.up', { name: entryName(e) })" @click="move(i, -1)">
           <ArrowUp class="size-4" />
         </button>
-        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg disabled:opacity-30" :disabled="i === entries.length - 1" :aria-label="t('action.moveDown')" @click="move(i, 1)">
+        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="i === entries.length - 1 || undefined" :aria-label="t('edit.down', { name: entryName(e) })" @click="move(i, 1)">
           <ArrowDown class="size-4" />
         </button>
-        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-danger" :aria-label="t('action.remove')" @click="remove(i)">
+        <button class="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-danger" :aria-label="t('edit.remove', { name: entryName(e) })" data-remove @click="remove(i)">
           <X class="size-4" />
         </button>
       </li>

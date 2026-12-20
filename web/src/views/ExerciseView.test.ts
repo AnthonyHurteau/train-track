@@ -158,3 +158,32 @@ describe('ExerciseView: Back', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/exercises'))
   })
 })
+
+describe('ExerciseView: the editor', () => {
+  it('removing a cue removes its own row (stable keys) and keeps focus in the list', async () => {
+    const { wrapper } = await mountAt('new')
+    for (const text of ['One', 'Two', 'Three']) {
+      await wrapper.findAll('button').find((b) => b.text() === 'Add cue')!.trigger('click')
+      await flushPromises()
+      const inputs = wrapper.findAll('form li input')
+      await inputs.at(-1)!.setValue(text)
+    }
+    const rows = () => wrapper.findAll('form li').map((li) => li.element)
+    const [, two, three] = rows()
+    const remove = wrapper.findAll('form li button')[0]!
+    ;(remove.element as HTMLElement).focus()
+    await remove.trigger('click')
+    await flushPromises()
+    // the rows of Two and Three are the same elements as before: only One's row went
+    expect(rows().filter((r) => !r.className.includes('absolute'))).toEqual([two, three])
+    expect(wrapper.findAll('form li input').map((i) => (i.element as HTMLInputElement).value).filter(Boolean)).toEqual(['Two', 'Three'])
+    expect(document.activeElement).toBe(two!.querySelector('button'))
+  })
+
+  it('a new exercise: Discard with nothing typed says Discard and leaves at once', async () => {
+    const { wrapper, router } = await mountAt('new')
+    expect(wrapper.find('[role="status"]').text()).toBe('Add a name')
+    await wrapper.findAll('button').find((b) => b.text() === 'Discard')!.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/exercises'))
+  })
+})

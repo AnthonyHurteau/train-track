@@ -76,9 +76,9 @@ function entered() {
   >
     <Transition
       mode="out-in"
-      enter-active-class="transition duration-200 ease-out"
-      :enter-from-class="shown ? 'opacity-0 translate-x-4' : 'opacity-0 -translate-x-4'"
-      leave-active-class="transition duration-150 ease-in"
+      enter-active-class="motion-fade transition duration-200 ease-out"
+      :enter-from-class="shown ? 'opacity-0 motion-safe:translate-x-4' : 'opacity-0 motion-safe:-translate-x-4'"
+      leave-active-class="motion-fade transition duration-150 ease-in"
       leave-to-class="opacity-0"
       @after-enter="entered"
     >

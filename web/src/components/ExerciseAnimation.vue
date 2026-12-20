@@ -30,17 +30,31 @@ const reduced = usePreferredReducedMotion()
 const { now, pause, resume } = useClock({ immediate: false })
 /** The same clock as `now` (epoch ms): the rep starts at its top on mount. */
 const start = Date.now()
+/** Time spent stopped (paused, scrolled away, a tab in the background): the loop goes on from where it stopped. */
+const stoppedMs = ref(0)
+let stoppedAt: number | null = start
 const paused = ref(false)
 watch(
   [visible, reduced, paused, () => props.at],
-  ([v, r, p, at]) => (v && r !== 'reduce' && !p && at === undefined ? resume() : pause()),
+  ([v, r, p, at]) => {
+    if (v && r !== 'reduce' && !p && at === undefined) {
+      if (stoppedAt === null) return
+      // `now` held its last frame while stopped: what was shown then is where it picks up
+      stoppedMs.value += Date.now() - stoppedAt
+      stoppedAt = null
+      resume()
+    } else if (stoppedAt === null) {
+      stoppedAt = now.value
+      pause()
+    }
+  },
   { immediate: true },
 )
 
 const tempo = computed(() => props.tempo ?? props.spec.tempo ?? { down: 2, pauseBottom: 0, up: 1, pauseTop: 1 })
 const durations = computed(() => phaseDurations(tempo.value))
 /** Seconds into the loop. Reduced motion holds the bottom of the rep. */
-const seconds = computed(() => (props.at !== undefined ? props.at : reduced.value === 'reduce' ? durations.value.down : (now.value - start) / 1000))
+const seconds = computed(() => (props.at !== undefined ? props.at : reduced.value === 'reduce' ? durations.value.down : (now.value - start - stoppedMs.value) / 1000))
 /** A rep's frame from the tempo, or a loop's (pedalling) at its even pace. */
 const frameOf = (sec: number) => (props.spec.loop ? loopFrame(props.spec.loop, sec) : frameAt(tempo.value, sec))
 const frame = computed(() => frameOf(seconds.value))
@@ -100,12 +114,17 @@ const bars = computed(() =>
     active: frame.value.phase === p,
   })),
 )
+/** Under reduced motion the figure holds still: nothing to play or pause. */
+const still = computed(() => reduced.value === 'reduce')
 defineExpose({ frame })
 </script>
 
 <template>
   <figure ref="root" class="relative select-none" :style="FIG_TONES">
-    <button type="button" class="block w-full cursor-pointer" :aria-label="paused ? t('anim.play') : t('anim.pause')" @click="paused = !paused">
+    <div v-if="still">
+      <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trails="trails" :view-box="viewBox" />
+    </div>
+    <button v-else type="button" class="block w-full cursor-pointer" :aria-label="paused ? t('anim.play') : t('anim.pause')" @click="paused = !paused">
       <FigureSvg :fig="fig" :view="view" :glow="glow" :bells="bellList" :trails="trails" :view-box="viewBox" />
     </button>
     <div v-if="timeline && !spec.loop" class="mt-2 flex gap-1.5" aria-hidden="true">
@@ -115,7 +134,7 @@ defineExpose({ frame })
           <div class="h-full rounded-full bg-gradient-accent" :style="{ width: `${b.fill * 100}%` }" />
         </div>
         <p class="mt-1 truncate text-[10px] font-medium transition-colors" :class="b.active ? 'text-fg' : 'text-fg-muted'">
-          {{ b.label }} <span class="tabular opacity-70">{{ b.sec }}s</span>
+          {{ b.label }} <span class="tabular opacity-70">{{ t('unit.secCompact', { n: b.sec }) }}</span>
         </p>
       </div>
     </div>

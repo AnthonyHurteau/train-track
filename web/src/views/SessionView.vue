@@ -28,6 +28,7 @@ import { t as tr } from '@/lib/i18n' // `t` is the training store here
 import { errorText } from '@/lib/api'
 import SessionEditSheet from '@/components/session/SessionEditSheet.vue'
 import SessionPlanSheet from '@/components/session/SessionPlanSheet.vue'
+import SessionClock from '@/components/session/SessionClock.vue'
 import { dumbbellsUsed, formatKg } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
@@ -39,7 +40,6 @@ import { shownName } from '@/lib/exercise-text'
 const router = useRouter()
 const lib = useLibrary()
 const t = useTraining()
-const { now } = useClock({ everyMs: 1000 })
 
 const leaving = ref(false)
 const platesOpen = ref(false)
@@ -81,7 +81,6 @@ const weighted = computed(() => exercise.value?.equipment === 'dumbbell' && !tim
 const last = computed(() =>
   step.value && t.active ? prefill(t.logs, t.active.workoutId, step.value.exerciseId, step.value.round) : undefined,
 )
-const elapsed = computed(() => (t.active ? Math.max(0, now.value / 1000 - t.active.startedAt) : 0))
 const progress = computed(() => (t.active && t.steps.length ? Math.min(1, t.active.index / t.steps.length) : 1))
 
 /** The editable set for the current step: what you logged (when going back) or a fresh draft. */
@@ -385,13 +384,13 @@ function close() {
             <p class="flex items-center gap-2 truncate font-display font-semibold">
               <KeyBadge :letter="t.workout.key" size="sm" /> {{ t.workout.name }}
             </p>
-            <p class="tabular text-xs text-fg-muted">{{ formatClock(elapsed) }} · {{ Math.min(t.active.index + 1, t.steps.length) }}/{{ t.steps.length }}</p>
+            <p class="tabular text-xs text-fg-muted"><SessionClock :started-at="t.active.startedAt" /> · {{ Math.min(t.active.index + 1, t.steps.length) }}/{{ t.steps.length }}</p>
           </div>
           <button
-            class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30"
-            :disabled="t.active.index === 0"
+            class="grid size-11 place-items-center rounded-2xl text-fg-muted ring-1 ring-border transition hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted"
+            :aria-disabled="t.active.index === 0 || undefined"
             :aria-label="tr('session.previous')"
-            @click="backSet()"
+            @click="t.active.index > 0 && backSet()"
           >
             <ChevronLeft class="size-5" />
           </button>
@@ -427,8 +426,9 @@ function close() {
               />
             </template>
           </span>
+          <!-- small to see, 40 px to tap (the ::after reaches past the pill) -->
           <button
-            class="grid size-[26px] shrink-0 place-items-center rounded-full bg-surface text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
+            class="relative grid size-[26px] shrink-0 place-items-center rounded-full bg-surface text-fg-muted ring-1 ring-border transition after:absolute after:-inset-[7px] after:content-[''] hover:text-fg active:scale-95"
             :aria-label="tr('session.plan')"
             :title="tr('session.plan')"
             @click="planOpen = true"
@@ -436,7 +436,7 @@ function close() {
             <ListOrdered class="size-3.5" aria-hidden="true" />
           </button>
           <button
-            class="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border transition hover:text-fg active:scale-95"
+            class="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-fg-muted ring-1 ring-border transition before:absolute before:-inset-x-[5px] before:-inset-y-2 before:content-[''] hover:text-fg active:scale-95"
             :aria-label="tr('session.edit')"
             @click="editOpen = true"
           >

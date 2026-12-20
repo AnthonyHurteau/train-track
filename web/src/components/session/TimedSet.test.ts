@@ -39,4 +39,39 @@ describe('TimedSet', () => {
     expect(w.text()).not.toContain('Switch sides')
     vi.useRealTimers()
   })
+
+  it('one button starts and pauses: keyboard focus stays on it through start, pause, the end and Reset', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = mount(TimedSet, { props: { durationSec: 5, perSide: false }, attachTo: document.body })
+      const toggle = () => w.find<HTMLButtonElement>('[data-timer-toggle]')
+      const resetButton = () => w.find<HTMLButtonElement>('[aria-label="Reset timer"]')
+      expect(resetButton().attributes('aria-disabled')).toBe('true')
+      toggle().element.focus()
+      await toggle().trigger('click')
+      expect(toggle().attributes('aria-label')).toBe('Pause timer')
+      expect(document.activeElement).toBe(toggle().element)
+      await toggle().trigger('click')
+      expect(toggle().attributes('aria-label')).toBe('Resume timer')
+      expect(document.activeElement).toBe(toggle().element)
+      await toggle().trigger('click')
+      await vi.advanceTimersByTimeAsync(3000 + 5000 + 100)
+      // the hold is over: the button rests (aria-disabled, still focused) and a press does nothing
+      expect(w.emitted('done')).toEqual([[5]])
+      expect(toggle().attributes('aria-disabled')).toBe('true')
+      expect(toggle().attributes('disabled')).toBeUndefined()
+      expect(document.activeElement).toBe(toggle().element)
+      await toggle().trigger('click')
+      expect((w.vm as unknown as { running: boolean }).running).toBe(false)
+      // Reset, then Reset again (nothing left to reset): focus stays on it
+      resetButton().element.focus()
+      await resetButton().trigger('click')
+      expect(resetButton().attributes('aria-disabled')).toBe('true')
+      expect(document.activeElement).toBe(resetButton().element)
+      expect(toggle().attributes('aria-label')).toBe('Start timer')
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

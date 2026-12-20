@@ -15,6 +15,7 @@ import { buzz } from '@/lib/haptics'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
 import type { Exercise } from '@/lib/types'
 import { shownName } from '@/lib/exercise-text'
+import { keepFocus } from '@/lib/utils'
 
 const open = defineModel<boolean>('open', { default: false })
 const lib = useLibrary()
@@ -34,10 +35,14 @@ function label(b: PlanBlock, bi: number) {
 const blocks = computed(() =>
   t.plan.map((b, bi) => {
     const e = t.editor!
-    return { b, bi, key: b.items[0]?.uid ?? `b${bi}`, finished: e.finished(bi), started: e.started(bi), current: e.current(bi), open: e.open(bi), min: e.minRounds(bi) }
+    return { b, bi, key: blockKey(b, bi), finished: e.finished(bi), started: e.started(bi), current: e.current(bi), open: e.open(bi), min: e.minRounds(bi) }
   }),
 )
 const currentUid = computed(() => t.step?.uid)
+/** A block's key that a reorder inside it doesn't change (its first item does: the row would be remounted, focus lost). */
+function blockKey(b: PlanBlock, bi: number) {
+  return b.items.map((i) => i.uid).sort()[0] ?? `b${bi}`
+}
 
 function apply(ok: boolean, why = '') {
   notice.value = ok ? '' : why
@@ -68,8 +73,8 @@ function picked(ex: Exercise) {
 }
 
 const remove = (bi: number, uid: string) => apply(t.applyEdit(t.editor!.remove(bi, uid)), last())
-const move = (bi: number, uid: string, dir: -1 | 1) => apply(t.applyEdit(t.editor!.move(bi, uid, dir)))
-const moveBlock = (bi: number, dir: -1 | 1) => apply(t.applyEdit(t.editor!.moveBlock(bi, dir)))
+const move = (bi: number, uid: string, dir: -1 | 1) => keepFocus(() => apply(t.applyEdit(t.editor!.move(bi, uid, dir))))
+const moveBlock = (bi: number, dir: -1 | 1) => keepFocus(() => apply(t.applyEdit(t.editor!.moveBlock(bi, dir))))
 const removeBlock = (bi: number) => apply(t.applyEdit(t.editor!.removeBlock(bi)), last())
 const setRounds = (bi: number, n: number) => apply(t.applyEdit(t.editor!.setRounds(bi, n)), last())
 /** A block can move past a neighbour only when neither has started. */
@@ -81,9 +86,9 @@ const canMoveBlock = (bi: number, dir: -1 | 1) => {
 
 <template>
   <Sheet v-model:open="open" :title="tr('session.edit')" :description="tr('edit.body')">
-    <TransitionGroup tag="ol" class="relative space-y-3 pb-2" move-class="transition-transform duration-300 ease-[var(--ease-spring)]"
-      enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-y-2"
-      leave-active-class="transition duration-200 absolute inset-x-0" leave-to-class="opacity-0">
+    <TransitionGroup tag="ol" class="relative space-y-3 pb-2" move-class="motion-safe:transition-transform duration-300 ease-[var(--ease-spring)]"
+      enter-active-class="motion-fade transition duration-300" enter-from-class="opacity-0 motion-safe:-translate-y-2"
+      leave-active-class="motion-fade transition duration-200 absolute inset-x-0" leave-to-class="opacity-0">
       <li v-for="x in blocks" :key="x.key" :data-block="x.bi">
         <p v-if="x.finished" class="flex items-center gap-2 px-1 text-sm text-fg-muted">
           <Check class="size-4 text-accent-ink" aria-hidden="true" />
@@ -91,37 +96,37 @@ const canMoveBlock = (bi: number, dir: -1 | 1) => {
           <span class="sr-only">{{ tr('edit.doneSuffix') }}</span>
         </p>
         <section v-else class="rounded-2xl bg-surface/60 p-3 ring-1 ring-border" :aria-label="tr('plan.block', { n: x.bi + 1, label: label(x.b, x.bi) })">
-          <header class="flex items-center gap-2">
-            <p class="min-w-0 flex-1 text-sm font-medium">
+          <header class="-mr-1.5 flex items-center">
+            <p class="mr-2 min-w-0 flex-1 text-sm font-medium">
               {{ label(x.b, x.bi) }}
               <span v-if="x.started" class="text-fg-muted"> · {{ tr('edit.round', { n: x.current, total: x.b.rounds }) }}</span>
             </p>
             <template v-if="!x.started">
-              <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="!canMoveBlock(x.bi, -1)" :aria-label="tr('edit.blockUp')" @click="moveBlock(x.bi, -1)"><ArrowUp class="size-4" /></button>
-              <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="!canMoveBlock(x.bi, 1)" :aria-label="tr('edit.blockDown')" @click="moveBlock(x.bi, 1)"><ArrowDown class="size-4" /></button>
+              <button class="-my-1 grid size-10 place-items-center rounded-lg text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="!canMoveBlock(x.bi, -1) || undefined" :aria-label="tr('edit.blockUp')" @click="canMoveBlock(x.bi, -1) && moveBlock(x.bi, -1)"><ArrowUp class="size-4" /></button>
+              <button class="-my-1 grid size-10 place-items-center rounded-lg text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="!canMoveBlock(x.bi, 1) || undefined" :aria-label="tr('edit.blockDown')" @click="canMoveBlock(x.bi, 1) && moveBlock(x.bi, 1)"><ArrowDown class="size-4" /></button>
             </template>
-            <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-danger" :aria-label="tr('edit.removeBlock')" @click="removeBlock(x.bi)"><Trash2 class="size-4" /></button>
+            <button class="-my-1 grid size-10 place-items-center rounded-lg text-fg-muted hover:text-danger" :aria-label="tr('edit.removeBlock')" @click="removeBlock(x.bi)"><Trash2 class="size-4" /></button>
           </header>
 
-          <TransitionGroup tag="ul" class="relative mt-2 space-y-1.5" move-class="transition-transform duration-300 ease-[var(--ease-spring)]"
-            enter-active-class="transition duration-300" enter-from-class="opacity-0 -translate-x-3"
-            leave-active-class="transition duration-200 absolute inset-x-0" leave-to-class="opacity-0 translate-x-3">
+          <TransitionGroup tag="ul" class="relative mt-2 space-y-1.5" move-class="motion-safe:transition-transform duration-300 ease-[var(--ease-spring)]"
+            enter-active-class="motion-fade transition duration-300" enter-from-class="opacity-0 motion-safe:-translate-x-3"
+            leave-active-class="motion-fade transition duration-200 absolute inset-x-0" leave-to-class="opacity-0 motion-safe:translate-x-3">
             <li
               v-for="(o, k) in x.open"
               :key="o.item.uid"
-              class="flex items-center gap-2 rounded-xl bg-bg-elev py-1.5 pr-1 pl-3 ring-1"
+              class="flex items-center rounded-xl bg-bg-elev py-1 pr-0.5 pl-3 ring-1"
               :class="o.item.uid === currentUid ? 'ring-accent/60' : 'ring-border'"
             >
-              <span class="min-w-0 flex-1">
+              <span class="mr-1 min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ name(o.item.exerciseId) }}</span>
                 <span class="block truncate text-xs" :class="o.item.uid === currentUid ? 'text-accent-ink' : 'text-fg-muted'">
                   {{ o.item.uid === currentUid ? `${tr('plan.now')} · ` : '' }}{{ formatTarget(o.item, lib.exerciseById.get(o.item.exerciseId), { reps: true }) }}
                 </span>
               </span>
-              <button v-if="x.open.length > 1" class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="k === 0" :aria-label="tr('edit.up', { name: name(o.item.exerciseId) })" @click="move(x.bi, o.item.uid, -1)"><ArrowUp class="size-4" /></button>
-              <button v-if="x.open.length > 1" class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg disabled:opacity-30" :disabled="k === x.open.length - 1" :aria-label="tr('edit.down', { name: name(o.item.exerciseId) })" @click="move(x.bi, o.item.uid, 1)"><ArrowDown class="size-4" /></button>
-              <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-fg" :aria-label="tr('edit.swap', { name: name(o.item.exerciseId) })" @click="picking = { kind: 'swap', bi: x.bi, uid: o.item.uid }"><ArrowLeftRight class="size-4" /></button>
-              <button class="grid size-8 place-items-center rounded-lg text-fg-muted hover:text-danger" :aria-label="tr('edit.remove', { name: name(o.item.exerciseId) })" @click="remove(x.bi, o.item.uid)"><X class="size-4" /></button>
+              <button v-if="x.open.length > 1" class="grid size-10 place-items-center rounded-lg text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="k === 0 || undefined" :aria-label="tr('edit.up', { name: name(o.item.exerciseId) })" @click="k > 0 && move(x.bi, o.item.uid, -1)"><ArrowUp class="size-4" /></button>
+              <button v-if="x.open.length > 1" class="grid size-10 place-items-center rounded-lg text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="k === x.open.length - 1 || undefined" :aria-label="tr('edit.down', { name: name(o.item.exerciseId) })" @click="k < x.open.length - 1 && move(x.bi, o.item.uid, 1)"><ArrowDown class="size-4" /></button>
+              <button class="grid size-10 place-items-center rounded-lg text-fg-muted hover:text-fg" :aria-label="tr('edit.swap', { name: name(o.item.exerciseId) })" @click="picking = { kind: 'swap', bi: x.bi, uid: o.item.uid }"><ArrowLeftRight class="size-4" /></button>
+              <button class="grid size-10 place-items-center rounded-lg text-fg-muted hover:text-danger" :aria-label="tr('edit.remove', { name: name(o.item.exerciseId) })" @click="remove(x.bi, o.item.uid)"><X class="size-4" /></button>
             </li>
           </TransitionGroup>
 
@@ -132,8 +137,8 @@ const canMoveBlock = (bi: number, dir: -1 | 1) => {
             <span class="flex-1" />
             <span class="text-sm text-fg-muted" :id="`rounds-${x.bi}`">{{ tr('plan.rounds', { n: x.b.rounds }) }}</span>
             <div class="flex items-center rounded-full bg-bg-elev ring-1 ring-border" role="group" :aria-labelledby="`rounds-${x.bi}`">
-              <button class="grid size-8 place-items-center rounded-full text-fg-muted hover:text-fg disabled:opacity-30" :disabled="x.b.rounds <= x.min" :aria-label="tr('edit.roundLess')" @click="setRounds(x.bi, x.b.rounds - 1)"><Minus class="size-4" /></button>
-              <button class="grid size-8 place-items-center rounded-full text-fg-muted hover:text-fg disabled:opacity-30" :disabled="x.b.rounds >= MAX_ROUNDS" :aria-label="tr('edit.roundMore')" @click="setRounds(x.bi, x.b.rounds + 1)"><Plus class="size-4" /></button>
+              <button class="grid size-10 place-items-center rounded-full text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="x.b.rounds <= x.min || undefined" :aria-label="tr('edit.roundLess')" @click="x.b.rounds > x.min && setRounds(x.bi, x.b.rounds - 1)"><Minus class="size-4" /></button>
+              <button class="grid size-10 place-items-center rounded-full text-fg-muted hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted" :aria-disabled="x.b.rounds >= MAX_ROUNDS || undefined" :aria-label="tr('edit.roundMore')" @click="x.b.rounds < MAX_ROUNDS && setRounds(x.bi, x.b.rounds + 1)"><Plus class="size-4" /></button>
             </div>
           </div>
         </section>

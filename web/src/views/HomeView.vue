@@ -152,6 +152,8 @@ onMounted(() => training.loadLogs().catch(() => {}))
         >
           <span class="font-display text-2xl font-bold" :class="i === lib.rotation.pointer && 'text-gradient'">{{ w?.key ?? '?' }}</span>
           <span class="mt-0.5 text-[11px] text-fg-muted">{{ t('home.day', { n: i + 1 }) }}</span>
+          <!-- the colour marks the next one; this says it -->
+          <span v-if="i === lib.rotation.pointer" class="sr-only">{{ t('home.nextUp') }}</span>
         </motion.div>
       </div>
     </section>

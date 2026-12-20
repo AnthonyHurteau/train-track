@@ -28,6 +28,9 @@ const { now, pause: stopClock, resume: runClock } = useClock({ immediate: false 
 const remainingMs = computed(() => (phase.value === 'lead' || phase.value === 'work' ? Math.max(0, endsAt.value - now.value) : leftMs.value))
 const total = computed(() => (phase.value === 'lead' || (phase.value === 'paused' && pausedFrom === 'lead') ? LEAD : props.durationSec) * 1000)
 const progress = computed(() => (phase.value === 'idle' ? 1 : phase.value === 'done' ? 0 : remainingMs.value / total.value))
+/** For the ring (it reads it each frame itself); the screen shows whole seconds and re-renders once a second. */
+const readProgress = () => progress.value
+const secondsLeft = computed(() => Math.ceil(remainingMs.value / 1000))
 const sides = computed(() => (props.perSide ? 2 : 1))
 /** The first side is done; the second waits for Start. */
 const switching = computed(() => phase.value === 'idle' && side.value > 0)
@@ -55,7 +58,18 @@ function pause() {
   phase.value = 'paused'
   stopClock()
 }
+const running = computed(() => phase.value === 'lead' || phase.value === 'work')
+/** One button starts and pauses (it keeps keyboard focus as it turns from one to the other); done, it rests. */
+function toggle() {
+  if (running.value) pause()
+  else if (phase.value !== 'done') start()
+}
+const canReset = computed(() => phase.value !== 'idle' || side.value > 0)
 function reset() {
+  if (canReset.value) clear()
+}
+/** Back to the start (the duration may have changed). */
+function clear() {
   stopClock()
   phase.value = 'idle'
   side.value = 0
@@ -70,7 +84,7 @@ function elapsed(): number {
 }
 defineExpose({
   elapsed,
-  running: computed(() => phase.value === 'lead' || phase.value === 'work'),
+  running,
   /** The hold has begun (running, or paused partway through): its time is what was held. */
   started: computed(() => phase.value === 'work' || (phase.value === 'paused' && pausedFrom === 'work') || side.value > 0),
 })
@@ -99,33 +113,39 @@ watch(remainingMs, (ms) => {
   phase.value = 'done'
   emit('done', props.durationSec)
 })
-watch(() => props.durationSec, reset)
+watch(() => props.durationSec, clear)
 </script>
 
 <template>
   <div class="flex flex-col items-center">
-    <Ring :progress="progress" :size="232">
+    <Ring :progress="readProgress" :size="232">
       <p class="text-xs font-semibold tracking-[0.2em] uppercase" :class="phase === 'lead' ? 'text-accent-ink' : 'text-fg-muted'">{{ label }}</p>
-      <p class="tabular font-display text-6xl font-bold">{{ formatClock(Math.ceil(remainingMs / 1000)) }}</p>
+      <p class="tabular font-display text-6xl font-bold">{{ formatClock(secondsLeft) }}</p>
       <p v-if="perSide" class="mt-1 flex justify-center gap-1.5" aria-hidden="true">
         <span v-for="i in 2" :key="i" class="h-1.5 w-5 rounded-full transition-colors" :class="i - 1 < side || (i - 1 === side && phase !== 'idle') ? 'bg-accent' : 'bg-border'" />
       </p>
     </Ring>
     <div class="mt-5 flex items-center gap-3">
-      <button class="grid size-12 place-items-center rounded-full text-fg-muted ring-1 ring-border transition hover:text-fg disabled:opacity-30" :disabled="phase === 'idle' && side === 0" :aria-label="t('timer.reset')" @click="reset">
+      <!-- kept focusable when there's nothing to reset (aria-disabled): focus stays where it was -->
+      <button
+        class="grid size-12 place-items-center rounded-full text-fg-muted ring-1 ring-border transition hover:text-fg aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:text-fg-muted"
+        :aria-disabled="!canReset || undefined"
+        :aria-label="t('timer.reset')"
+        @click="reset"
+      >
         <RotateCcw class="size-5" />
       </button>
       <button
-        v-if="phase !== 'lead' && phase !== 'work'"
-        class="grid size-16 place-items-center rounded-full bg-gradient-accent text-white shadow-glow transition active:scale-95 disabled:opacity-40"
-        :disabled="phase === 'done'"
-        :aria-label="phase === 'paused' ? t('timer.resume') : switching ? t('timer.startRight') : t('timer.start')"
-        @click="start"
+        class="relative grid size-16 place-items-center rounded-full transition active:scale-95 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:active:scale-100"
+        :class="running ? 'bg-fg text-bg' : 'bg-gradient-accent text-white shadow-glow'"
+        :aria-disabled="phase === 'done' || undefined"
+        :aria-label="running ? t('timer.pause') : phase === 'paused' ? t('timer.resume') : switching ? t('timer.startRight') : t('timer.start')"
+        data-timer-toggle
+        @click="toggle"
       >
-        <Play class="ml-0.5 size-7 fill-current" />
-      </button>
-      <button v-else class="grid size-16 place-items-center rounded-full bg-fg text-bg transition active:scale-95" :aria-label="t('timer.pause')" @click="pause">
-        <Pause class="size-7 fill-current" />
+        <!-- both icons in one cell: one turns into the other -->
+        <Play class="col-start-1 row-start-1 ml-0.5 size-7 fill-current transition duration-200" :class="running ? 'scale-50 opacity-0' : 'scale-100 opacity-100'" aria-hidden="true" />
+        <Pause class="col-start-1 row-start-1 size-7 fill-current transition duration-200" :class="running ? 'scale-100 opacity-100' : 'scale-50 opacity-0'" aria-hidden="true" />
       </button>
       <span class="size-12" />
     </div>

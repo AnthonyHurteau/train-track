@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * Big-tap numeric stepper. Hold a button to repeat. The number rolls the way it went (up from below on +),
- * a light tap each step; at an end, a double tap and a small shake.
+ * a light tap each step; at an end, a double tap and a small shake. The button at an end stays focusable
+ * (`aria-disabled`, not `disabled`: focus would drop to the page) and says it's the end when pressed.
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
@@ -86,8 +87,8 @@ onBeforeUnmount(release)
     <div class="flex items-center gap-1">
       <button
         type="button"
-        class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 disabled:opacity-30"
-        :disabled="atMin"
+        class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 aria-disabled:opacity-30"
+        :aria-disabled="atMin || undefined"
         :aria-label="t('stepper.less', { label })"
         @pointerdown.prevent="press(-1)"
         @pointerup="release"
@@ -120,8 +121,8 @@ onBeforeUnmount(release)
       </span>
       <button
         type="button"
-        class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 disabled:opacity-30"
-        :disabled="atMax"
+        class="grid size-10 place-items-center rounded-xl text-fg transition active:scale-90 aria-disabled:opacity-30"
+        :aria-disabled="atMax || undefined"
         :aria-label="t('stepper.more', { label })"
         @pointerdown.prevent="press(1)"
         @pointerup="release"

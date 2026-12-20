@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { defineComponent } from 'vue'
 import WorkoutView from './WorkoutView.vue'
 import { useLibrary } from '@/stores/library'
@@ -112,5 +112,75 @@ describe('WorkoutView', () => {
     await wrapper.find('button[aria-label="Duplicate"]').trigger('click')
     await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toBe('At most 60 workouts.'))
     expect(router.currentRoute.value.path).toBe('/workouts/w1')
+  })
+
+  it('a new workout with nothing typed leaves without asking; Discard never asks twice', async () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    // through a RouterView: the leave guard belongs to the route
+    const { wrapper: first, router } = await mountAt('new')
+    first.unmount()
+    const host = () => mount(RouterView, { global: { plugins: [getActivePinia()!, router] }, attachTo: document.body })
+    wrapper = host()
+    await flushPromises()
+    await router.push('/workouts')
+    expect(confirm).not.toHaveBeenCalled()
+
+    await router.push('/workouts/new')
+    await flushPromises()
+    await wrapper.find('input').setValue('B')
+    // typed: leaving another way asks (and No stays)
+    await router.push('/workouts')
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.path).toBe('/workouts/new')
+    // Discard is the answer already: no second question
+    await button(wrapper, 'Discard').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.path).toBe('/workouts')
+  })
+
+  it("the save bar's status is there from the start (empty), so what comes into it is said", async () => {
+    const { wrapper } = await mountAt('w1')
+    await button(wrapper, 'Edit').trigger('click')
+    const status = () => wrapper.find('[role="status"]')
+    expect(status().exists()).toBe(true)
+    expect(status().text()).toBe('')
+    await wrapper.find('input').setValue('')
+    expect(status().text()).toBe('Add a short key, like “E”')
+  })
+
+  it('the delete sheet opens again without the last error', async () => {
+    const { wrapper } = await mountAt('w1')
+    const { useTraining } = await import('@/stores/training')
+    useTraining().start('w1')
+    await wrapper.find('button[aria-label="Delete"]').trigger('click')
+    await flushPromises()
+    const del = () => [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Delete') as HTMLElement
+    del().click()
+    await flushPromises()
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('A session of this workout is in progress: finish or discard it first.')
+    ;[...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Cancel')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    useTraining().discard()
+    await wrapper.find('button[aria-label="Delete"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('an exercise moved out of its superset keeps focus on its move button (a new row)', async () => {
+    const { wrapper, lib } = await mountAt('w1')
+    lib.workouts = [workout([block(['a', 'b']), block(['a'])], { id: 'w1', key: 'A', name: 'Push' })]
+    await flushPromises()
+    await button(wrapper, 'Edit').trigger('click')
+    const downs = () => wrapper.findAll<HTMLButtonElement>('button[aria-label="Move exercise down"]')
+    const down = downs()[1]!
+    down.element.focus()
+    await down.trigger('click')
+    await flushPromises()
+    // Push-ups is a block of its own now (the second), and its button has focus
+    const focused = document.activeElement as HTMLElement
+    expect(focused.getAttribute('aria-label')).toBe('Move exercise down')
+    expect(focused.closest('li[data-item]')!.textContent).toContain('Push-ups')
   })
 })
