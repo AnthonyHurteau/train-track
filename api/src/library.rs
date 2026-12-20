@@ -81,11 +81,6 @@ impl<'a> Library<'a> {
         self.get(&format!("{EX_PREFIX}{id}")).await
     }
 
-    /// Whether `id` is an exercise of this user's: a built-in (no read) or one of their own.
-    pub async fn has_exercise(&self, id: &str) -> Result<bool, StoreError> {
-        Ok(built_in(id).is_some() || self.store.get(&self.pk, &format!("{EX_PREFIX}{id}")).await?.is_some())
-    }
-
     /// Save one of the user's own exercises (a built-in is saved with `save_edits`).
     pub async fn put_exercise(&self, e: &Exercise, mode: PutMode) -> Result<(), StoreError> {
         debug_assert!(built_in(&e.id).is_none(), "built-ins are saved as edits");

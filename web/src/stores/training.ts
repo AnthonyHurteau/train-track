@@ -121,12 +121,13 @@ export const useTraining = defineStore('training', () => {
       return
     }
     const before = logEdits
-    const got = await api.get<SessionLog[]>(`/logs?limit=${FIRST_PAGE}`)
+    let more = false // a page cut short by size (`x-more`): not the end
+    const got = await api.get<SessionLog[]>(`/logs?limit=${FIRST_PAGE}`, { more: (m) => (more = m) })
     // a save or delete made here meanwhile: this answer predates it, so ask again (the server has it now)
     if (logEdits !== before) return loadLogs(true)
     logs.value = got
     logsLoaded.value = true
-    logsAll.value = got.length < FIRST_PAGE
+    logsAll.value = !got.length || (got.length < FIRST_PAGE && !more)
     const load = ++loads // the older pages of an earlier load stop here
     if (!logsAll.value) void loadOlder(got.at(-1)!.id, load)
   }
@@ -136,11 +137,12 @@ export const useTraining = defineStore('training', () => {
     paging = true
     try {
       for (;;) {
-        const page = await api.get<SessionLog[]>(`/logs?limit=${PAGE}&before=${encodeURIComponent(after)}`).catch(() => null)
+        let more = false
+        const page = await api.get<SessionLog[]>(`/logs?limit=${PAGE}&before=${encodeURIComponent(after)}`, { more: (m) => (more = m) }).catch(() => null)
         if (load !== loads || !page) return
         const known = new Set(logs.value.map((l) => l.id))
         logs.value = [...logs.value, ...page.filter((l) => !deleted.has(l.id) && !known.has(l.id))]
-        if (page.length < PAGE) return void (logsAll.value = true)
+        if (!page.length || (page.length < PAGE && !more)) return void (logsAll.value = true)
         after = page.at(-1)!.id
       }
     } finally {

@@ -1,10 +1,10 @@
 //! Session logs and the plate inventory. All routes need a session.
 
-use super::library::{check_base, next_version, stale_on_race, Strict};
+use super::library::{check_base, json_len, next_version, stale_on_race, Strict};
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::Library;
-use crate::model::{text, unknown_exercise};
+use crate::model::text;
 use crate::store::{now_secs, StoreError};
 use crate::tracking::{PlateInventory, SessionLog, Tracking};
 use crate::AppState;
@@ -30,7 +30,17 @@ struct ListQuery {
     before: Option<String>,
 }
 
-async fn list_logs(State(s): State<AppState>, user: CurrentUser, q: Result<Query<ListQuery>, QueryRejection>) -> ApiResult<Json<Vec<SessionLog>>> {
+/// What a page of logs may take, under Lambda's 6 MB response (`json_len`: escaped once more), with room
+/// for the rest of the response.
+pub const LOGS_PAGE_BUDGET: usize = 5 * 1024 * 1024;
+
+/// A page of logs, newest first. Shorter than `limit`: the history ends there, unless `x-more: true` says
+/// the page was cut at `LOGS_PAGE_BUDGET` (ask for the next one `before` its last).
+async fn list_logs(
+    State(s): State<AppState>,
+    user: CurrentUser,
+    q: Result<Query<ListQuery>, QueryRejection>,
+) -> ApiResult<([(&'static str, &'static str); 1], Json<Vec<SessionLog>>)> {
     // `limit=abc`: our JSON error, not axum's plain text
     let Query(q) = q.map_err(|_| ApiError::BadRequest("limit must be a whole number".into()))?;
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
@@ -38,7 +48,9 @@ async fn list_logs(State(s): State<AppState>, user: CurrentUser, q: Result<Query
     if before.as_deref().is_some_and(|b| b.len() > 20 || !b.bytes().all(|c| c.is_ascii_digit())) {
         return Err(ApiError::BadRequest("before must be a log id".into()));
     }
-    Ok(Json(Tracking::new(s.store.as_ref(), &user.username).logs(limit, before.as_deref()).await?))
+    let tracking = Tracking::new(s.store.as_ref(), &user.username);
+    let (logs, more) = tracking.logs_within(limit, before.as_deref(), LOGS_PAGE_BUDGET, |l| json_len(l) + 1).await?;
+    Ok(([("x-more", if more { "true" } else { "false" })], Json(logs)))
 }
 
 #[derive(Deserialize)]
@@ -66,17 +78,8 @@ async fn create_log(
             named.map_err(|_| ApiError::BadRequest("unknown workout".into()))?;
         }
     }
-    // built-ins are known without a read; only the user's own exercises are looked up, once each
-    let mut checked: Vec<&str> = Vec::new();
-    for id in log.entries.iter().map(|e| e.exercise_id.as_str()) {
-        if checked.contains(&id) {
-            continue;
-        }
-        if !lib.has_exercise(id).await? {
-            return Err(ApiError::BadRequest(unknown_exercise(id)));
-        }
-        checked.push(id);
-    }
+    // Exercise ids aren't looked up: a log outlives the exercises it names (one deleted during the session,
+    // on another device, too), and `validate` already holds each to a valid id.
     log.id = format!("{:012}", log.started_at);
     let tracking = Tracking::new(s.store.as_ref(), &user.username);
     let saved = match tracking.put_log(&log).await {

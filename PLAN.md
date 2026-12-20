@@ -185,12 +185,12 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 No high-severity finding; session-16 fixes hold. **Details, fixes, tests and the start prompt: `REVIEW-2.md`** (batches
 1–4 can run in parallel; batch 5 = phase-5 design input). Tick items here as they land.
 - **F. Data loss / production breaks:**
-  [ ] F1 ✓ `DynamoStore::query` with an empty prefix (`users::delete`, `query(&pk, "")`) sends `begins_with(sk, "")`:
+  [x] F1 ✓ `DynamoStore::query` with an empty prefix (`users::delete`, `query(&pk, "")`) sends `begins_with(sk, "")`:
   DynamoDB refuses an empty key value → deleting an account 500s in production (memory store accepts it).
-  [ ] F2 account delete: `PROFILE` goes mid-way (sk order) and the retry 404s at `profile()`; leftovers (`SEED`,
+  [x] F2 account delete: `PROFILE` goes mid-way (sk order) and the retry 404s at `profile()`; leftovers (`SEED`,
   `PUSH#`, `WO#`…) carry over to a new account of the same name (no seeding, the old devices get its alerts).
   Delete profile + registry last, retry from the registry item, delete in batches (10 s Lambda timeout).
-  [ ] F3 a log naming one of the user's own exercises deleted meanwhile is refused (`routes/tracking.rs` `has_exercise`):
+  [x] F3 a log naming one of the user's own exercises deleted meanwhile is refused (`routes/tracking.rs` `has_exercise`):
   every save fails, Discard loses the sets (web side too: ExerciseView's delete guard ignores the active session's plan).
   Accept any valid id (logs already outlive deleted exercises); demo twin.
   [ ] F4 `lib/plates.ts` `buildable()` is exponential: 2.7 s for 7 sizes × 20 plates (WeightPicker, progression hint,
@@ -218,13 +218,13 @@ No high-severity finding; session-16 fixes hold. **Details, fixes, tests and the
   [ ] G7 ask the user: a fast double tap on Log in a superset logs the next item with its prefill (deliberate today).
   [ ] G8 perf: the 1 s session clock re-renders the whole SessionView; RestOverlay re-renders per frame.
 - **H. API / demo consistency, limits (phase-5 prep: MCP clients send what the forms never did):**
-  [ ] H1 `Strict` refuses server-set fields sent with their default (`builtIn: false`, `edited`, `fr: null`,
+  [x] H1 `Strict` refuses server-set fields sent with their default (`builtIn: false`, `edited`, `fr: null`,
   equipment `updatedAt: null`); `Versioned`'s null branch can't apply to i64 `updatedAt`.
   [ ] H2 refusals a user can hit that are `invalid` or not our JSON at all: push service not known, log 1–64 entries
   vs workouts up to 24×8, plates per side ≤20 vs inventory 100, the 256 KiB body limit = MAX_LOG_BYTES (plain 413
   before `log_large`), plain `axum::Json` bodies (login, password, admin, push subscribe) → axum's text errors.
   Web: refuse plan edits past 64 entries / 600 sets.
-  [ ] H3 `GET /logs` has no byte budget (500 logs × 256 KiB > Lambda's 6 MB).
+  [x] H3 `GET /logs` has no byte budget (500 logs × 256 KiB > Lambda's 6 MB).
   [ ] H4 a rotation PUT takes the client's pointer (an older page puts the pointer back) → keep the stored one unless
   the order changed, or a rev.
   [ ] H5 DynamoDB vs memory: an expired-not-yet-deleted lockout item keeps its count (`add` without Exists).

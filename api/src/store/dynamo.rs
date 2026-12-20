@@ -3,7 +3,8 @@
 use super::{is_expired, now_secs, Cond, Item, Store, StoreError, Update};
 use anyhow::Context;
 use async_trait::async_trait;
-use aws_sdk_dynamodb::{error::SdkError, types::AttributeValue, Client};
+use aws_sdk_dynamodb::types::{AttributeValue, DeleteRequest, WriteRequest};
+use aws_sdk_dynamodb::{error::SdkError, Client};
 use std::collections::HashMap;
 
 pub struct DynamoStore {
@@ -103,6 +104,41 @@ where
     matches!(e, SdkError::ServiceError(s) if s.err().code() == Some("ConditionalCheckFailedException"))
 }
 
+/// The key condition of a query under `pk` for an `sk` prefix (`:sk`), below `:below` when `bounded`.
+/// DynamoDB refuses an empty key value: an empty prefix (everything under `pk`) leaves `:sk` out.
+fn key_condition(sk_prefix: &str, bounded: bool) -> &'static str {
+    match (sk_prefix.is_empty(), bounded) {
+        (true, false) => "pk = :pk",
+        (true, true) => "pk = :pk AND sk < :below",
+        (false, false) => "pk = :pk AND begins_with(sk, :sk)",
+        (false, true) => "pk = :pk AND sk BETWEEN :sk AND :below",
+    }
+}
+
+/// `:pk`, and `:sk` when the prefix isn't empty (see `key_condition`).
+fn prefix_values(pk: &str, sk_prefix: &str) -> HashMap<String, AttributeValue> {
+    let mut v = HashMap::from([(":pk".to_owned(), AttributeValue::S(pk.into()))]);
+    if !sk_prefix.is_empty() {
+        v.insert(":sk".into(), AttributeValue::S(sk_prefix.into()));
+    }
+    v
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_prefix_sends_no_empty_key_value() {
+        assert_eq!(key_condition("", false), "pk = :pk");
+        assert_eq!(key_condition("", true), "pk = :pk AND sk < :below");
+        assert!(!prefix_values("USER#sam", "").contains_key(":sk"));
+        assert_eq!(key_condition("LOG#", false), "pk = :pk AND begins_with(sk, :sk)");
+        assert_eq!(key_condition("LOG#", true), "pk = :pk AND sk BETWEEN :sk AND :below");
+        assert!(matches!(prefix_values("USER#sam", "LOG#").get(":sk"), Some(AttributeValue::S(s)) if s == "LOG#"));
+    }
+}
+
 #[async_trait]
 impl Store for DynamoStore {
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Item>, StoreError> {
@@ -194,6 +230,41 @@ impl Store for DynamoStore {
         Ok(())
     }
 
+    async fn delete_all(&self, pk: &str, sks: &[String]) -> Result<(), StoreError> {
+        for chunk in sks.chunks(25) {
+            let mut requests: Vec<WriteRequest> = chunk
+                .iter()
+                .map(|sk| {
+                    let del = DeleteRequest::builder()
+                        .key("pk", AttributeValue::S(pk.into()))
+                        .key("sk", AttributeValue::S(sk.clone()))
+                        .build()
+                        .context("dynamodb delete request")?;
+                    Ok(WriteRequest::builder().delete_request(del).build())
+                })
+                .collect::<Result<_, StoreError>>()?;
+            // what DynamoDB leaves unprocessed (throttling) is sent again, a few times, with a growing pause
+            for attempt in 0.. {
+                let out = self
+                    .client
+                    .batch_write_item()
+                    .request_items(&self.table, requests)
+                    .send()
+                    .await
+                    .context("dynamodb batch_write_item")?;
+                requests = out.unprocessed_items.and_then(|mut m| m.remove(&self.table)).unwrap_or_default();
+                if requests.is_empty() {
+                    break;
+                }
+                if attempt == 5 {
+                    return Err(anyhow::anyhow!("dynamodb batch_write_item: {} deletes left unprocessed", requests.len()).into());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50 << attempt)).await;
+            }
+        }
+        Ok(())
+    }
+
     async fn query(&self, pk: &str, sk_prefix: &str) -> Result<Vec<Item>, StoreError> {
         let now = now_secs();
         let mut items = Vec::new();
@@ -201,9 +272,8 @@ impl Store for DynamoStore {
             .client
             .query()
             .table_name(&self.table)
-            .key_condition_expression("pk = :pk AND begins_with(sk, :sk)")
-            .expression_attribute_values(":pk", AttributeValue::S(pk.into()))
-            .expression_attribute_values(":sk", AttributeValue::S(sk_prefix.into()))
+            .key_condition_expression(key_condition(sk_prefix, false))
+            .set_expression_attribute_values(Some(prefix_values(pk, sk_prefix)))
             .consistent_read(true)
             .into_paginator()
             .items()
@@ -228,18 +298,13 @@ impl Store for DynamoStore {
             return Ok(Vec::new());
         }
         let bounded = below.filter(|b| b.starts_with(sk_prefix));
-        let key = if bounded.is_some() { "pk = :pk AND sk BETWEEN :sk AND :below" } else { "pk = :pk AND begins_with(sk, :sk)" };
+        let key = key_condition(sk_prefix, bounded.is_some());
         while items.len() < limit {
-            let mut q = self
-                .client
-                .query()
-                .table_name(&self.table)
-                .key_condition_expression(key)
-                .expression_attribute_values(":pk", AttributeValue::S(pk.into()))
-                .expression_attribute_values(":sk", AttributeValue::S(sk_prefix.into()));
+            let mut values = prefix_values(pk, sk_prefix);
             if let Some(b) = bounded {
-                q = q.expression_attribute_values(":below", AttributeValue::S(b.into()));
+                values.insert(":below".into(), AttributeValue::S(b.into()));
             }
+            let q = self.client.query().table_name(&self.table).key_condition_expression(key).set_expression_attribute_values(Some(values));
             let page = q
                 .scan_index_forward(false)
                 .limit(i32::try_from(limit - items.len()).unwrap_or(i32::MAX))

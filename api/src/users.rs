@@ -2,7 +2,7 @@
 //!
 //! The store has no scan, so every account has a registry item (`USERS` / `USER#<name>`) next to its
 //! profile (`USER#<name>` / `PROFILE`). All of a user's data lives under their own `USER#<name>` key, so
-//! deleting an account is one query and a delete per item.
+//! deleting an account is one query and batched deletes (see `delete`).
 //!
 //! The built-in admin (`Config::admin_username`, created on first boot) is always an admin and can be
 //! neither demoted, disabled nor deleted: the app always keeps a way in. New accounts and password resets
@@ -83,10 +83,6 @@ fn view(profile: &Item, builtin: &str) -> UserView {
     }
 }
 
-async fn profile(state: &AppState, username: &str) -> ApiResult<Item> {
-    state.store.get(&user_pk(username), PROFILE_SK).await?.ok_or(ApiError::NotFound)
-}
-
 /// Every account, by name.
 pub async fn list(state: &AppState) -> ApiResult<Vec<UserView>> {
     let builtin = &state.config.admin_username;
@@ -135,6 +131,18 @@ pub async fn create(state: &AppState, username: &str, admin: bool) -> ApiResult<
         Err(StoreError::ConditionFailed) => return Err(ApiError::BadRequest(Msg::new("username_taken", format!("{username} already exists")).with("username", username))),
         other => other?,
     }
+    // what a deleted account of the name left: a write already under way as it was deleted lands after it
+    let pk = user_pk(&username);
+    let left: Vec<String> = state
+        .store
+        .query(&pk, "")
+        .await?
+        .iter()
+        .filter_map(|i| i.get("sk").and_then(Value::as_str))
+        .filter(|sk| *sk != PROFILE_SK)
+        .map(str::to_owned)
+        .collect();
+    state.store.delete_all(&pk, &left).await?;
     register(state.store.as_ref(), &username, now).await?;
     crate::library::ensure_program(state.store.as_ref(), &username).await?;
     Ok((view(&profile, &state.config.admin_username), password))
@@ -198,6 +206,11 @@ pub async fn update(state: &AppState, by: &str, username: &str, admin: Option<bo
 }
 
 /// The account and everything under it (profile, sessions, library, logs, preferences).
+///
+/// Resumable: the account is disabled first (no sign-in meanwhile), then everything but the profile goes,
+/// then the profile, then the registry item. An error part-way leaves the profile (it's still listed) and a
+/// retry finishes; a retry after only the registry item was left (profile gone) removes it. A request of the
+/// account's already under way can still write after the sweep: `create` sweeps the name again.
 pub async fn delete(state: &AppState, by: &str, username: &str) -> ApiResult<()> {
     if username == state.config.admin_username {
         return Err(ApiError::BadRequest(Msg::new("admin_builtin_delete", "the built-in admin can't be deleted")));
@@ -205,14 +218,26 @@ pub async fn delete(state: &AppState, by: &str, username: &str) -> ApiResult<()>
     if username == by {
         return Err(ApiError::BadRequest(Msg::new("own_delete", "you can't delete your own account")));
     }
-    profile(state, username).await?;
-    revoke_other_sessions(state, username, None).await?;
     let pk = user_pk(username);
-    for item in state.store.query(&pk, "").await? {
-        if let Some(sk) = item.get("sk").and_then(Value::as_str) {
-            state.store.delete(&pk, sk).await?;
+    let registered = state.store.get(REGISTRY_PK, &registry_sk(username)).await?.is_some();
+    match change(state, username, Update::new().set("disabled", true)).await {
+        Err(ApiError::NotFound) if registered => {}
+        other => {
+            other?;
         }
     }
+    revoke_other_sessions(state, username, None).await?;
+    let rest: Vec<String> = state
+        .store
+        .query(&pk, "")
+        .await?
+        .iter()
+        .filter_map(|i| i.get("sk").and_then(Value::as_str))
+        .filter(|sk| *sk != PROFILE_SK)
+        .map(str::to_owned)
+        .collect();
+    state.store.delete_all(&pk, &rest).await?;
+    state.store.delete(&pk, PROFILE_SK).await?;
     state.store.delete(REGISTRY_PK, &registry_sk(username)).await?;
     Ok(())
 }
@@ -237,5 +262,94 @@ mod tests {
         assert!(is_admin(&p, "admin"));
         assert!(!is_admin(&obj(json!({ "username": "sam" })), "admin"));
         assert!(is_admin(&obj(json!({ "username": "sam", "admin": true })), "admin"));
+    }
+
+    /// The memory store, failing the `n`-th delete (counted from 1; 0 = never).
+    struct FailingDelete {
+        inner: crate::store::memory::MemoryStore,
+        fail_at: std::sync::atomic::AtomicUsize,
+        deletes: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl Store for FailingDelete {
+        async fn get(&self, pk: &str, sk: &str) -> Result<Option<Item>, StoreError> {
+            self.inner.get(pk, sk).await
+        }
+        async fn put_when(&self, item: Item, when: &[Cond]) -> Result<(), StoreError> {
+            self.inner.put_when(item, when).await
+        }
+        async fn update(&self, pk: &str, sk: &str, update: Update) -> Result<Item, StoreError> {
+            self.inner.update(pk, sk, update).await
+        }
+        async fn delete(&self, pk: &str, sk: &str) -> Result<(), StoreError> {
+            use std::sync::atomic::Ordering::SeqCst;
+            if self.deletes.fetch_add(1, SeqCst) + 1 == self.fail_at.load(SeqCst) {
+                return Err(anyhow::anyhow!("injected").into());
+            }
+            self.inner.delete(pk, sk).await
+        }
+        async fn query(&self, pk: &str, sk_prefix: &str) -> Result<Vec<Item>, StoreError> {
+            self.inner.query(pk, sk_prefix).await
+        }
+    }
+
+    fn state_over(store: std::sync::Arc<FailingDelete>) -> AppState {
+        let config = crate::Config { secure_cookies: false, admin_username: "admin".into(), admin_password_hash: None };
+        AppState { store, config: std::sync::Arc::new(config), push: None }
+    }
+
+    /// sam, with something of each kind around `PROFILE` in sk order (a log before, the rest after).
+    async fn sam_with_data(state: &AppState) {
+        create(state, "sam", false).await.unwrap();
+        let pk = user_pk("sam");
+        for sk in ["LOG#2026-01-01T00:00:00Z#a", "PUSH#x", "PREFS", "SESS#h"] {
+            state.store.put(obj(json!({ "pk": pk, "sk": sk })), PutMode::Overwrite).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delete_that_fails_part_way_is_finished_by_a_retry() {
+        let total = {
+            let store = std::sync::Arc::new(FailingDelete { inner: Default::default(), fail_at: 0.into(), deletes: 0.into() });
+            let state = state_over(store.clone());
+            sam_with_data(&state).await;
+            delete(&state, "admin", "sam").await.unwrap();
+            store.deletes.load(std::sync::atomic::Ordering::SeqCst)
+        };
+        for fail_at in 1..=total {
+            let store = std::sync::Arc::new(FailingDelete { inner: Default::default(), fail_at: fail_at.into(), deletes: 0.into() });
+            let state = state_over(store.clone());
+            sam_with_data(&state).await;
+            assert!(delete(&state, "admin", "sam").await.is_err(), "delete #{fail_at} fails");
+            let left = store.query(&user_pk("sam"), "").await.unwrap();
+            if !left.is_empty() {
+                assert!(left.iter().any(|i| i["sk"] == PROFILE_SK), "#{fail_at}: the profile goes last: {left:?}");
+                assert!(list(&state).await.unwrap().iter().any(|u| u.username == "sam" && u.disabled), "#{fail_at}: listed, disabled");
+            }
+            delete(&state, "admin", "sam").await.unwrap_or_else(|e| panic!("#{fail_at}: the retry finishes: {e:?}"));
+            assert!(store.query(&user_pk("sam"), "").await.unwrap().is_empty(), "#{fail_at}: nothing left");
+            assert!(store.get(REGISTRY_PK, &registry_sk("sam")).await.unwrap().is_none(), "#{fail_at}: unregistered");
+            assert!(matches!(delete(&state, "admin", "sam").await, Err(ApiError::NotFound)), "#{fail_at}: then gone");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_account_of_a_deleted_name_starts_clean() {
+        let store = std::sync::Arc::new(FailingDelete { inner: Default::default(), fail_at: 0.into(), deletes: 0.into() });
+        let state = state_over(store.clone());
+        sam_with_data(&state).await;
+        delete(&state, "admin", "sam").await.unwrap();
+        // a request of sam's under way during the delete writes after its sweep
+        for sk in ["LOG#2026-01-01T00:00:00Z#a", "PREFS", "SEED"] {
+            store.put(obj(json!({ "pk": user_pk("sam"), "sk": sk })), PutMode::Overwrite).await.unwrap();
+        }
+        let (view, _) = create(&state, "sam", false).await.unwrap();
+        assert!(!view.disabled);
+        let pk = user_pk("sam");
+        for sk in ["LOG#2026-01-01T00:00:00Z#a", "PUSH#x", "PREFS", "SESS#h"] {
+            assert!(store.get(&pk, sk).await.unwrap().is_none(), "{sk} carried over");
+        }
+        assert!(store.get(&pk, "SEED").await.unwrap().is_some(), "seeded afresh");
     }
 }

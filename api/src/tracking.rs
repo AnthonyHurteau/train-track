@@ -158,6 +158,8 @@ pub struct PlateCount {
 pub const MAX_LOG_SETS: usize = 600;
 /// One log's JSON (a DynamoDB item is at most 400 KB).
 pub const MAX_LOG_BYTES: usize = 256 * 1024;
+/// Logs read at a time for a page of `logs_within`.
+const LOGS_CHUNK: usize = 50;
 
 /// What the user owns to build dumbbells with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -241,11 +243,42 @@ impl<'a> Tracking<'a> {
         Self { store, pk: user_pk(username) }
     }
 
-    /// Newest first.
     /// The newest `limit` logs, newest first; with `before` (a log's id), only older ones: the next page.
     pub async fn logs(&self, limit: usize, before: Option<&str>) -> Result<Vec<SessionLog>, StoreError> {
         let below = before.map(|id| format!("{LOG_PREFIX}{id}"));
         self.store.query_last(&self.pk, LOG_PREFIX, below.as_deref(), limit).await?.into_iter().map(from_item).collect()
+    }
+
+    /// `logs`, cut short once they'd take more than `budget` (by `size`; the first one always comes): read
+    /// `LOGS_CHUNK` at a time, so big logs are never all in memory. `true` = cut short: there may be more.
+    pub async fn logs_within(
+        &self,
+        limit: usize,
+        before: Option<&str>,
+        budget: usize,
+        size: impl Fn(&SessionLog) -> usize,
+    ) -> Result<(Vec<SessionLog>, bool), StoreError> {
+        let mut out: Vec<SessionLog> = Vec::new();
+        let mut used = 0;
+        let mut below = before.map(str::to_owned);
+        while out.len() < limit {
+            let want = (limit - out.len()).min(LOGS_CHUNK);
+            let chunk = self.logs(want, below.as_deref()).await?;
+            let last = chunk.len() < want;
+            for log in chunk {
+                let n = size(&log);
+                if !out.is_empty() && used + n > budget {
+                    return Ok((out, true));
+                }
+                used += n;
+                below = Some(log.id.clone());
+                out.push(log);
+            }
+            if last {
+                break;
+            }
+        }
+        Ok((out, false))
     }
 
     pub async fn put_log(&self, log: &SessionLog) -> Result<(), StoreError> {
@@ -408,5 +441,41 @@ mod tests {
         assert!(t.delete_log(&logs[0].id).await.unwrap());
         assert!(!t.delete_log(&logs[0].id).await.unwrap());
         assert_eq!(t.inventory().await.unwrap(), PlateInventory::default());
+    }
+
+    #[tokio::test]
+    async fn a_page_stops_at_its_byte_budget_and_the_next_carries_on() {
+        let store = crate::store::memory::MemoryStore::new();
+        let t = Tracking::new(&store, "sam");
+        let ids: Vec<String> = (0..130).map(|i| format!("{:012}", NOW - 100_000 + i)).collect();
+        for (i, id) in ids.iter().enumerate() {
+            let mut l = log(json!({"startedAt": NOW - 100_000 + i as i64, "endedAt": NOW}));
+            l.id = id.clone();
+            t.put_log(&l).await.unwrap();
+        }
+        // every log counted as 10: a budget of 250 holds 25 of them
+        let size = |_: &SessionLog| 10;
+        let (all, more) = t.logs_within(500, None, usize::MAX, size).await.unwrap();
+        assert_eq!((all.len(), more), (130, false), "read in chunks, all of it");
+        assert_eq!(all.iter().map(|l| l.id.clone()).collect::<Vec<_>>(), ids.iter().rev().cloned().collect::<Vec<_>>());
+        let mut seen = Vec::new();
+        let mut before: Option<String> = None;
+        loop {
+            let (page, more) = t.logs_within(500, before.as_deref(), 250, size).await.unwrap();
+            assert!(page.len() <= 25);
+            seen.extend(page.iter().map(|l| l.id.clone()));
+            if !more {
+                assert!(page.len() < 25, "the last page");
+                break;
+            }
+            before = page.last().map(|l| l.id.clone());
+        }
+        assert_eq!(seen, ids.iter().rev().cloned().collect::<Vec<_>>(), "no gap, no repeat");
+        // a limit below the budget: not cut, short only at the end
+        assert_eq!(t.logs_within(60, None, 250, size).await.unwrap().1, true);
+        assert_eq!(t.logs_within(20, None, 250, size).await.unwrap(), (all[..20].to_vec(), false));
+        // a log over the budget on its own still comes, alone
+        let (one, more) = t.logs_within(10, None, 5, size).await.unwrap();
+        assert_eq!((one.len(), more), (1, true));
     }
 }

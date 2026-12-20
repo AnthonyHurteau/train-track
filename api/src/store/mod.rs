@@ -125,6 +125,14 @@ pub trait Store: Send + Sync + 'static {
     /// Changes the item in place (see `Update`); returns it as it is after.
     async fn update(&self, pk: &str, sk: &str, update: Update) -> Result<Item, StoreError>;
     async fn delete(&self, pk: &str, sk: &str) -> Result<(), StoreError>;
+    /// Deletes every `sks` under `pk` (missing ones are fine), not atomically: an error can leave some.
+    /// DynamoDB: batches of 25.
+    async fn delete_all(&self, pk: &str, sks: &[String]) -> Result<(), StoreError> {
+        for sk in sks {
+            self.delete(pk, sk).await?;
+        }
+        Ok(())
+    }
     /// All items under `pk` whose `sk` starts with `sk_prefix`, sorted by `sk`.
     async fn query(&self, pk: &str, sk_prefix: &str) -> Result<Vec<Item>, StoreError>;
     /// The last `limit` items of `query` whose `sk` is below `below` (none: all), last first: reads only

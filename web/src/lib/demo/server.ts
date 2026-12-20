@@ -229,10 +229,12 @@ const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0
 const chars = (v: string) => [...v].length
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const uint = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max
-/** `Strict` / `deny_unknown_fields`: a field the API doesn't know is refused. */
+/** As the API (`routes/library.rs` `SERVER_SET`): fields the server sets, which a body may send back null. */
+const SERVER_SET = ['id', 'createdAt', 'updatedAt', 'builtIn', 'edited', 'fr']
+/** `Strict` / `deny_unknown_fields`: a field the API doesn't know is refused (a server-set one: unless null). */
 function known(b: unknown, fields: readonly string[], what = 'body'): Record<string, unknown> {
   if (!isObject(b)) throw badRequest(`${what} must be an object`)
-  const k = Object.keys(b).find((f) => !fields.includes(f))
+  const k = Object.keys(b).find((f) => !fields.includes(f) && !(what === 'body' && SERVER_SET.includes(f) && b[f] === null))
   if (k !== undefined) throw badRequest(`unknown field \`${k}\``)
   return b
 }
@@ -469,6 +471,7 @@ on('GET', '/logs', (s, _, __, q) => {
   // ids are the zero-padded start time: they sort as the API's keys do
   const limit = q.get('limit')
   if (limit !== null && !/^\d{1,19}$/.test(limit)) throw badRequest('limit must be a whole number')
+  // (the API cuts a page at 5 MB and says `x-more`: the demo's history, in sessionStorage, never gets near)
   const older = before ? s.logs.filter((l) => l.id < before) : s.logs
   return older.slice(0, Math.min(Math.max(limit !== null ? Number(limit) : 100, 1), 500))
 })
@@ -478,7 +481,7 @@ on('POST', '/logs', (s, _, body, q) => {
   const named = (k: unknown, n: unknown) => typeof k === 'string' && typeof n === 'string' && k.trim().length >= 1 && k.length <= 3 && n.trim().length >= 1 && n.length <= 80
   const w = s.workouts.find((x) => x.id === b.workoutId) ?? (named(b.workoutKey, b.workoutName) ? { id: b.workoutId, key: b.workoutKey, name: b.workoutName } : null)
   if (!w) throw badRequest('unknown workout')
-  for (const e of b.entries) if (!exerciseOf(s, e.exerciseId)) throw unknownExercise(e.exerciseId)
+  // exercise ids aren't looked up (as the API): a log outlives the exercises it names
   if (b.entries.reduce((n, e) => n + (Array.isArray(e.sets) ? e.sets.length : 0), 0) > MAX_LOG_SETS) throw badRequest(`a log has at most ${MAX_LOG_SETS} sets`, 'log_sets', { max: MAX_LOG_SETS })
   if (utf8(b) > MAX_LOG_BYTES) throw badRequest('this log is too large', 'log_large')
   const id = String(b.startedAt).padStart(12, '0')

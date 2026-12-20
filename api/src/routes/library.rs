@@ -67,10 +67,17 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Version
     }
 }
 
-fn strict<T: DeserializeOwned + Serialize>(raw: Value) -> ApiResult<T> {
+/// Fields the server sets (it ignores what a body says). A client may send back what it read: null, or a
+/// default left out of the response (`builtIn: false`), is no unknown field.
+const SERVER_SET: [&str; 6] = ["id", "createdAt", "updatedAt", "builtIn", "edited", "fr"];
+
+fn strict<T: DeserializeOwned + Serialize>(mut raw: Value) -> ApiResult<T> {
+    if let Value::Object(input) = &mut raw {
+        input.retain(|k, v| !(v.is_null() && SERVER_SET.contains(&k.as_str())));
+    }
     let parsed: T = serde_json::from_value(raw.clone()).map_err(|e| ApiError::BadRequest(e.to_string().into()))?;
     if let (Value::Object(input), Ok(Value::Object(known))) = (&raw, serde_json::to_value(&parsed)) {
-        if let Some(k) = input.keys().find(|k| !known.contains_key(*k)) {
+        if let Some(k) = input.keys().find(|k| !known.contains_key(*k) && !SERVER_SET.contains(&k.as_str())) {
             return Err(ApiError::BadRequest(format!("unknown field `{k}`").into()));
         }
     }
@@ -79,7 +86,7 @@ fn strict<T: DeserializeOwned + Serialize>(raw: Value) -> ApiResult<T> {
 
 /// The size it takes in a Lambda response: the JSON, and its `"` and `\` once more (the body travels as a
 /// JSON string, escaped again).
-fn json_len<T: Serialize>(v: &T) -> usize {
+pub(crate) fn json_len<T: Serialize>(v: &T) -> usize {
     serde_json::to_vec(v).map_or(usize::MAX, |b| b.len() + b.iter().filter(|&&c| c == b'"' || c == b'\\').count())
 }
 

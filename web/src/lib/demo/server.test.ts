@@ -104,8 +104,35 @@ describe('demo backend', () => {
     await call('DELETE', `/workouts/${w.id}`)
     await call('DELETE', `/exercises/${ex.id}`)
     await fails(call('GET', `/workouts/${w.id}`), 404)
+    // a session that ran while it was deleted (another device) still saves, as the API
+    const at = Math.floor(Date.now() / 1000) - 600
+    const log = await call<{ log: SessionLog }>('POST', '/logs', { workoutId: 'a', startedAt: at, endedAt: at + 300, entries: [{ exerciseId: ex.id, block: 1, sets: [{ round: 1, durationSec: 45 }] }] })
+    expect(log.log.entries[0]!.exerciseId).toBe(ex.id)
     // an addon in use stays
     await fails(call('DELETE', '/workouts/forearm'), 409, 'in_use')
+  })
+
+  it('as the API: what a GET returns can be PUT back, with the defaults it leaves out and nulls', async () => {
+    const own = await call<Exercise>('POST', '/exercises', {
+      name: 'Wall sit', description: '', cues: [], muscles: { main: ['quads'], helps: [] }, tracking: 'time', perSide: false, equipment: 'bodyweight', animation: null, status: 'active',
+    })
+    for (const path of [`/exercises/${own.id}`, '/exercises/push-up', '/workouts/a']) {
+      for (const extra of [{}, { builtIn: false, edited: false, fr: null }, { builtIn: false, edited: false, fr: null, updatedAt: null }]) {
+        const read = await call<Record<string, unknown>>('GET', path)
+        await call('PUT', path, { ...read, ...extra })
+      }
+    }
+    // a body the API holds to its own fields: server-set ones only as null
+    await call('PUT', '/equipment', { ...(await call<object>('GET', '/equipment')), updatedAt: null, id: null })
+    await fails(call('PUT', '/equipment', { ...(await call<object>('GET', '/equipment')), builtIn: false }), 400)
+    await call('PUT', '/preferences', { theme: 'dark', accent: 'ocean', id: null })
+    await fails(call('PUT', '/preferences', { theme: 'dark', accent: 'ocean', id: 'x' }), 400)
+    const pushUp = await call<Exercise>('GET', '/exercises/push-up')
+    expect(pushUp.builtIn).toBe(true)
+    expect(pushUp.edited).toBeFalsy()
+    expect(pushUp.fr?.name).toBeTruthy()
+    expect((await call<Exercise>('GET', `/exercises/${own.id}`)).builtIn).toBeFalsy()
+    await fails(call('PUT', '/equipment', { ...(await call<object>('GET', '/equipment')), mood: 'great' }), 400)
   })
 
   it('rotations: put, activate, the last one stays', async () => {

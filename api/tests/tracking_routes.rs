@@ -205,14 +205,39 @@ async fn a_workout_deleted_during_the_session_keeps_its_name_in_the_log() {
 }
 
 #[tokio::test]
+async fn an_exercise_deleted_during_the_session_doesnt_block_saving_it() {
+    let h = H::new().await;
+    let t = now() - 4000;
+    let (s, ex) = h.send(Method::POST, "/api/exercises", json!({"name": "My curl", "tracking": "reps", "equipment": "dumbbell",
+        "muscles": {"main": ["biceps"], "helps": []}})).await;
+    assert_eq!(s, StatusCode::CREATED, "{ex}");
+    let id = ex["id"].as_str().unwrap().to_owned();
+    assert_eq!(h.call(Method::DELETE, &format!("/api/exercises/{id}"), None).await.0, StatusCode::NO_CONTENT);
+    let mut log = session("a", t);
+    log["entries"][0]["exerciseId"] = json!(id);
+    let (s, v) = h.send(Method::POST, "/api/logs", log).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["log"]["entries"][0]["exerciseId"], json!(id));
+}
+
+#[tokio::test]
+async fn a_page_of_logs_says_whether_it_was_cut_short() {
+    let h = H::new().await;
+    let req = Request::builder().uri("/api/logs?limit=5").header(header::COOKIE, format!("tt_session={}", h.token)).body(Body::empty()).unwrap();
+    let res = app(h.state.clone()).oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers().get("x-more").and_then(|v| v.to_str().ok()), Some("false"));
+}
+
+#[tokio::test]
 async fn bad_sessions_are_rejected() {
     let h = H::new().await;
     let t = now() - 4000;
-    let mut unknown_ex = session("a", t);
-    unknown_ex["entries"][0]["exerciseId"] = json!("nope");
+    let mut bad_ex = session("a", t);
+    bad_ex["entries"][0]["exerciseId"] = json!("Not an id!");
     let mut extra = session("a", t);
     extra["mood"] = json!("great");
-    for body in [session("zzz", t), unknown_ex, extra, json!({"workoutId": "a"})] {
+    for body in [session("zzz", t), bad_ex, extra, json!({"workoutId": "a"})] {
         let (s, v) = h.send(Method::POST, "/api/logs", body.clone()).await;
         assert!(s == StatusCode::BAD_REQUEST || s == StatusCode::UNPROCESSABLE_ENTITY, "{body} → {s} {v}");
     }

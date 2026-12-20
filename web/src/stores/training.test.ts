@@ -80,6 +80,22 @@ describe('training store', () => {
     expect(urls.filter((u) => u.includes('before='))).toEqual([`/api/logs?limit=500&before=${all[199]!.id}`, `/api/logs?limit=500&before=${all[699]!.id}`])
   })
 
+  it('a page cut short by size (x-more) is not the end of the history', async () => {
+    const { t } = setup('coach')
+    const mk = (n: number) => ({ id: String(n).padStart(12, '0'), workoutId: 'w1', workoutKey: 'A', workoutName: 'W', startedAt: n, endedAt: n + 1, entries: [] })
+    const all = Array.from({ length: 100 }, (_, i) => mk(1000 - i))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!url.includes('/logs?')) return new Response(null, { status: 204 })
+      const before = new URL(url, 'http://x').searchParams.get('before')
+      const rest = all.filter((l) => !before || l.id < before)
+      // big logs: 30 fit a page
+      return new Response(JSON.stringify(rest.slice(0, 30)), { status: 200, headers: { 'x-more': String(rest.length > 30) } })
+    }))
+    await t.loadLogs()
+    await vi.waitFor(() => expect(t.logsAll).toBe(true))
+    expect(t.logs.map((l) => l.id)).toEqual(all.map((l) => l.id))
+  })
+
   it('an older page that failed is asked for again by the next screen wanting the history', async () => {
     const { t } = setup('coach')
     const mk = (n: number) => ({ id: String(n).padStart(12, '0'), workoutId: 'w1', workoutKey: 'A', workoutName: 'W', startedAt: n, endedAt: n + 1, entries: [] })

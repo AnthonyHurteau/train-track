@@ -294,6 +294,52 @@ async fn built_in_flags_are_server_set() {
 }
 
 #[tokio::test]
+async fn what_a_get_returns_can_be_put_back() {
+    let h = H::new().await;
+    // as read, plus the defaults the response leaves out, and nulls for what's unset (an MCP client echoing a GET)
+    let defaults = |mut v: Value| {
+        for (k, d) in [("builtIn", json!(false)), ("edited", json!(false)), ("fr", Value::Null)] {
+            v.as_object_mut().unwrap().entry(k).or_insert(d);
+        }
+        v
+    };
+    let (_, own) = h.call(Method::POST, "/api/exercises", Some(new_exercise())).await;
+    let id = own["id"].as_str().unwrap().to_owned();
+    for uri in [format!("/api/exercises/{id}"), "/api/exercises/push-up".into(), "/api/workouts/a".into()] {
+        for with_defaults in [false, true] {
+            let read = h.get(&uri).await.1;
+            let body = if with_defaults { defaults(read) } else { read };
+            let (s, v) = h.call(Method::PUT, &uri, Some(body.clone())).await;
+            assert_eq!(s, StatusCode::OK, "{uri} {body} → {v}");
+        }
+        // null for the version: no check
+        let mut unversioned = defaults(h.get(&uri).await.1);
+        unversioned["updatedAt"] = Value::Null;
+        let (s, v) = h.call(Method::PUT, &uri, Some(unversioned)).await;
+        assert_eq!(s, StatusCode::OK, "{uri} updatedAt null → {v}");
+    }
+    let (_, inv) = h.get("/api/equipment").await;
+    let mut never_saved = inv.clone();
+    never_saved["updatedAt"] = Value::Null;
+    for body in [inv, never_saved] {
+        let (s, v) = h.call(Method::PUT, "/api/equipment", Some(body.clone())).await;
+        assert_eq!(s, StatusCode::OK, "{body} → {v}");
+    }
+    // bodies held to their own fields: a server-set one only as null (as the demo)
+    let (_, inv) = h.get("/api/equipment").await;
+    let mut flagged = inv.clone();
+    flagged["builtIn"] = json!(false);
+    assert_eq!(h.call(Method::PUT, "/api/equipment", Some(flagged)).await.0, StatusCode::BAD_REQUEST);
+    let prefs = |id: Value| Some(json!({"theme": "dark", "accent": "ocean", "id": id}));
+    assert_eq!(h.call(Method::PUT, "/api/preferences", prefs(Value::Null)).await.0, StatusCode::OK);
+    assert_eq!(h.call(Method::PUT, "/api/preferences", prefs(json!("x"))).await.0, StatusCode::BAD_REQUEST);
+    // a field nobody knows is still refused
+    let mut extra = new_exercise();
+    extra["mood"] = json!("great");
+    assert_eq!(h.call(Method::POST, "/api/exercises", Some(extra)).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn changing_tracking_must_keep_workouts_valid() {
     let h = H::new().await;
     // Plank is timed in A; making it rep-based would orphan "durationSec: 40"... which reps allow, so OK.

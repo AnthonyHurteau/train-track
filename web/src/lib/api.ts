@@ -55,9 +55,13 @@ export async function sha256Hex(text: string): Promise<string> {
 let unauthorized: (() => void) | undefined
 export const onUnauthorized = (fn: () => void) => void (unauthorized = fn)
 
-/** `keepalive`: the request outlives the page (sent as the app goes to the background). */
+/**
+ * `keepalive`: the request outlives the page (sent as the app goes to the background). `more`: told the
+ * answer's `x-more` (a page of logs cut short by size: there may be more; the demo never cuts one).
+ */
 interface RequestOptions {
   keepalive?: boolean
+  more?: (more: boolean) => void
 }
 
 async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
@@ -84,6 +88,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     const vars = data.vars && typeof data.vars === 'object' && !Array.isArray(data.vars) ? data.vars : undefined
     throw new ApiError(res.status, data.error ?? 'error', data.message ?? res.statusText, retry, typeof data.reason === 'string' ? data.reason : undefined, vars)
   }
+  opts.more?.(res.headers.get('x-more') === 'true')
   return data as T
 }
 
@@ -102,7 +107,7 @@ export function sendNow(method: string, path: string, payload: string, sha: stri
 }
 
 export const api = {
-  get: <T>(p: string) => request<T>('GET', p),
+  get: <T>(p: string, o?: RequestOptions) => request<T>('GET', p, undefined, o),
   post: <T>(p: string, b?: unknown) => request<T>('POST', p, b ?? {}),
   put: <T>(p: string, b: unknown, o?: RequestOptions) => request<T>('PUT', p, b, o),
   patch: <T>(p: string, b: unknown) => request<T>('PATCH', p, b),
