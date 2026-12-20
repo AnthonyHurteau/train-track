@@ -207,13 +207,12 @@ function oneOf(what: string, v: unknown, values: readonly string[]) {
 }
 const unique = (list: unknown[]) => new Set(list).size === list.length
 
-/** Fields the server sets itself: sent back as read (an MCP client echoing a GET), they're accepted and ignored. */
-const SERVER_SET = ['id', 'createdAt', 'updatedAt', 'builtIn', 'edited', 'fr']
-/** As the API's `Strict` today: `builtIn`/`edited` only as `true`, `fr` only as an object (their defaults vanish when
- * it re-serializes the body, so they read as unknown fields: REVIEW-2.md H1). */
+/** Fields the server sets itself (`SERVER_SET`), sent back as read (an MCP client echoing a GET, with the defaults a
+ * response leaves out, or null): accepted and ignored, as the API's `Strict`, once they parse as their types. */
 function serverSetAsRead(b: Record<string, unknown>) {
-  for (const k of ['builtIn', 'edited'] as const) if (k in b && b[k] !== true) throw badRequest(`unknown field \`${k}\``)
-  if ('fr' in b && !isObject(b.fr)) throw badRequest('unknown field `fr`')
+  const set = (k: string) => b[k] !== undefined && b[k] !== null
+  for (const k of ['builtIn', 'edited']) if (set(k) && typeof b[k] !== 'boolean') throw badRequest(`invalid type for \`${k}\``)
+  if (set('fr') && !isObject(b.fr)) throw badRequest('invalid type for `fr`')
 }
 
 /** What the server keeps of an exercise body (server-owned fields dropped, defaults filled in): its serde types
@@ -260,7 +259,7 @@ function exerciseBody(raw: unknown): Exercise {
 
 /** `Workout::validate` (with its serde types), then the add-ons against the library; `id`: the workout's own. */
 function workoutBody(s: DemoState, raw: unknown, id = ''): Omit<Workout, 'id' | 'createdAt' | 'updatedAt'> {
-  const input = known(raw, ['id', 'createdAt', 'updatedAt', 'key', 'name', 'focus', 'notes', 'blocks', 'addons', 'status']) as Partial<Workout>
+  const input = known(raw, [...SERVER_SET, 'key', 'name', 'focus', 'notes', 'blocks', 'addons', 'status']) as Partial<Workout>
   if (input.key === undefined || input.name === undefined || input.blocks === undefined) throw badRequest('missing fields')
   if (!Array.isArray(input.blocks)) throw badRequest('blocks are a list')
   const addons = input.addons ?? []

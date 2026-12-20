@@ -40,7 +40,7 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Strict<
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         let Json(raw): Json<Value> =
-            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text().into()))?;
+            Json::from_request(req, state).await.map_err(rejected)?;
         Ok(Strict(strict(raw)?))
     }
 }
@@ -57,7 +57,7 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Version
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         let Json(raw): Json<Value> =
-            Json::from_request(req, state).await.map_err(|e: JsonRejection| ApiError::BadRequest(e.body_text().into()))?;
+            Json::from_request(req, state).await.map_err(rejected)?;
         let base = match raw.get("updatedAt") {
             None | Some(Value::Null) => None,
             Some(v) => Some(v.as_i64().ok_or_else(|| ApiError::BadRequest("updatedAt must be a whole number".into()))?),
@@ -70,6 +70,11 @@ impl<T: DeserializeOwned + Serialize, S: Send + Sync> FromRequest<S> for Version
 /// Fields the server sets (it ignores what a body says). A client may send back what it read: null, or a
 /// default left out of the response (`builtIn: false`), is no unknown field.
 const SERVER_SET: [&str; 6] = ["id", "createdAt", "updatedAt", "builtIn", "edited", "fr"];
+
+/// A body that isn't JSON: our 400 (`invalid`); over the body limit (no Content-Length said so): our 413.
+fn rejected(e: JsonRejection) -> ApiError {
+    if e.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE { ApiError::TooLarge } else { ApiError::BadRequest(e.body_text().into()) }
+}
 
 fn strict<T: DeserializeOwned + Serialize>(mut raw: Value) -> ApiResult<T> {
     if let Value::Object(input) = &mut raw {

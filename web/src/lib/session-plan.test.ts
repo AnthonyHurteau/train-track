@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_LOG_ENTRIES, MAX_LOG_SETS, PlanEditor, planOf, stepsOf, type Live } from './session-plan'
+import { MAX_LOG_SETS, PlanEditor, planOf, stepsOf, type Live } from './session-plan'
 import { block, exercise } from '@/__tests__/fixtures'
 import type { Block, LoggedSet } from './types'
 
@@ -209,13 +209,4 @@ describe('a session the API can still save', () => {
     expect(editor(over).removeBlock(3)).not.toBeNull()
   })
 
-  it(`refuses an edit past ${MAX_LOG_ENTRIES} exercises (one per block)`, () => {
-    const l = live(1, ids('x', MAX_LOG_ENTRIES).map((id) => block([id], { rounds: 2 })))
-    const e = editor(l)
-    expect(e.addBlock(exercise('c'))).toBeNull()
-    expect(e.tooBig).toBe(true)
-    // a swap after a logged round is one more entry too
-    expect(editor(l).swap(0, uid(l, 0, 'x0'), exercise('c'))).toBeNull()
-    expect(editor(l).swap(1, uid(l, 1, 'x1'), exercise('c'))).not.toBeNull() // nothing logged: replaced
-  })
 })

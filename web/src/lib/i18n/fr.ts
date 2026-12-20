@@ -221,7 +221,7 @@ export const fr: Record<Key, Msg> = {
   'edit.addExercise': 'Ajouter un exercice',
   'edit.already': '{name} est déjà dans ce bloc.',
   'edit.blockFull': 'Ce bloc ne peut plus recevoir d’exercice.',
-  'edit.tooBig': 'Cette séance ne peut plus s’allonger : une séance compte au plus {entries} exercices et {sets} séries.',
+  'edit.tooBig': 'Cette séance ne peut plus s’allonger : une séance compte au plus {sets} séries.',
   'edit.body': 'Seule cette séance change : la séance enregistrée et votre rotation restent telles quelles.',
   'edit.doneSuffix': '(fait)',
   'edit.round': 'tour {n} sur {total}',

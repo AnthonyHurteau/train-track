@@ -245,9 +245,7 @@ mod dynamo {
             )*
         };
     }
-    // TODO with F1 (REVIEW-2.md): add `ttl_hides_expired` and `prefix_query` back here; they query with an empty
-    // prefix, which `DynamoStore::query` sends as `begins_with(sk, "")` and DynamoDB refuses.
-    cases!(put_get_overwrite, create_only, create_only_over_expired, delete, query_last,
+    cases!(put_get_overwrite, create_only, create_only_over_expired, ttl_hides_expired, delete, prefix_query, query_last,
         rejects_items_without_keys, put_when, update_fields, update_add, update_conditions, update_over_expired);
 }
 

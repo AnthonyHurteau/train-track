@@ -9,7 +9,7 @@ use tower::ServiceExt;
 use train_track_api::auth::{hash_password, sha256_hex, user_pk, LOCKOUT_SECS, MAX_FAILED_LOGINS, SESSION_IDLE_SECS, SESSION_MAX_SECS};
 use train_track_api::seed::{ensure_admin, SecretSink};
 use train_track_api::store::memory::MemoryStore;
-use train_track_api::store::{now_secs, Item, PutMode, Store};
+use train_track_api::store::{now_secs, Item, PutMode, Store, Update};
 use train_track_api::{app, AppState, Config};
 
 const PASSWORD: &str = "initial-password-123";
@@ -157,6 +157,14 @@ async fn oversized_body_is_rejected() {
     assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(json_body(res).await["error"], "too_large");
+    // a `Strict` / `Versioned` body (signed in) over the limit, not said up front: our 413 too
+    let token = session_token(&h.login("admin", PASSWORD).await).unwrap();
+    h.store.update(&user_pk("admin"), "PROFILE", Update::new().set("mustChangePassword", false)).await.unwrap();
+    for (m, uri) in [(Method::PUT, "/api/preferences"), (Method::PUT, "/api/equipment"), (Method::PUT, "/api/workouts/a")] {
+        let res = h.send(req(m, uri, Some(&token), Some(json!({"notes": "x".repeat(600 * 1024)})))).await;
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE, "{uri}");
+        assert_eq!(json_body(res).await["error"], "too_large", "{uri}");
+    }
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────

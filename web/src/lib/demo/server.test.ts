@@ -175,8 +175,9 @@ describe('demo backend', () => {
     await bad({ ...input, muscles: { main: ['biceps', 'biceps'], helps: [] } }, 'muscles_twice')
     await bad({ ...input, muscles: { main: ['biceps'], helps: ['biceps'] } }, 'muscles_twice')
     // what a GET answers, sent back as it came: accepted, the server-set fields ignored
-    for (const k of ['builtIn', 'edited']) await bad({ ...input, [k]: false }) // as the API today (H1)
-    await bad({ ...input, fr: null })
+    for (const k of ['builtIn', 'edited']) await bad({ ...input, [k]: 'yes' })
+    await bad({ ...input, fr: 'x' })
+    await call<Exercise>('POST', '/exercises', { ...input, builtIn: false, edited: false, fr: null, updatedAt: null })
     const made = await call<Exercise>('POST', '/exercises', { ...input, id: 'mine', createdAt: 1, updatedAt: 1 })
     expect(made.id).not.toBe('mine')
     const back = await call<Exercise>('PUT', `/exercises/${made.id}`, { ...made, name: 'Mine too' })

@@ -233,7 +233,7 @@ export const en = {
   'edit.addExercise': 'Add exercise',
   'edit.already': '{name} is already in this block.',
   'edit.blockFull': 'This block takes no more exercises.',
-  'edit.tooBig': "This session can't get any longer: a session holds at most {entries} exercises and {sets} sets.",
+  'edit.tooBig': "This session can't get any longer: a session holds at most {sets} sets.",
   'edit.body': 'Only this session changes: the saved workout and your rotation stay as they are.',
   'edit.doneSuffix': '(done)',
   'edit.round': 'round {n} of {total}',

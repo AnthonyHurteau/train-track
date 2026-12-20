@@ -30,14 +30,9 @@ export const restAfterOf = (b: Pick<Block, 'kind' | 'restAfterSec'>) => b.restAf
 
 /** A log has at most 20 rounds per block (API). */
 export const MAX_ROUNDS = 20
-/** A log has at most 64 entries (one per exercise and block) and 600 sets (API `SessionLog::validate`). */
-export const MAX_LOG_ENTRIES = 64
+/** A log has at most 600 sets (API `SessionLog::validate`; an entry has at least one, so as many entries). */
 export const MAX_LOG_SETS = 600
 
-/** The entries and sets a plan's log would have with every step logged. */
-function size(steps: PlanStep[]) {
-  return { entries: new Set(steps.map((s) => `${s.block}:${s.exerciseId}`)).size, sets: steps.length }
-}
 
 /** The saved workout's blocks as a plan (uids from positions, so a plan made twice is the same). */
 export function planOf(blocks: Block[]): PlanBlock[] {
@@ -104,7 +99,7 @@ const clean = <T extends object>(o: T): T =>
 export class PlanEditor {
   private readonly keys: string[]
   private readonly p: Progress
-  /** The last edit was refused because the session couldn't be saved any more (too many exercises or sets). */
+  /** The last edit was refused because the session couldn’t be saved any more (too many sets). */
   tooBig = false
 
   constructor(
@@ -161,8 +156,8 @@ export class PlanEditor {
     })
     if (steps.map((s) => s.key).join() === this.keys.join()) return null // nothing changed
     // past what a log can hold, it couldn't be saved: refused, unless it shrinks (a workout already past it)
-    const [was, now] = [size(stepsOf(this.live.plan)), size(steps)]
-    this.tooBig = (now.entries > MAX_LOG_ENTRIES && now.entries > was.entries) || (now.sets > MAX_LOG_SETS && now.sets > was.sets)
+    const [was, now] = [stepsOf(this.live.plan).length, steps.length] // a log's sets, every step logged
+    this.tooBig = now > MAX_LOG_SETS && now > was
     if (this.tooBig) return null
     const index = steps.findIndex((_, i) => !done[i])
     if (index === -1) return null // nothing left to do
