@@ -121,7 +121,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   (delete by hand); account delete reads whole items to get keys (a `pk, sk` projection would be cheaper);
   `logs_within` costs ~2 queries per chunk (`query_last`'s inclusive BETWEEN); the API is now `log_exists` 409 for
   another log in the same second (web retries a second later).
-- Then: batch 5 (I1, phase-5 design input), then phase 5.
+- Phase 5 designed with the user (session 24): **`PHASE5.md`** (decisions D1–D13, build order). I1 settled there
+  (Lambda@Edge). Next: its build order, step 1 (keys).
+- Session 24: CI's first DynamoDB Local run caught every conditional update failing (`((…))` refused), fixed `2ac94a9`.
 
 
 **Start of next session (handoff, end of session 21, a short one):**
