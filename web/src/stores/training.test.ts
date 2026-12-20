@@ -33,6 +33,35 @@ describe('training store', () => {
     expect(setup('sam').t.active).toBeNull()
   })
 
+  it('a saved session that is not one (a bad done or plan) is dropped, not resumed', () => {
+    const base = { workoutId: 'w1', startedAt: 1, index: 0, done: {}, restUntil: null, restTotal: 0, user: 'coach' }
+    for (const bad of [{ done: null }, { done: [] }, { done: 'x' }, { plan: {} }, { plan: 'x' }, { done: undefined }]) {
+      localStorage.setItem(ACTIVE_KEY, JSON.stringify({ ...base, ...bad }))
+      expect(setup().t.active, JSON.stringify(bad)).toBeNull()
+    }
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify({ ...base, plan: [] }))
+    expect(setup().t.active?.workoutId).toBe('w1')
+  })
+
+  it('follows the session as another tab (the installed app, the browser) moves it on', async () => {
+    const { t } = setup()
+    t.start('w1')
+    await nextTick()
+    const there = { ...JSON.parse(localStorage.getItem(ACTIVE_KEY)!), index: 1, done: { 0: { round: 1, reps: 9 } } }
+    const fromThere = (v: unknown) => {
+      const newValue = v === null ? null : JSON.stringify(v)
+      if (newValue === null) localStorage.removeItem(ACTIVE_KEY)
+      else localStorage.setItem(ACTIVE_KEY, newValue)
+      window.dispatchEvent(new StorageEvent('storage', { key: ACTIVE_KEY, newValue }))
+    }
+    fromThere(there)
+    expect([t.active?.index, t.active?.done[0]?.reps]).toEqual([1, 9])
+    window.dispatchEvent(new StorageEvent('storage', { key: 'tt-theme', newValue: 'dark' }))
+    expect(t.active?.index).toBe(1)
+    fromThere(null) // finished there
+    expect(t.active).toBeNull()
+  })
+
   it('a history load that started before a change made here keeps the change (deleted log stays gone)', async () => {
     const { t } = setup('coach')
     const log = { id: 'a', workoutId: 'w1', workoutKey: 'A', workoutName: 'W', startedAt: 1, endedAt: 2, entries: [] }
@@ -204,6 +233,33 @@ describe('training store', () => {
     )
     expect(await t.finish()).toEqual(log)
     expect(t.active).toBeNull()
+  })
+
+  it('another session saved with the same start (another device) is not this one: saved a second later', async () => {
+    const { t } = setup()
+    t.start('w1')
+    const startedAt = t.active!.startedAt
+    t.logSet({ round: 0, reps: 10 })
+    const log = { id: 'y', workoutId: 'w1', workoutKey: 'A', workoutName: 'Push', startedAt: startedAt + 1, endedAt: startedAt + 1, entries: [] }
+    const calls = mockFetch(
+      { status: 409, body: { error: 'log_exists' } },
+      { status: 201, body: { log, rotations: rotations(['w1']) } },
+    )
+    expect(await t.finish()).toEqual(log)
+    expect(calls.map((c) => JSON.parse(c.init.body as string).startedAt)).toEqual([startedAt, startedAt + 1])
+    expect(t.active).toBeNull()
+  })
+
+  it('the second it moved to is kept: a retry of it is "already saved"', async () => {
+    const { t } = setup()
+    t.start('w1')
+    const startedAt = t.active!.startedAt
+    t.logSet({ round: 0, reps: 10 })
+    mockFetch({ status: 409, body: { error: 'log_exists' } }, { status: 500, body: { error: 'internal' } })
+    await expect(t.finish()).rejects.toThrow()
+    expect(t.active!.startedAt).toBe(startedAt + 1)
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(ACTIVE_KEY)!).startedAt).toBe(startedAt + 1)
   })
 
   it('keeps the session when saving fails', async () => {

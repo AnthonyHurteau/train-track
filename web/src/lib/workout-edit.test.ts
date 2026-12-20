@@ -112,6 +112,11 @@ describe('workout editing', () => {
     expect(input).not.toHaveProperty('id')
     expect(input).not.toHaveProperty('createdAt')
     expect(duplicateInput(ABC(), ['B']).key).toBe('A')
+    // a key is 1 to 3 characters: the number takes the place of the letters
+    const taken = (key: string, upTo: number) => [key, ...Array.from({ length: upTo - 1 }, (_, i) => `${key}${i + 2}`)]
+    expect(duplicateInput({ ...ABC(), key: 'AB' }, taken('AB', 9)).key).toBe('A10')
+    expect(duplicateInput({ ...ABC(), key: 'A' }, ['A', ...Array.from({ length: 98 }, (_, i) => `A${i + 2}`)]).key).toBe('100')
+    expect(duplicateInput({ ...ABC(), key: 'XYZ' }, ['XYZ']).key).toBe('XY2')
   })
 })
 

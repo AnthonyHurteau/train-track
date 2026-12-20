@@ -146,9 +146,13 @@ export async function forgetDevice() {
   await sub.unsubscribe().catch(() => {})
 }
 
-/** A rest that won't end on this screen any more (a workout started or discarded, signing out): no alert. */
+/**
+ * A rest that won't end on this screen any more (a workout started or discarded, signing out): no alert.
+ * Sent also while alerts aren't known to be on, on a device subscribed before (right after a reload, until
+ * `refreshSubscription` has said): at worst a DELETE of nothing.
+ */
 export function clearAlarm(): Promise<void> {
-  if (!alertsOn.value) return Promise.resolve()
+  if (!alertsOn.value && (isDemo() || !localStorage.getItem(OWNER_KEY))) return Promise.resolve()
   return api.del('/push/alarm').then(() => {}, () => {})
 }
 

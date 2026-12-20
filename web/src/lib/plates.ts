@@ -11,28 +11,58 @@ export interface Load {
 
 const round2 = (x: number) => Math.round(x * 100) / 100
 
+/** Per-side weights are summed in grams: exact, and each a key of its own. */
+const GRAMS = 1000
+
+/** The best way to make a per-side weight from some sizes on: fewest plates, then fewest of the heaviest. */
+interface Way {
+  plates: number
+  /** Plates of this layer's size. */
+  k: number
+  /** The per-side grams left to the lighter sizes. */
+  rest: number
+}
+
 /**
  * Every weight you can build on `dumbbells` identical modular dumbbells at once, plates symmetric on
- * both sides. For each weight, the way with the fewest plates.
+ * both sides. For each weight, the way with the fewest plates (on a tie, the fewest of the heavier sizes).
+ * A subset sum over per-side weights, lightest size first: each layer keeps one way per weight.
  */
 export function buildable(inv: PlateInventory, dumbbells: number): Load[] {
   const n = Math.max(1, dumbbells)
   const sizes = [...inv.plates].filter((p) => p.kg > 0).sort((a, b) => b.kg - a.kg)
   const base = inv.handleKg + inv.collarsKg
-  const best = new Map<number, number[]>()
-  const walk = (i: number, side: number[]) => {
-    if (i === sizes.length) {
-      const kg = round2(base + 2 * side.reduce((s, p) => s + p, 0))
-      const prev = best.get(kg)
-      if (!prev || side.length < prev.length) best.set(kg, [...side])
-      return
-    }
-    const { kg, count } = sizes[i]!
-    const max = Math.floor(count / (2 * n))
-    for (let k = 0; k <= max; k++) walk(i + 1, [...side, ...Array<number>(k).fill(kg)])
+  // layers[i]: per-side grams → the best way using sizes i.. (layers[sizes.length]: nothing on it)
+  const layers: Map<number, Way>[] = Array.from({ length: sizes.length + 1 }, () => new Map())
+  layers[sizes.length]!.set(0, { plates: 0, k: 0, rest: 0 })
+  for (let i = sizes.length - 1; i >= 0; i--) {
+    const g = Math.round(sizes[i]!.kg * GRAMS)
+    const max = Math.floor(sizes[i]!.count / (2 * n))
+    const layer = layers[i]!
+    for (const [w, way] of layers[i + 1]!)
+      for (let k = 0; k <= max; k++) {
+        const at = w + k * g
+        const plates = way.plates + k
+        const prev = layer.get(at)
+        if (!prev || plates < prev.plates || (plates === prev.plates && k < prev.k)) layer.set(at, { plates, k, rest: w })
+      }
   }
-  walk(0, [])
-  return [...best].map(([kg, platesPerSide]) => ({ kg, platesPerSide })).sort((a, b) => a.kg - b.kg)
+  const best = new Map<number, { plates: number; w: number }>()
+  for (const [w, way] of layers[0]!) {
+    const kg = round2(base + (2 * w) / GRAMS)
+    const prev = best.get(kg)
+    if (!prev || way.plates < prev.plates) best.set(kg, { plates: way.plates, w })
+  }
+  const platesFor = (w: number) => {
+    const side: number[] = []
+    sizes.forEach((s, i) => {
+      const way = layers[i]!.get(w)!
+      for (let k = 0; k < way.k; k++) side.push(s.kg)
+      w = way.rest
+    })
+    return side
+  }
+  return [...best].map(([kg, { w }]) => ({ kg, platesPerSide: platesFor(w) })).sort((a, b) => a.kg - b.kg)
 }
 
 /** Whether you can hold a pair: two modular handles, or two of some fixed dumbbell. */

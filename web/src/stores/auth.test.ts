@@ -7,7 +7,10 @@ import { ACTIVE_KEY } from '@/lib/session'
 const ME = { username: 'admin', mustChangePassword: true }
 
 describe('auth store', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
 
   it('refresh loads the user', async () => {
     mockFetch({ status: 200, body: ME })
@@ -57,6 +60,52 @@ describe('auth store', () => {
     auth.me = ME
     await auth.logout()
     expect(auth.me).toBeNull()
+  })
+
+  it('a sign-out that fails (offline, 5xx) signs nobody back in: the next loads retry it first', async () => {
+    mockFetch({ status: 503 })
+    vi.stubGlobal('location', { ...window.location, replace: vi.fn() })
+    await Object.assign(useAuth(), { me: ME }).logout()
+
+    // the next load, still offline: signed out, and the server's session (its cookie) never trusted
+    setActivePinia(createPinia())
+    let calls = mockFetch({ status: 503 })
+    await useAuth().refresh()
+    expect([useAuth().me, useAuth().checked, calls.map((c) => c.url)]).toEqual([null, true, ['/api/auth/logout']])
+
+    // online: the sign-out goes through, still signed out
+    setActivePinia(createPinia())
+    calls = mockFetch({ status: 204 })
+    await useAuth().refresh()
+    expect([useAuth().me, calls.map((c) => c.url)]).toEqual([null, ['/api/auth/logout']])
+
+    // and from then on as usual
+    setActivePinia(createPinia())
+    calls = mockFetch({ status: 200, body: ME })
+    await useAuth().refresh()
+    expect([useAuth().me, calls.map((c) => c.url)]).toEqual([ME, ['/api/auth/me']])
+  })
+
+  it('a pending sign-out ends with a 401 too (the session was gone), or with a new sign-in', async () => {
+    mockFetch({ status: 503 })
+    vi.stubGlobal('location', { ...window.location, replace: vi.fn() })
+    await Object.assign(useAuth(), { me: ME }).logout()
+    setActivePinia(createPinia())
+    mockFetch({ status: 401, body: { error: 'unauthorized' } })
+    await useAuth().refresh()
+    setActivePinia(createPinia())
+    let calls = mockFetch({ status: 200, body: ME })
+    await useAuth().refresh()
+    expect(calls.map((c) => c.url)).toEqual(['/api/auth/me'])
+
+    // failed again, then someone signs in: their session isn't the one to end
+    await useAuth().logout()
+    setActivePinia(createPinia())
+    mockFetch({ status: 200, body: ME })
+    await useAuth().login('admin', 'pw')
+    calls = mockFetch({ status: 200, body: ME })
+    await useAuth().refresh()
+    expect([useAuth().me, calls.map((c) => c.url)]).toEqual([ME, ['/api/auth/me']])
   })
 
   it('logout drops the unfinished workout and starts the app over at /login', async () => {

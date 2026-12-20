@@ -8,7 +8,7 @@ import type { LoggedSet, PlateInventory, Rotations, SessionLog, Workout } from '
 import { useAuth } from './auth'
 import { useLibrary } from './library'
 import { clearAlarm } from '@/lib/rest-alerts'
-import { sessionStore } from '@/lib/demo'
+import { isDemo, sessionStore } from '@/lib/demo'
 
 interface ActiveSession {
   workoutId: string
@@ -50,11 +50,17 @@ export function sessionEnd(a: Pick<ActiveSession, 'startedAt' | 'lastSetAt'>, no
   return Math.max(a.startedAt, end)
 }
 
-/** The saved session in progress, unless another account started it (a shared device, no sign-out). */
+const isRecord = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * The saved session in progress, unless another account started it (a shared device, no sign-out). One that
+ * isn't a session (an older or damaged one: what it has done not a record, its plan not a list) is dropped.
+ */
 function readActive(user: string | undefined): ActiveSession | null {
   try {
     const v = JSON.parse(sessionStore().getItem(ACTIVE_KEY) ?? 'null')
-    if (!(v && typeof v.workoutId === 'string' && typeof v.index === 'number')) return null
+    if (!(v && typeof v.workoutId === 'string' && typeof v.index === 'number' && isRecord(v.done))) return null
+    if (v.plan !== undefined && !Array.isArray(v.plan)) return null
     return v.user && user && v.user !== user ? null : v
   } catch {
     return null
@@ -80,6 +86,16 @@ export const useTraining = defineStore('training', () => {
     (v) => (v ? sessionStore().setItem(ACTIVE_KEY, JSON.stringify(v)) : sessionStore().removeItem(ACTIVE_KEY)),
     { deep: true },
   )
+  // Another tab (the installed app and the browser, say) moved the session on, or ended it: followed here, so
+  // neither writes over the other's progress. (The demo keeps its session in this tab's sessionStorage.)
+  if (typeof window !== 'undefined')
+    window.addEventListener('storage', (e) => {
+      if ((e.key !== ACTIVE_KEY && e.key !== null) || isDemo()) return
+      // ended there, else its session; one this tab can't take (another account's, damaged) is left alone
+      const ended = sessionStore().getItem(ACTIVE_KEY) === null
+      const there = ended ? null : readActive(auth.me?.username)
+      if (ended || there) active.value = there
+    })
 
   const saved = computed(() => (active.value ? lib.workoutById.get(active.value.workoutId) : undefined))
   /**
@@ -223,26 +239,36 @@ export const useTraining = defineStore('training', () => {
       active.value = null
       return null
     }
-    const body = {
-      workoutId: a.workoutId,
-      // used by the server only if the workout is gone
-      workoutKey: workout.value.key,
-      workoutName: workout.value.name,
-      startedAt: a.startedAt,
-      endedAt: sessionEnd(a),
-      entries,
-    }
+    const { key: workoutKey, name: workoutName } = workout.value
     let saved: SessionLog
-    try {
-      const res = await api.post<{ log: SessionLog; rotations: Rotations }>('/logs?advance=true', body)
-      saved = res.log
-      lib.setRotations(res.rotations)
-    } catch (e) {
-      // Already saved by an earlier attempt whose response was lost.
-      if (!(e instanceof ApiError && e.status === 409)) throw e
-      await Promise.all([loadLogs(true), lib.load(true)])
-      active.value = null
-      return logs.value.find((l) => l.startedAt === a.startedAt) ?? null
+    for (let tries = 1; ; tries++) {
+      const body = {
+        workoutId: a.workoutId,
+        // used by the server only if the workout is gone
+        workoutKey,
+        workoutName,
+        startedAt: a.startedAt,
+        endedAt: sessionEnd(a),
+        entries,
+      }
+      try {
+        const res = await api.post<{ log: SessionLog; rotations: Rotations }>('/logs?advance=true', body)
+        saved = res.log
+        lib.setRotations(res.rotations)
+        break
+      } catch (e) {
+        // Another session (another device) was saved with this start: logs are keyed by it, so this one
+        // starts a second later (kept, so a retry of that save is known for what it is).
+        if (e instanceof ApiError && e.code === 'log_exists' && tries < 5) {
+          a.startedAt++
+          continue
+        }
+        // Already saved by an earlier attempt whose response was lost.
+        if (!(e instanceof ApiError && e.status === 409 && e.code === 'conflict')) throw e
+        await Promise.all([loadLogs(true), lib.load(true)])
+        active.value = null
+        return logs.value.find((l) => l.startedAt === a.startedAt) ?? null
+      }
     }
     logEdits++
     logs.value = [saved, ...logs.value.filter((l) => l.id !== saved.id)]

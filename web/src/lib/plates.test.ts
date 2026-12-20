@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dumbbellsUsed, formatKg, hasPair, loadOptions, nearestLoad, pairOptions } from './plates'
+import { buildable, dumbbellsUsed, formatKg, hasPair, loadOptions, nearestLoad, pairOptions } from './plates'
 import type { PlateInventory } from './types'
 
 const domyos: PlateInventory = { handleKg: 1.6, collarsKg: 0.4, dumbbells: 2, plates: [{ kg: 1, count: 8 }, { kg: 2, count: 4 }] }
@@ -24,6 +24,51 @@ describe('loadOptions', () => {
     const inv = { handleKg: 2, collarsKg: 0, dumbbells: 2, plates: [{ kg: 1.25, count: 5 }] }
     expect(loadOptions(inv, 2).map((o) => o.kg)).toEqual([2, 4.5])
     expect(loadOptions({ ...inv, plates: [] }, 2)).toEqual([{ kg: 2, platesPerSide: [] }])
+  })
+})
+
+describe('buildable', () => {
+  /** The exhaustive search it replaced: every count of every size, the fewest plates, first found on ties. */
+  function brute(inv: PlateInventory, n: number) {
+    const sizes = [...inv.plates].sort((a, b) => b.kg - a.kg)
+    const best = new Map<number, number[]>()
+    const walk = (i: number, side: number[]) => {
+      if (i === sizes.length) {
+        const kg = Math.round((inv.handleKg + inv.collarsKg + 2 * side.reduce((s, p) => s + p, 0)) * 100) / 100
+        const prev = best.get(kg)
+        if (!prev || side.length < prev.length) best.set(kg, side)
+        return
+      }
+      for (let k = 0; k <= Math.floor(sizes[i]!.count / (2 * n)); k++) walk(i + 1, [...side, ...Array<number>(k).fill(sizes[i]!.kg)])
+    }
+    walk(0, [])
+    return [...best].map(([kg, platesPerSide]) => ({ kg, platesPerSide })).sort((a, b) => a.kg - b.kg)
+  }
+
+  it('matches the exhaustive search, ties included', () => {
+    const invs: PlateInventory[] = [
+      domyos,
+      { handleKg: 2, collarsKg: 0.5, dumbbells: 2, plates: [{ kg: 5, count: 4 }, { kg: 2.5, count: 4 }, { kg: 2, count: 4 }, { kg: 1.25, count: 4 }, { kg: 0.5, count: 8 }] },
+      // ties: 3 = 3 = 2 + 1, 4 = 3 + 1 = 2 + 2
+      { handleKg: 1, collarsKg: 0, dumbbells: 1, plates: [{ kg: 1, count: 6 }, { kg: 3, count: 4 }, { kg: 2, count: 6 }, { kg: 0.125, count: 4 }] },
+    ]
+    for (const inv of invs) for (const n of [1, 2, 3]) expect(buildable(inv, n)).toEqual(brute(inv, n))
+  })
+
+  it('is quick on a large inventory (it was exponential: seconds)', () => {
+    const inv: PlateInventory = {
+      handleKg: 2, collarsKg: 0.5, dumbbells: 1,
+      plates: [10, 5, 2.5, 2, 1.25, 1, 0.5].map((kg) => ({ kg, count: 20 })),
+    }
+    const big: PlateInventory = { ...inv, plates: [25, 20, 15, 10, 5, 2.5, 2, 1.5, 1.25, 1, 0.75, 0.5].map((kg) => ({ kg, count: 100 })) }
+    const t0 = performance.now()
+    const opts = buildable(inv, 1)
+    expect(performance.now() - t0).toBeLessThan(50)
+    expect(opts.at(-1)!.kg).toBe(2.5 + 2 * 10 * (10 + 5 + 2.5 + 2 + 1.25 + 1 + 0.5))
+    expect(opts.find((o) => o.kg === 22.5)!.platesPerSide).toEqual([10])
+    const t1 = performance.now()
+    expect(buildable(big, 1).at(-1)!.kg).toBe(2.5 + 2 * 50 * 84.5)
+    expect(performance.now() - t1).toBeLessThan(1000)
   })
 })
 

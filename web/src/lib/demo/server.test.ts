@@ -131,6 +131,8 @@ describe('demo backend', () => {
     expect(res.rotations.rotations[0]!.pointer).toBe((r.pointer + 1) % r.order.length)
     expect((await call<SessionLog[]>('GET', '/logs'))[0]!.id).toBe(res.log.id)
     await fails(call('POST', '/logs?advance=true', body), 409, 'conflict')
+    // another session started the same second: not a retry of this one
+    await fails(call('POST', '/logs?advance=true', { ...body, workoutId: r.order.find((w) => w !== due)! }), 409, 'log_exists')
     await call('DELETE', `/logs/${res.log.id}`)
     await fails(call('DELETE', `/logs/${res.log.id}`), 404)
     // not the one due: saved, the rotation stays

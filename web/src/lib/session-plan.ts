@@ -30,6 +30,14 @@ export const restAfterOf = (b: Pick<Block, 'kind' | 'restAfterSec'>) => b.restAf
 
 /** A log has at most 20 rounds per block (API). */
 export const MAX_ROUNDS = 20
+/** A log has at most 64 entries (one per exercise and block) and 600 sets (API `SessionLog::validate`). */
+export const MAX_LOG_ENTRIES = 64
+export const MAX_LOG_SETS = 600
+
+/** The entries and sets a plan's log would have with every step logged. */
+function size(steps: PlanStep[]) {
+  return { entries: new Set(steps.map((s) => `${s.block}:${s.exerciseId}`)).size, sets: steps.length }
+}
 
 /** The saved workout's blocks as a plan (uids from positions, so a plan made twice is the same). */
 export function planOf(blocks: Block[]): PlanBlock[] {
@@ -96,6 +104,8 @@ const clean = <T extends object>(o: T): T =>
 export class PlanEditor {
   private readonly keys: string[]
   private readonly p: Progress
+  /** The last edit was refused because the session couldn't be saved any more (too many exercises or sets). */
+  tooBig = false
 
   constructor(
     private readonly live: Live,
@@ -139,6 +149,7 @@ export class PlanEditor {
   }
 
   private apply(mutate: (plan: PlanBlock[]) => boolean | void): Live | null {
+    this.tooBig = false
     const plan: PlanBlock[] = JSON.parse(JSON.stringify(this.live.plan)) // plain data; may come as reactive proxies
     if (mutate(plan) === false) return null
     const byKey = new Map(Object.entries(this.live.done).map(([i, set]) => [this.keys[Number(i)], set]))
@@ -149,6 +160,10 @@ export class PlanEditor {
       if (set) done[i] = set
     })
     if (steps.map((s) => s.key).join() === this.keys.join()) return null // nothing changed
+    // past what a log can hold, it couldn't be saved: refused, unless it shrinks (a workout already past it)
+    const [was, now] = [size(stepsOf(this.live.plan)), size(steps)]
+    this.tooBig = (now.entries > MAX_LOG_ENTRIES && now.entries > was.entries) || (now.sets > MAX_LOG_SETS && now.sets > was.sets)
+    if (this.tooBig) return null
     const index = steps.findIndex((_, i) => !done[i])
     if (index === -1) return null // nothing left to do
     return { plan: plan.filter((b) => b.items.length), done, index }
@@ -207,6 +222,7 @@ export class PlanEditor {
 
   /** Sets a block's rounds (never below a logged round). */
   setRounds(bi: number, rounds: number): Live | null {
+    this.tooBig = false
     const b = this.live.plan[bi]
     if (!b || rounds === b.rounds || rounds < this.minRounds(bi) || rounds > MAX_ROUNDS) return null
     return this.apply((plan) => void (plan[bi]!.rounds = rounds))
@@ -214,6 +230,7 @@ export class PlanEditor {
 
   /** Moves an exercise past its open neighbour in the block (the order of the rounds still to do). */
   move(bi: number, uid: string, dir: -1 | 1): Live | null {
+    this.tooBig = false
     const open = this.open(bi)
     const at = open.findIndex((o) => o.item.uid === uid)
     const other = open[at + dir]
@@ -227,6 +244,7 @@ export class PlanEditor {
 
   /** Moves a block not started yet past a neighbour that isn't started either. */
   moveBlock(bi: number, dir: -1 | 1): Live | null {
+    this.tooBig = false
     const to = bi + dir
     if (this.started(bi) || this.started(to) || this.finished(to) || to < 0 || to >= this.live.plan.length) return null
     return this.apply((plan) => {

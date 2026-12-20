@@ -129,6 +129,25 @@ describe('UserMenu', () => {
     void router
   })
 
+  it('asks before signing out over a workout in progress; cancelling keeps it', async () => {
+    const { dialog } = await mountMenu()
+    useTraining().active = { workoutId: 'a', startedAt: 1, index: 0, done: {}, restUntil: null, restTotal: 0 }
+    const calls = mockFetch({ status: 204 })
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, replace })
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    await click(buttonWith(dialog()!, 'Sign out'))
+    expect(ask).toHaveBeenCalledWith('You have a workout in progress: signing out discards it.')
+    expect([calls.length, replace.mock.calls.length, useAuth().me?.username]).toEqual([0, 0, 'sam'])
+    expect(useTraining().active?.workoutId).toBe('a')
+
+    ask.mockReturnValue(true)
+    await click(buttonWith(dialog()!, 'Sign out'))
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/login'))
+    expect(calls.some((c) => c.url.includes('/auth/logout'))).toBe(true)
+  })
+
   it('shows Users to admins only, and opens it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     const plain = await mountMenu()

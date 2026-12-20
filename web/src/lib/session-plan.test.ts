@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PlanEditor, planOf, stepsOf, type Live } from './session-plan'
+import { MAX_LOG_ENTRIES, MAX_LOG_SETS, PlanEditor, planOf, stepsOf, type Live } from './session-plan'
 import { block, exercise } from '@/__tests__/fixtures'
 import type { Block, LoggedSet } from './types'
 
@@ -184,5 +184,38 @@ describe('session plan', () => {
     const swapped = editor(l).swap(1, uid(l, 1, 'a'), exercise('c'))!
     const back = editor(swapped).swap(1, swapped.plan[1]!.items.find((i) => i.exerciseId === 'c')!.uid, exercise('a'))!
     expect(view(back)).toBe('bike1✓ a1✓ b1✓ ▶a2 b2 a3 b3 p1 p2 f1')
+  })
+})
+
+describe('a session the API can still save', () => {
+  const ids = (p: string, n: number) => Array.from({ length: n }, (_, i) => `${p}${i}`)
+
+  it(`refuses an edit past ${MAX_LOG_SETS} sets`, () => {
+    const full = (k: number) => Array.from({ length: k }, (_, b) => block(ids(`x${b}-`, 8), { rounds: 20 }))
+    let l = live(1, full(3)) // 480 sets
+    l = editor(l).addBlock(exercise('c'))!
+    l = editor(l).setRounds(3, 20)!
+    for (const id of ['d', 'e', 'f', 'g', 'h']) l = editor(l).add(3, exercise(id))!
+    expect(stepsOf(l.plan)).toHaveLength(MAX_LOG_SETS)
+    const e = editor(l)
+    expect([e.tooBig, e.add(3, exercise('i')), e.tooBig]).toEqual([false, null, true])
+    const e2 = editor(editor(l).setRounds(3, 19)!)
+    expect(e2.setRounds(0, 20)).toBeNull() // already 20: nothing to change, not too big
+    expect(e2.tooBig).toBe(false)
+
+    // a workout already past it: what makes it smaller still goes, nothing makes it bigger
+    const over = live(1, full(4))
+    expect(editor(over).addBlock(exercise('c'))).toBeNull()
+    expect(editor(over).removeBlock(3)).not.toBeNull()
+  })
+
+  it(`refuses an edit past ${MAX_LOG_ENTRIES} exercises (one per block)`, () => {
+    const l = live(1, ids('x', MAX_LOG_ENTRIES).map((id) => block([id], { rounds: 2 })))
+    const e = editor(l)
+    expect(e.addBlock(exercise('c'))).toBeNull()
+    expect(e.tooBig).toBe(true)
+    // a swap after a logged round is one more entry too
+    expect(editor(l).swap(0, uid(l, 0, 'x0'), exercise('c'))).toBeNull()
+    expect(editor(l).swap(1, uid(l, 1, 'x1'), exercise('c'))).not.toBeNull() // nothing logged: replaced
   })
 })

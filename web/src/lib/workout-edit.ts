@@ -112,7 +112,9 @@ export function cloneWorkout(w: Workout): Workout {
 export function duplicateInput(w: Workout, existingKeys: string[]) {
   const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = cloneWorkout(w)
   let key = rest.key
-  for (let n = 2; existingKeys.includes(key); n++) key = `${rest.key.slice(0, 2)}${n}`
+  // a key is 1 to 3 characters (API): the number takes the place of the last letters
+  const chars = [...rest.key]
+  for (let n = 2; existingKeys.includes(key); n++) key = `${chars.slice(0, Math.max(0, 3 - String(n).length)).join('')}${n}`
   return { ...rest, key, name: t('workout.copyName', { name: rest.name }) }
 }
 

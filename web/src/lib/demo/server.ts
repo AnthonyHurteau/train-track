@@ -483,7 +483,9 @@ on('POST', '/logs', (s, _, body, q) => {
   if (utf8(b) > MAX_LOG_BYTES) throw badRequest('this log is too large', 'log_large')
   const id = String(b.startedAt).padStart(12, '0')
   // (the server moves the rotation on at a retry if the first attempt didn't: here both are one step)
-  if (s.logs.some((l) => l.id === id)) throw new ApiError(409, 'conflict', 'already exists')
+  const there = s.logs.find((l) => l.id === id)
+  // a retry of this one, or another session started the same second
+  if (there) throw there.workoutId === w.id ? new ApiError(409, 'conflict', 'already exists') : new ApiError(409, 'log_exists', 'another session was saved with the same start')
   const log: SessionLog = { id, workoutId: w.id, workoutKey: w.key, workoutName: w.name, startedAt: b.startedAt, endedAt: b.endedAt, entries: b.entries }
   s.logs = [...s.logs, log].sort((x, y) => y.startedAt - x.startedAt)
   const r = s.rotations.rotations.find((x) => x.id === s.rotations.active)

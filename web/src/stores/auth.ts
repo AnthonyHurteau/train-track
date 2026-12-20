@@ -30,6 +30,15 @@ const remember = (m: Me | null) => {
   else localStorage.removeItem(ME_KEY)
 }
 
+/**
+ * A sign-out the server never got (offline, the API failing): its session (an HttpOnly cookie, only the server
+ * can end it) still stands, and would sign the account back in at the next load (a shared device). Until a
+ * sign-out goes through, each load sends it again and trusts nobody.
+ */
+const SIGNED_OUT_KEY = 'tt-signed-out'
+
+const signedOut = () => localStorage.removeItem(SIGNED_OUT_KEY)
+
 export const useAuth = defineStore('auth', () => {
   const me = ref<Me | null>(null)
   const checked = ref(false)
@@ -39,6 +48,13 @@ export const useAuth = defineStore('auth', () => {
    * user last seen here, so a workout in progress can go on (the server still checks every call).
    */
   async function refresh() {
+    if (!isDemo() && localStorage.getItem(SIGNED_OUT_KEY)) {
+      // ended now (a 401: it already was), else signed out here all the same, and asked again next load
+      await api.post('/auth/logout').then(signedOut, (e) => (e instanceof ApiError && e.status === 401 ? signedOut() : undefined))
+      me.value = null
+      checked.value = true
+      return
+    }
     try {
       me.value = await api.get<Me>('/auth/me')
       remember(me.value)
@@ -57,6 +73,7 @@ export const useAuth = defineStore('auth', () => {
 
   async function login(username: string, password: string) {
     me.value = await api.post<Me>('/auth/login', { username, password })
+    signedOut() // a new session: not the one to end
     remember(me.value)
   }
 
@@ -77,7 +94,8 @@ export const useAuth = defineStore('auth', () => {
     await clearAlarm()
     await flushGoal().catch(() => {}) // a goal step just made, saved before the session ends
     await forgetDevice().catch(() => {})
-    await api.post('/auth/logout').catch(() => {})
+    // failed (offline, 5xx): the server's session stands, ended at the next load (`refresh`); not in the demo
+    await api.post('/auth/logout').then(signedOut, () => void (demo || localStorage.setItem(SIGNED_OUT_KEY, '1')))
     me.value = null
     remember(null)
     // leaving the demo: only its own data goes (here too, in case its backend couldn't load); a real
