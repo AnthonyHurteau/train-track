@@ -110,14 +110,14 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   DynamoDB conformance empty-prefix cases back). `pnpm test` green. Batches 1, 2, 4 each had a reviewer; the
   reconcile commit didn't (small, tested; review if wanted).
 - Batch 3 merged too (`ad47391`: G1–G6, G8; G7 kept as is, the user's call; reviewed, axe clean 44 screens).
-  **Not yet run after the last merge: `pnpm test` on main** — run it first (each batch was green alone).
+  `pnpm test` green on main after all merges (session 24).
   Ask the user: French `workout.inSession` ("Cette séance est en cours : terminez-la ou abandonnez-la d’abord.").
 - **Before the next push (I2), the user:** (1) `gh api -X PUT repos/AnthonyHurteau/train-track/actions/oidc/customization/sub
   -F use_default=false -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' -f 'include_claim_keys[]=job_workflow_ref'`,
   (2) `pnpm --filter infra deploy:github`, (3) push and watch the deploy: `AssumeRoleWithWebIdentity` failing = the
   subject's form is off (names vs ids in `job_workflow_ref`; the stack's `workflow` prop in `infra/bin/github.ts`);
   undo = `use_default=true` + redeploy. CI now runs DynamoDB Local: its first real run of `DynamoStore`.
-- Open, minor: `.pnpm-store/` appeared untracked (gitignore it); an old auto-delete log group without retention
+- Open, minor: an old auto-delete log group without retention
   (delete by hand); account delete reads whole items to get keys (a `pk, sk` projection would be cheaper);
   `logs_within` costs ~2 queries per chunk (`query_last`'s inclusive BETWEEN); the API is now `log_exists` 409 for
   another log in the same second (web retries a second later).
