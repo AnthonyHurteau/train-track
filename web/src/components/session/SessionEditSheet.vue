@@ -10,7 +10,7 @@ import ExercisePicker from '@/components/editor/ExercisePicker.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, formatTarget } from '@/lib/format'
-import { itemsInRound, MAX_ROUNDS, type PlanBlock } from '@/lib/session-plan'
+import { itemsInRound, MAX_LOG_ENTRIES, MAX_LOG_SETS, MAX_ROUNDS, type PlanBlock } from '@/lib/session-plan'
 import { buzz } from '@/lib/haptics'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
 import type { Exercise } from '@/lib/types'
@@ -40,7 +40,8 @@ const blocks = computed(() =>
 const currentUid = computed(() => t.step?.uid)
 
 function apply(ok: boolean, why = '') {
-  notice.value = ok ? '' : why
+  // refused because the session couldn't be saved any more: that says why, whatever the edit
+  notice.value = ok ? '' : t.editor?.tooBig ? tr('edit.tooBig', { entries: MAX_LOG_ENTRIES, sets: MAX_LOG_SETS }) : why
   if (ok) buzz(10)
 }
 const last = () => tr('edit.nothingLeft')

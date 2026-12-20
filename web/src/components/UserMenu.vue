@@ -109,7 +109,9 @@ const tryDemo = () => then(() => startDemo())
 /** The demo with no history: how the app looks to a new account (its empty states). */
 const tryEmptyDemo = () => then(() => startDemo({ empty: true }))
 
+/** Signing out (or leaving the demo) drops the workout in progress (it could be saved into the next account): asked first. */
 async function logout() {
+  if (training.active && !window.confirm(t(demo ? 'settings.leaveDemoDiscards' : 'settings.signOutDiscards'))) return
   open.value = false
   await auth.logout() // reloads the app at /login
 }

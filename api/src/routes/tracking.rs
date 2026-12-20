@@ -91,7 +91,7 @@ async fn create_log(
     let same = saved || tracking.log(&log.id).await?.is_some_and(|l| l.workout_id == log.workout_id);
     let rotations = if q.advance && same { lib.advance_for_log(&log.workout_id, log.started_at).await? } else { lib.rotations().await? };
     if !saved {
-        return Err(ApiError::Conflict);
+        return Err(if same { ApiError::Conflict } else { ApiError::LogExists });
     }
     // `rotation` (the active one) for a page loaded before there could be several, still open over a deploy.
     let rotation = rotations.active().map(|r| json!({ "order": r.order, "pointer": r.pointer }));

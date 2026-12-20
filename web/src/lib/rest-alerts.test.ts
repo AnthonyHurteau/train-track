@@ -167,3 +167,22 @@ describe('the device subscription', () => {
     expect(fresh.alertsOn.value).toBe(true)
   })
 })
+
+describe('clearAlarm', () => {
+  afterEach(() => {
+    localStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  it('right after a reload (alerts not known yet), clears the alarm on a device subscribed before', async () => {
+    const { clearAlarm, alertsOn } = await import('./rest-alerts')
+    alertsOn.value = false
+    let calls = mockFetch({ status: 204 })
+    await clearAlarm()
+    expect(calls).toEqual([]) // never subscribed here: no alarm to clear
+    localStorage.setItem('tt.push-user', 'ana')
+    calls = mockFetch({ status: 204 })
+    await clearAlarm()
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE /api/push/alarm'])
+  })
+})

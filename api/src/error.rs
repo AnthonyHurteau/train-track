@@ -18,6 +18,9 @@ pub enum ApiError {
     BadRequest(Msg),
     #[error("conflict")]
     Conflict,
+    /// Another session's log has this one's start (the same second): not a retry of this one.
+    #[error("another session was saved with the same start")]
+    LogExists,
     /// A save made from an older version than the stored one (another device saved in between).
     #[error("changed on another device since you opened it")]
     Stale,
@@ -57,6 +60,7 @@ impl IntoResponse for ApiError {
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.to_string()),
             ApiError::Conflict => (StatusCode::CONFLICT, "conflict", self.to_string()),
+            ApiError::LogExists => (StatusCode::CONFLICT, "log_exists", self.to_string()),
             ApiError::Stale => (StatusCode::CONFLICT, "stale", self.to_string()),
             ApiError::Disabled => (StatusCode::FORBIDDEN, "account_disabled", self.to_string()),
             ApiError::PasswordChangeRequired => (StatusCode::FORBIDDEN, "password_change_required", self.to_string()),

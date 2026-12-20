@@ -153,8 +153,8 @@ async fn a_retry_moves_the_rotation_on_if_the_first_attempt_didnt() {
     h.state.store.put(item, PutMode::CreateOnly).await.unwrap();
     assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 0);
 
-    let (s, _) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
-    assert_eq!(s, StatusCode::CONFLICT, "still the same log");
+    let (s, v) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
+    assert_eq!((s, v["error"].as_str()), (StatusCode::CONFLICT, Some("conflict")), "still the same log");
     assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 1, "moved on now");
     let (s, _) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
     assert_eq!(s, StatusCode::CONFLICT);
@@ -170,7 +170,9 @@ async fn another_session_started_the_same_second_doesnt_move_the_rotation() {
     let t = now() - 4000;
     // "c" is saved first (off rotation: no move); then "a", due, from another device, same second: 409
     assert_eq!(h.send(Method::POST, "/api/logs?advance=true", session("c", t)).await.0, StatusCode::CREATED);
-    assert_eq!(h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await.0, StatusCode::CONFLICT);
+    let (s, v) = h.send(Method::POST, "/api/logs?advance=true", session("a", t)).await;
+    // not "already saved" (a retry): the client keeps this session and saves it under another second
+    assert_eq!((s, v["error"].as_str()), (StatusCode::CONFLICT, Some("log_exists")), "{v}");
     assert_eq!(h.get("/api/rotations").await.1["rotations"][0]["pointer"], 0, "\"a\" was never saved");
 }
 
