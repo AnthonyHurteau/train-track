@@ -102,29 +102,24 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-20, session 23)
+## Status (updated 2026-12-20, session 24)
 
-**Handoff, end of session 23 (REVIEW-2 batches, run in parallel worktrees):**
-- Committed on main, not pushed: batch 1 `caf3a4c` (F1–F3, H1, H3), batch 2 merged (F4–F7, H7), batch 4 merged
-  (H2, H4–H6, I2–I5), reconcile `91c8524` (web 600-set cap only, demo server-set fields as H1, Strict 413,
-  DynamoDB conformance empty-prefix cases back). `pnpm test` green. Batches 1, 2, 4 each had a reviewer; the
-  reconcile commit didn't (small, tested; review if wanted).
-- Batch 3 merged too (`ad47391`: G1–G6, G8; G7 kept as is, the user's call; reviewed, axe clean 44 screens).
-  `pnpm test` green on main after all merges (session 24).
-  Ask the user: French `workout.inSession` ("Cette séance est en cours : terminez-la ou abandonnez-la d’abord.").
-- **Before the next push (I2), the user:** (1) `gh api -X PUT repos/AnthonyHurteau/train-track/actions/oidc/customization/sub
-  -F use_default=false -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' -f 'include_claim_keys[]=job_workflow_ref'`,
-  (2) `pnpm --filter infra deploy:github`, (3) push and watch the deploy: `AssumeRoleWithWebIdentity` failing = the
-  subject's form is off (names vs ids in `job_workflow_ref`; the stack's `workflow` prop in `infra/bin/github.ts`);
-  undo = `use_default=true` + redeploy. CI now runs DynamoDB Local: its first real run of `DynamoStore`.
-- Open, minor: an old auto-delete log group without retention
-  (delete by hand); account delete reads whole items to get keys (a `pk, sk` projection would be cheaper);
-  `logs_within` costs ~2 queries per chunk (`query_last`'s inclusive BETWEEN); the API is now `log_exists` 409 for
-  another log in the same second (web retries a second later).
-- Phase 5 designed with the user (session 24): **`PHASE5.md`** (decisions D1–D13, build order). I1 settled there
-  (Lambda@Edge). Next: its build order, step 1 (keys).
-- Session 24: CI's first DynamoDB Local run caught every conditional update failing (`((…))` refused), fixed `2ac94a9`.
-
+**Handoff, end of session 24:**
+- Pushed up to `9c889e6` (REVIEW-2 batches 1–4 + reconcile, the DynamoDB fix, the phase-5 design). The user set the
+  OIDC subject customization and redeployed `TrainTrackGitHub` before the push. **First: check that deploy run**
+  (`gh run list`; in the sandbox `gh` fails TLS: ask the user to run `! gh run watch`, or a subagent with the
+  sandbox off if the user allows it). It's the first run where (1) CI's DynamoDB Local conformance passes the
+  `((…))` fix (`2ac94a9`: every conditional update failed against DynamoDB; the previous run stopped there) and
+  (2) the deploy job assumes the role with the custom subject (I2). `AssumeRoleWithWebIdentity` failing = the
+  subject's form; undo = `gh api -X PUT repos/AnthonyHurteau/train-track/actions/oidc/customization/sub -F
+  use_default=true` + `pnpm --filter infra deploy:github` (the user's AWS credentials).
+- A Dependabot PR ("Bump the actions group with 5 updates") has a red CI: not looked at.
+- **Next: phase 5, by `PHASE5.md`** (all decisions D1–D13 made with the user; build order in section 4).
+  Start with step 1: API keys (model, routes, Settings → Assistant keys, demo twin, tests), then a reviewer.
+  The user OK'd writing `.claude/skills/` (for `/promote-exercise`, step 5b): sandbox-denied, write it outside.
+- Open, minor: an old auto-delete log group without retention (delete by hand); account delete reads whole
+  items to get keys (a `pk, sk` projection would be cheaper); `logs_within` ~2 queries per chunk.
+- French `workout.inSession` checked with the user: "abandonner" matches the Discard button. OK as is.
 
 **Start of next session (handoff, end of session 21, a short one):**
 0. Deploy of session 19 went green. Sessions 20–21's commits (up to `1712b73`) were not pushed at the end of
