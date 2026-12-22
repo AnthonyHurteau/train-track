@@ -258,6 +258,28 @@ describe('SessionView', () => {
     }
   })
 
+  it('a timed dumbbell set logs its weight, and starts from it next time; a timed bodyweight one has none', async () => {
+    const hold = block(['press', 'push'], { rounds: 1, restSec: 0 })
+    hold.items = [{ exerciseId: 'press', durationSec: 40 }, { exerciseId: 'push', durationSec: 40 }]
+    const first = await mountSession([hold])
+    expect(first.wrapper.findComponent(TimedSet).exists()).toBe(true)
+    await first.wrapper.find('[role="radio"][aria-label="6 kg"]').trigger('click')
+    await button(first.wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    const set = { ...first.t.active!.done[0]! }
+    expect(set).toMatchObject({ durationSec: 40, weightKg: 6, platesPerSide: [2] })
+    expect(set.reps).toBeUndefined()
+    expect(first.wrapper.find('h1').text()).toBe('Push-ups')
+    expect(first.wrapper.find('[role="radiogroup"][aria-label="Weight"]').exists()).toBe(false)
+    first.wrapper.unmount()
+
+    const log = { ...LAST, id: '2', startedAt: 3, endedAt: 4, entries: [{ exerciseId: 'press', block: 0, sets: [set] }] }
+    const again = await mountSession([hold], { fetch: (url) => (url.includes('/logs') ? [log] : INV) })
+    expect(again.wrapper.text()).toContain('Last time: 6 kg × 0:40')
+    await button(again.wrapper, 'Log set').trigger('click')
+    expect(again.t.active!.done[0]).toEqual(set)
+  })
+
   it('shows the next exercise of the superset, and the whole session in a sheet', async () => {
     const { wrapper } = await mountSession()
     const next = wrapper.find('button[data-next]')

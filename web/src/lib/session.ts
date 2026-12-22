@@ -107,15 +107,26 @@ export function prefill(logs: SessionLog[], workoutId: string, exerciseId: strin
   return find(true) ?? find(false)
 }
 
+/** The weight of the last set of an exercise logged with one, in any workout (the same round if it can). */
+function lastLoad(logs: SessionLog[], exerciseId: string, round: number): Pick<LoggedSet, 'weightKg' | 'platesPerSide' | 'fixed'> {
+  for (const l of logs) {
+    const s = pick(l.entries.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets).filter((x) => x.weightKg !== undefined), round)
+    if (s) return { weightKg: s.weightKg, platesPerSide: s.platesPerSide, fixed: s.fixed }
+  }
+  return {}
+}
+
 /**
  * What the set at `index` starts from: last time's same round (`prefill`), unless this exercise's previous set
  * in this session went another way: with another weight than last time's (the new one carries on to the next
- * rounds), or with no last time at all.
+ * rounds), or with no last time at all. Last time without a weight (timed sets didn't log one before): the last
+ * one it was done with.
  */
 export function startFrom(steps: Step[], done: Record<number, LoggedSet>, index: number, logs: SessionLog[], workoutId: string): LoggedSet | undefined {
   const step = steps[index]
   if (!step) return undefined
-  const last = prefill(logs, workoutId, step.exerciseId, step.round, step.block)
+  let last = prefill(logs, workoutId, step.exerciseId, step.round, step.block)
+  if (last && last.weightKg === undefined) last = { ...last, ...lastLoad(logs, step.exerciseId, step.round) }
   for (let i = index - 1; i >= 0; i--) {
     const s = steps[i]!
     const today = done[i]

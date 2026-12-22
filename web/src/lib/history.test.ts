@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  byDay, dayKey, exerciseSeries, metricFor, metricsFor, mondayOf, monthGrid, newRecords, personalRecords, progressRows, spanText, trendOf, trendText,
+  byDay, chartable, dayKey, exerciseSeries, metricFor, metricsFor, mondayOf, monthGrid, newRecords, personalRecords, progressRows, spanText, trendOf, trendText,
   weeklyVolume, weekStreak, daysThisWeek,
 } from './history'
 import type { LoggedSet, SessionLog } from './types'
@@ -25,7 +25,26 @@ describe('series and records', () => {
     expect(metricFor({ tracking: 'time', equipment: 'bodyweight' })).toBe('time')
     expect(metricsFor({ tracking: 'reps', equipment: 'dumbbell' })).toEqual(['weight', 'reps', 'volume'])
     expect(metricsFor({ tracking: 'reps', equipment: 'bodyweight' })).toEqual(['reps'])
-    expect(metricsFor({ tracking: 'time', equipment: 'dumbbell' })).toEqual(['time'])
+    expect(metricsFor({ tracking: 'time', equipment: 'dumbbell' })).toEqual(['time', 'weight'])
+    expect(metricsFor({ tracking: 'time', equipment: 'bodyweight' })).toEqual(['time'])
+  })
+
+  it('timed sets with and without a weight: no 0 kg point, no record for the first weight, charts with data only', () => {
+    const old = log('1', at(2026, 11, 3), [{ durationSec: 45 }])
+    const now = log('2', at(2026, 11, 8), [{ durationSec: 45, weightKg: 14 }, { durationSec: 45, weightKg: 20 }])
+    const more = log('3', at(2026, 11, 10), [{ durationSec: 45, weightKg: 22 }])
+    const hold = { id: 'x', tracking: 'time', equipment: 'dumbbell' } as const
+    expect(exerciseSeries([now, old], 'x', 'weight').map((p) => p.value)).toEqual([20])
+    expect(exerciseSeries([now, old], 'x', 'time').map((p) => p.set.weightKg)).toEqual([undefined, 20])
+    expect(newRecords([now, old], now)).toEqual([])
+    expect(newRecords([more, now, old], more)).toEqual([{ exerciseId: 'x', kinds: ['weight'] }])
+    expect(chartable([old], hold)).toEqual(['time'])
+    expect(chartable([now, old], hold)).toEqual(['time', 'weight'])
+    expect(chartable([old], { ...hold, tracking: 'reps' })).toEqual(['time'])
+    expect(chartable([], hold)).toEqual(['time', 'weight'])
+    // only done without a weight: still in the progress list, by its time
+    expect(progressRows([old], [{ ...hold, tracking: 'reps' }]).map((r) => r.metric)).toEqual(['time'])
+    expect(chartable(logs, { ...hold, tracking: 'reps' })).toEqual(['weight', 'reps', 'volume'])
   })
 
   it('volume: the session total, labelled by its heaviest set', () => {

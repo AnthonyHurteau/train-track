@@ -77,7 +77,7 @@ const block = computed(() => (step.value ? t.plan[step.value.block] : undefined)
 /** The exercises of this round of the block (an exercise added or dropped on the go changes them). */
 const round = computed(() => (block.value && step.value ? itemsInRound(block.value, step.value.round) : []))
 const timed = computed(() => exercise.value?.tracking === 'time' || step.value?.target.durationSec !== undefined)
-const weighted = computed(() => exercise.value?.equipment === 'dumbbell' && !timed.value)
+const weighted = computed(() => exercise.value?.equipment === 'dumbbell')
 const last = computed(() =>
   step.value && t.active ? prefill(t.logs, t.active.workoutId, step.value.exerciseId, step.value.round, step.value.block) : undefined,
 )
@@ -506,10 +506,8 @@ function close() {
                   </div>
                   <div class="space-y-3" :class="(lastText || hint) && 'pt-2'">
                     <TimedSet v-if="timed" ref="timer" :duration-sec="seconds || 30" :per-side="exercise.perSide" @done="timedDone" />
-                    <template v-else>
-                      <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" v-model:fixed="fixed" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
-                      <Stepper v-model="reps" :label="exercise.perSide ? tr('session.repsPerSide') : tr('session.reps')" :min="0" :max="200" />
-                    </template>
+                    <WeightPicker v-if="weighted && t.inventory" v-model:weight="weight" v-model:plates="plates" v-model:fixed="fixed" :inventory="t.inventory" :bells="dumbbellsUsed(exercise)" @edit-plates="platesOpen = true" />
+                    <Stepper v-if="!timed" v-model="reps" :label="exercise.perSide ? tr('session.repsPerSide') : tr('session.reps')" :min="0" :max="200" />
                     <DifficultySlider v-model="difficulty" />
                   </div>
                 </div>

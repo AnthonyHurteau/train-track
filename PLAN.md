@@ -105,16 +105,15 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 ## Status (updated 2026-12-21, session 25)
 
 **Handoff, session 25 (before phase 5):**
-- **Deploy still red** (run 50678191086, `9c889e6`): tests and DynamoDB Local pass now; the role refuses the token
-  (`AssumeRoleWithWebIdentity`). GitHub's setting is right (`repo`, `context`, `job_workflow_ref`, immutable prefix).
-  Not known: the exact `sub` GitHub sends (its docs don't say if `job_workflow_ref` carries the @ids) and what the
-  deployed role trusts. The user reads both (CloudTrail's `userName` of the refused call; `iam get-role`), then fix
-  `deploySubject` to match + `deploy:github`. Nothing after "French, part 3d" (2026-12-19) is live until then.
+- **Deploy role fixed**: the tightened trust (`b692613`) had never reached the AWS account (`deploy:github` stops
+  without a TTY to approve; the user's default profile is another account). Run it as
+  `AWS_PROFILE=train-track pnpm --filter infra deploy:github`. CloudTrail confirms `deploySubject`'s form is what
+  GitHub sends. First deploy since "French, part 3d" (2026-12-19): run 50951900689, check it went green.
 - Dependabot PR #1: red only because its base predated `2ac94a9`; rebase asked. Its deploy.yml bumps
   (configure-aws-credentials v6, setup-python v7) are not exercised by the PR's CI: merge once a deploy is green.
 - Sets start from last time's difficulty too (was always 3); a weight changed in a round carries on to the next
-  rounds of the session (`startFrom`, `lib/session.ts`). Weight isn't recorded for timed dumbbell sets (farmer
-  hold, the full-body circuit): never was, not decided.
+  rounds of the session (`startFrom`, `lib/session.ts`).
+- Timed dumbbell sets (farmer hold, the circuit) log a weight too: the picker sits under the timer.
 - `Store::query_keys` (account delete); a bounded `query_last` page takes one query, not two.
 - **Next: phase 5, by `PHASE5.md`** (all decisions D1–D13 made with the user; build order in section 4).
   Start with step 1: API keys (model, routes, Settings → Assistant keys, demo twin, tests), then a reviewer.

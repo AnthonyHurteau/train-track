@@ -119,6 +119,12 @@ describe('startFrom', () => {
   it('without history, starts from the round before', () => {
     expect(startFrom(steps, { 1: { round: 1, reps: 11, weightKg: 6, difficulty: 2 } }, 3, [], 'w')).toMatchObject({ weightKg: 6, reps: 11, difficulty: 2 })
   })
+  it('last time without a weight: the last one it was done with, in any workout', () => {
+    const timed = log('3', 'w', [])
+    timed.entries = [{ exerciseId: 'a', block: 1, sets: [{ round: 1, durationSec: 40, difficulty: 4 }] }]
+    expect(startFrom(steps, {}, 1, [timed, log('2', 'other', [['a', 1, 14]])], 'w')).toMatchObject({ durationSec: 40, difficulty: 4, weightKg: 14 })
+    expect(startFrom(steps, {}, 1, [timed], 'w')!.weightKg).toBeUndefined()
+  })
   it('ignores a skipped round and other exercises', () => {
     expect(startFrom(steps, { 1: { round: 1, skipped: true }, 2: { round: 1, weightKg: 30 } }, 3, logs, 'w')!.weightKg).toBe(9)
     expect(startFrom(steps, { 1: { round: 1, skipped: true } }, 3, [], 'w')).toBeUndefined()

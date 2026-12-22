@@ -22,18 +22,29 @@ export function metricFor(ex: Pick<Exercise, 'tracking' | 'equipment'>): Metric 
 
 /** What the exercise page can switch between; the first is `metricFor`. */
 export function metricsFor(ex: Pick<Exercise, 'tracking' | 'equipment'>): Metric[] {
-  if (ex.tracking === 'time') return ['time']
+  if (ex.tracking === 'time') return ex.equipment === 'dumbbell' ? ['time', 'weight'] : ['time']
   return ex.equipment === 'dumbbell' ? ['weight', 'reps', 'volume'] : ['reps']
+}
+
+/**
+ * `metricsFor` with something logged to chart: a hold without weights has no weight chart, a dumbbell exercise
+ * only done for time charts its time. Nothing logged at all: `metricsFor`.
+ */
+export function chartable(logs: SessionLog[], ex: Pick<Exercise, 'id' | 'tracking' | 'equipment'>): Metric[] {
+  const all = metricsFor(ex)
+  const has = (m: Metric) => exerciseSeries(logs, ex.id, m).some((p) => p.value > 0)
+  const some = all.filter(has)
+  return some.length ? some : has('time') ? ['time'] : all
 }
 
 function setsOf(log: SessionLog, exerciseId: string): LoggedSet[] {
   return log.entries.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets).filter((s) => !s.skipped)
 }
 
-/** Heaviest, then most reps; for reps: most reps; for time: longest. */
+/** Heaviest, then most reps; for reps: most reps; for time: longest, then heaviest. */
 function best(sets: LoggedSet[], metric: Metric): LoggedSet | undefined {
   const key = (s: LoggedSet) =>
-    metric === 'weight' || metric === 'volume' ? [s.weightKg ?? 0, s.reps ?? 0] : metric === 'reps' ? [s.reps ?? 0, s.weightKg ?? 0] : [s.durationSec ?? 0, 0]
+    metric === 'weight' || metric === 'volume' ? [s.weightKg ?? 0, s.reps ?? 0] : metric === 'reps' ? [s.reps ?? 0, s.weightKg ?? 0] : [s.durationSec ?? 0, s.weightKg ?? 0]
   return [...sets].sort((a, b) => {
     const [a0, a1] = key(a)
     const [b0, b1] = key(b)
@@ -48,7 +59,8 @@ const volumeOf = (sets: LoggedSet[]) => Math.round(sets.reduce((v, s) => v + (s.
 export function exerciseSeries(logs: SessionLog[], exerciseId: string, metric: Metric): Point[] {
   const pts: Point[] = []
   for (const l of logs) {
-    const sets = setsOf(l, exerciseId)
+    // a set logged without a weight (timed ones didn't have it before) isn't one of 0 kg
+    const sets = setsOf(l, exerciseId).filter((s) => metric !== 'weight' || s.weightKg !== undefined)
     const b = best(sets, metric)
     if (b) pts.push({ t: l.startedAt, value: metric === 'volume' ? volumeOf(sets) : valueOf(b, metric), set: b, logId: l.id })
   }
@@ -101,7 +113,9 @@ export function newRecords(logs: SessionLog[], log: SessionLog): { exerciseId: s
     const now = personalRecords([log], id)
     const beats = (r: Record) => {
       const p = prev.find((x) => x.kind === r.kind)
-      if (!p || r.value > p.value) return true
+      // the first weight ever logged beats nothing
+      if (!p) return r.kind !== 'weight'
+      if (r.value > p.value) return true
       // Tying "Most reps" at a heavier weight takes the record too.
       return r.kind === 'reps' && r.value === p.value && (r.set?.weightKg ?? 0) > (p.set?.weightKg ?? 0)
     }
@@ -215,7 +229,7 @@ interface ExerciseProgressRow {
 export function progressRows(logs: SessionLog[], exercises: Pick<Exercise, 'id' | 'tracking' | 'equipment'>[]): ExerciseProgressRow[] {
   const rows: ExerciseProgressRow[] = []
   for (const ex of exercises) {
-    const metric = metricFor(ex)
+    const metric = chartable(logs, ex)[0]!
     const series = exerciseSeries(logs, ex.id, metric)
     if (!series.length) continue
     rows.push({ exerciseId: ex.id, metric, series, trend: trendOf(series), lastT: series.at(-1)!.t })

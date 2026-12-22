@@ -9,7 +9,7 @@ import { Minus, TrendingDown, TrendingUp, Trophy } from 'lucide-vue-next'
 import LineChart from './LineChart.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import { useTraining } from '@/stores/training'
-import { exerciseSeries, formatSet, metricsFor, personalRecords, trendOf, trendText, type Metric } from '@/lib/history'
+import { chartable, exerciseSeries, formatSet, personalRecords, trendOf, trendText, type Metric } from '@/lib/history'
 import { formatClock } from '@/lib/session'
 import type { Exercise } from '@/lib/types'
 import { date as fmtDate, num, t as tr } from '@/lib/i18n' // `t` is the training store here
@@ -19,10 +19,13 @@ const t = useTraining()
 onMounted(() => t.loadLogs().catch(() => {}))
 
 const labels = (m: Metric) => ({ tab: tr(`metric.${m}.tab`), title: tr(`metric.${m}.title`), unit: tr(`metric.${m}.unit`) })
-const metrics = computed(() => metricsFor(props.exercise))
+const metrics = computed(() => chartable(t.logs, props.exercise))
 const options = computed(() => metrics.value.map((m) => ({ value: m, label: labels(m).tab })))
 const metric = ref<Metric>(metrics.value[0]!)
-watch(metrics, (ms) => (metric.value = ms[0]!))
+// kept while it's still offered (older logs come in page by page), unless it's another exercise
+watch([metrics, () => props.exercise.id], ([ms, id], [, was]) => {
+  if (id !== was || !ms.includes(metric.value)) metric.value = ms[0]!
+})
 
 const series = computed(() => exerciseSeries(t.logs, props.exercise.id, metric.value))
 const label = computed(() => labels(metric.value))
