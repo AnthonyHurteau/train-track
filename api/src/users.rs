@@ -135,12 +135,10 @@ pub async fn create(state: &AppState, username: &str, admin: bool) -> ApiResult<
     let pk = user_pk(&username);
     let left: Vec<String> = state
         .store
-        .query(&pk, "")
+        .query_keys(&pk, "")
         .await?
-        .iter()
-        .filter_map(|i| i.get("sk").and_then(Value::as_str))
-        .filter(|sk| *sk != PROFILE_SK)
-        .map(str::to_owned)
+        .into_iter()
+        .filter(|sk| sk != PROFILE_SK)
         .collect();
     state.store.delete_all(&pk, &left).await?;
     register(state.store.as_ref(), &username, now).await?;
@@ -229,12 +227,10 @@ pub async fn delete(state: &AppState, by: &str, username: &str) -> ApiResult<()>
     revoke_other_sessions(state, username, None).await?;
     let rest: Vec<String> = state
         .store
-        .query(&pk, "")
+        .query_keys(&pk, "")
         .await?
-        .iter()
-        .filter_map(|i| i.get("sk").and_then(Value::as_str))
-        .filter(|sk| *sk != PROFILE_SK)
-        .map(str::to_owned)
+        .into_iter()
+        .filter(|sk| sk != PROFILE_SK)
         .collect();
     state.store.delete_all(&pk, &rest).await?;
     state.store.delete(&pk, PROFILE_SK).await?;

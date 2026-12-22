@@ -91,24 +91,46 @@ function pick(sets: LoggedSet[], round: number): LoggedSet | undefined {
 
 /**
  * What you did last time: the same round of this exercise the last time you did it
- * in this workout, else the last time anywhere. `logs` are newest first.
+ * in this workout, else the last time anywhere. `logs` are newest first. In a log that has it in several
+ * blocks (the bike: warm-up and finisher), `block`'s own sets; else (the workout was edited since) any.
  */
-export function prefill(logs: SessionLog[], workoutId: string, exerciseId: string, round: number): LoggedSet | undefined {
+export function prefill(logs: SessionLog[], workoutId: string, exerciseId: string, round: number, block?: number): LoggedSet | undefined {
   const find = (sameWorkout: boolean) => {
     for (const l of logs) {
       if (sameWorkout && l.workoutId !== workoutId) continue
-      const sets = l.entries.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets)
-      const s = pick(sets, round)
+      const mine = l.entries.filter((e) => e.exerciseId === exerciseId)
+      const setsOf = (entries: LogEntry[]) => entries.flatMap((e) => e.sets)
+      const s = (sameWorkout ? pick(setsOf(mine.filter((e) => e.block === block)), round) : undefined) ?? pick(setsOf(mine), round)
       if (s) return s
     }
   }
   return find(true) ?? find(false)
 }
 
-/** Starting values for a set: last time's numbers where they fit the target, else the target. */
+/**
+ * What the set at `index` starts from: last time's same round (`prefill`), unless this exercise's previous set
+ * in this session went another way: with another weight than last time's (the new one carries on to the next
+ * rounds), or with no last time at all.
+ */
+export function startFrom(steps: Step[], done: Record<number, LoggedSet>, index: number, logs: SessionLog[], workoutId: string): LoggedSet | undefined {
+  const step = steps[index]
+  if (!step) return undefined
+  const last = prefill(logs, workoutId, step.exerciseId, step.round, step.block)
+  for (let i = index - 1; i >= 0; i--) {
+    const s = steps[i]!
+    const today = done[i]
+    if (s.block !== step.block || s.exerciseId !== step.exerciseId || !today || !usable(today)) continue
+    if (!last) return today
+    const then = prefill(logs, workoutId, s.exerciseId, s.round, s.block)
+    return today.weightKg !== undefined && today.weightKg !== then?.weightKg ? today : last
+  }
+  return last
+}
+
+/** Starting values for a set: `last`'s numbers (see `startFrom`) where they fit the target, else the target. */
 export function draftFor(step: Step, last: LoggedSet | undefined, timed: boolean): LoggedSet {
   const t = step.target
-  const set: LoggedSet = { round: step.round, difficulty: 3 }
+  const set: LoggedSet = { round: step.round, difficulty: last?.difficulty ?? 3 }
   if (timed || t.durationSec !== undefined) set.durationSec = t.durationSec ?? last?.durationSec ?? 30
   else set.reps = last?.reps ?? t.repMin ?? 10
   if (last?.weightKg !== undefined) {

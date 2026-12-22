@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEntries, buildSteps, draftFor, formatClock, nextInSuperset, overview, prefill, summarize, upNext } from './session'
+import { buildEntries, buildSteps, draftFor, formatClock, nextInSuperset, overview, prefill, startFrom, summarize, upNext } from './session'
 import { planOf } from './session-plan'
 import { block, workout } from '@/__tests__/fixtures'
 import type { SessionLog } from './types'
@@ -94,8 +94,34 @@ describe('prefill', () => {
     expect(prefill(logs, 'x', 'a', 1)!.weightKg).toBe(20)
     expect(prefill(logs, 'w', 'zzz', 1)).toBeUndefined()
   })
+  it('an exercise in two blocks: each block has its own last time', () => {
+    const two = log('5', 'w', [])
+    two.entries = [{ exerciseId: 'bike', block: 0, sets: [{ round: 1, difficulty: 1 }] }, { exerciseId: 'bike', block: 4, sets: [{ round: 1, difficulty: 5 }] }]
+    expect(prefill([two], 'w', 'bike', 1, 0)!.difficulty).toBe(1)
+    expect(prefill([two], 'w', 'bike', 1, 4)!.difficulty).toBe(5)
+    expect(prefill([two], 'w', 'bike', 1, 2)!.difficulty).toBe(1) // moved to another block since
+  })
   it('ignores skipped sets', () => {
     expect(prefill([log('9', 'w', [['a', 1, 50]], true), ...logs], 'w', 'a', 1)!.weightKg).toBe(8)
+  })
+})
+
+describe('startFrom', () => {
+  const steps = buildSteps(w) // a1 is step 1, a2 step 3
+  const logs = [log('2', 'w', [['a', 1, 8], ['a', 2, 9]])]
+  it('is last time’s same round when the round before went as last time', () => {
+    expect(startFrom(steps, { 1: { round: 1, reps: 12, weightKg: 8 } }, 3, logs, 'w')!.weightKg).toBe(9)
+    expect(startFrom(steps, {}, 1, logs, 'w')!.weightKg).toBe(8)
+  })
+  it('carries a weight changed today to the next round', () => {
+    expect(startFrom(steps, { 1: { round: 1, reps: 10, weightKg: 12, difficulty: 4 } }, 3, logs, 'w')).toMatchObject({ weightKg: 12, reps: 10, difficulty: 4 })
+  })
+  it('without history, starts from the round before', () => {
+    expect(startFrom(steps, { 1: { round: 1, reps: 11, weightKg: 6, difficulty: 2 } }, 3, [], 'w')).toMatchObject({ weightKg: 6, reps: 11, difficulty: 2 })
+  })
+  it('ignores a skipped round and other exercises', () => {
+    expect(startFrom(steps, { 1: { round: 1, skipped: true }, 2: { round: 1, weightKg: 30 } }, 3, logs, 'w')!.weightKg).toBe(9)
+    expect(startFrom(steps, { 1: { round: 1, skipped: true } }, 3, [], 'w')).toBeUndefined()
   })
 })
 
@@ -107,6 +133,11 @@ describe('draftFor', () => {
   it('carries reps and plates from last time', () => {
     const d = draftFor(a1!, { round: 1, reps: 12, weightKg: 8, platesPerSide: [2, 1] }, false)
     expect(d).toMatchObject({ reps: 12, weightKg: 8, platesPerSide: [2, 1] })
+  })
+  it('carries the difficulty from last time (0 too)', () => {
+    expect(draftFor(a1!, { round: 1, reps: 12, difficulty: 4 }, false).difficulty).toBe(4)
+    expect(draftFor(a1!, { round: 1, reps: 12, difficulty: 0 }, false).difficulty).toBe(0)
+    expect(draftFor(buildSteps(w)[5]!, { round: 1, durationSec: 30, difficulty: 2 }, true).difficulty).toBe(2)
   })
   it('timed steps get the target duration', () => {
     const p = buildSteps(w)[5]!

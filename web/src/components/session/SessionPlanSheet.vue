@@ -23,7 +23,7 @@ const t = useTraining()
 const blocks = computed(() => (t.active ? overview(t.plan, t.steps, t.active.done, t.active.index) : []))
 function detail(item: PlanItem, round: number) {
   const ex = lib.exerciseById.get(item.exerciseId)
-  const l = t.active ? prefill(t.logs, t.active.workoutId, item.exerciseId, round) : undefined
+  const l = t.active ? prefill(t.logs, t.active.workoutId, item.exerciseId, round, t.plan.findIndex((b) => b.items.some((x) => x.uid === item.uid))) : undefined
   const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${tr('session.kgLastTime', { kg: formatKg(l.weightKg) })}` : ''
   return `${formatTarget(item, ex, { reps: true })}${w}`
 }

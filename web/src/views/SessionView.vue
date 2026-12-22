@@ -22,7 +22,7 @@ import SwipeTabs from '@/components/ui/SwipeTabs.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, describeTempo, formatTarget } from '@/lib/format'
-import { draftFor, formatClock, nextInSuperset, prefill, upNext } from '@/lib/session'
+import { draftFor, formatClock, nextInSuperset, prefill, startFrom, upNext } from '@/lib/session'
 import { itemsInRound } from '@/lib/session-plan'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
 import { errorText } from '@/lib/api'
@@ -79,7 +79,7 @@ const round = computed(() => (block.value && step.value ? itemsInRound(block.val
 const timed = computed(() => exercise.value?.tracking === 'time' || step.value?.target.durationSec !== undefined)
 const weighted = computed(() => exercise.value?.equipment === 'dumbbell' && !timed.value)
 const last = computed(() =>
-  step.value && t.active ? prefill(t.logs, t.active.workoutId, step.value.exerciseId, step.value.round) : undefined,
+  step.value && t.active ? prefill(t.logs, t.active.workoutId, step.value.exerciseId, step.value.round, step.value.block) : undefined,
 )
 const progress = computed(() => (t.active && t.steps.length ? Math.min(1, t.active.index / t.steps.length) : 1))
 
@@ -104,7 +104,7 @@ watch(
     // (not "the draft changed": the weight picker fills its own default in)
     if (prev && prev[0] === key && (touched || timer.value?.started || timer.value?.running)) return
     const done = t.active!.done[i]
-    draft.value = done && !done.skipped ? copyData(done) : draftFor(step.value, last.value, timed.value)
+    draft.value = done && !done.skipped ? copyData(done) : draftFor(step.value, startFrom(t.steps, t.active!.done, i, t.logs, t.active!.workoutId), timed.value)
     touched = false
     if (prev && prev[0] !== key) tab.value = 'set'
   },
@@ -149,12 +149,13 @@ const lastText = computed(() => {
 const roundItems = computed(() =>
   round.value.map((it, i) => ({ i, name: shownName(lib.exerciseById.get(it.exerciseId)) ?? it.exerciseId })),
 )
-/** A coming step: its exercise, target and last time's weight (to set the dumbbells up). */
+/** A coming step: its exercise, target and the weight it opens at (to set the dumbbells up): last time's, or today's if changed. */
 function stepInfo(index: number) {
   const s = t.steps[index]!
   const ex = lib.exerciseById.get(s.exerciseId)
-  const l = prefill(t.logs, t.active!.workoutId, s.exerciseId, s.round)
-  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${tr('session.kgLastTime', { kg: formatKg(l.weightKg) })}` : ''
+  const l = prefill(t.logs, t.active!.workoutId, s.exerciseId, s.round, s.block)
+  const kg = startFrom(t.steps, t.active!.done, index, t.logs, t.active!.workoutId)?.weightKg
+  const w = kg === undefined || ex?.equipment !== 'dumbbell' ? '' : ` · ${kg === l?.weightKg ? tr('session.kgLastTime', { kg: formatKg(kg) }) : `${formatKg(kg)} kg`}`
   return { index, name: shownName(ex) ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
 }
 /** What comes after the rest: the whole superset. */

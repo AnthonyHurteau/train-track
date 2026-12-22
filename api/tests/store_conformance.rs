@@ -48,6 +48,7 @@ async fn ttl_hides_expired(s: &dyn Store) {
     assert!(s.get("p", "new").await.unwrap().is_some());
     let sks: Vec<_> = s.query("p", "").await.unwrap().iter().map(|i| i["sk"].clone()).collect();
     assert_eq!(sks, vec![json!("new")]);
+    assert_eq!(s.query_keys("p", "").await.unwrap(), ["new"]);
 }
 
 async fn delete(s: &dyn Store) {
@@ -65,6 +66,9 @@ async fn prefix_query(s: &dyn Store) {
     assert_eq!(sks, vec![json!("SESS#1"), json!("SESS#2")], "sorted, scoped to pk and prefix");
     assert_eq!(s.query("A", "").await.unwrap().len(), 4);
     assert!(s.query("C", "").await.unwrap().is_empty());
+    assert_eq!(s.query_keys("A", "SESS#").await.unwrap(), ["SESS#1", "SESS#2"]);
+    assert_eq!(s.query_keys("A", "").await.unwrap(), ["PROFILE", "SESS", "SESS#1", "SESS#2"]);
+    assert!(s.query_keys("C", "").await.unwrap().is_empty());
 }
 
 async fn query_last(s: &dyn Store) {

@@ -135,6 +135,12 @@ pub trait Store: Send + Sync + 'static {
     }
     /// All items under `pk` whose `sk` starts with `sk_prefix`, sorted by `sk`.
     async fn query(&self, pk: &str, sk_prefix: &str) -> Result<Vec<Item>, StoreError>;
+    /// The `sk` of every item of `query`, sorted: for deletes. DynamoDB sends only the keys (it still bills
+    /// the read by whole items), so a long history is never all in memory.
+    async fn query_keys(&self, pk: &str, sk_prefix: &str) -> Result<Vec<String>, StoreError> {
+        let items = self.query(pk, sk_prefix).await?;
+        Ok(items.iter().filter_map(|i| i.get("sk").and_then(Value::as_str)).map(str::to_owned).collect())
+    }
     /// The last `limit` items of `query` whose `sk` is below `below` (none: all), last first: reads only
     /// those (DynamoDB: a backward query with a limit), so a long history costs the same as a short one.
     async fn query_last(&self, pk: &str, sk_prefix: &str, below: Option<&str>, limit: usize) -> Result<Vec<Item>, StoreError> {

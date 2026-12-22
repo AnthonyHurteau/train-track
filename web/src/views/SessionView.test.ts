@@ -128,7 +128,7 @@ describe('SessionView', () => {
     const { wrapper, t } = await mountSession()
     await button(wrapper, 'Log set').trigger('click')
     await flushPromises()
-    expect(t.active!.done[0]).toMatchObject({ round: 1, reps: 13, weightKg: 8, platesPerSide: [2, 1], difficulty: 3 })
+    expect(t.active!.done[0]).toMatchObject({ round: 1, reps: 13, weightKg: 8, platesPerSide: [2, 1], difficulty: 4 })
     expect(wrapper.find('h1').text()).toBe('Push-ups')
     // Bodyweight: no weight picker.
     expect(wrapper.find('[aria-label="Weight"]').exists()).toBe(false)
@@ -437,6 +437,51 @@ describe('SessionView', () => {
     expect(t.applyEdit(e.move(0, t.step!.uid, -1))).toBe(true) // push-ups before press: now step 1
     await flushPromises()
     expect([t.active!.index, wrapper.find('h1').text(), wrapper.find('output').text()]).toEqual([0, 'Push-ups', reps])
+  })
+
+  it('the rest says the weight the next set opens at: last time’s, or the one changed today', async () => {
+    const plan = [block(['press'], { rounds: 3, restSec: 60 })]
+    const { wrapper, t } = await mountSession(plan)
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('8 kg last time')
+    t.endRest()
+    await flushPromises()
+    await wrapper.find('[role="radio"][aria-label="6 kg"]').trigger('click')
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain(' · 6 kg')
+    expect(document.body.textContent).not.toContain('8 kg last time')
+  })
+
+  it('next time, every round starts from what was logged: reps, weight, plates and difficulty', async () => {
+    const plan = [block(['press'], { rounds: 3, restSec: 0 })]
+    const first = await mountSession(plan)
+    const change = async (kg: string, difficulty: number) => {
+      await first.wrapper.find(`[role="radio"][aria-label="${kg} kg"]`).trigger('click')
+      first.wrapper.findComponent(DifficultySlider).vm.$emit('update:modelValue', difficulty)
+      await flushPromises()
+    }
+    await change('6', 2)
+    await button(first.wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    // round 2 follows the weight changed in round 1 (last time: 8 kg)
+    expect(first.wrapper.find('[role="radio"][aria-checked="true"]').attributes('aria-label')).toBe('6 kg')
+    await change('4', 5)
+    await button(first.wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    await button(first.wrapper, 'Log set').trigger('click')
+    const sets = Object.values(first.t.active!.done).map((x) => ({ ...x }))
+    expect(sets.map((x) => [x.weightKg, x.difficulty])).toEqual([[6, 2], [4, 5], [4, 5]])
+    first.wrapper.unmount()
+
+    const log = { ...LAST, id: '2', startedAt: 3, endedAt: 4, entries: [{ exerciseId: 'press', block: 0, sets }] }
+    const again = await mountSession(plan, { fetch: (url) => (url.includes('/logs') ? [log, LAST] : INV) })
+    for (let i = 0; i < 3; i++) {
+      await button(again.wrapper, 'Log set').trigger('click')
+      await flushPromises()
+    }
+    expect(Object.values(again.t.active?.done ?? {})).toEqual(sets)
   })
 
   it('saves at the end and shows the summary', async () => {

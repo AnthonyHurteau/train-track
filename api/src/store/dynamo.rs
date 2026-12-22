@@ -330,6 +330,30 @@ impl Store for DynamoStore {
         Ok(items)
     }
 
+    async fn query_keys(&self, pk: &str, sk_prefix: &str) -> Result<Vec<String>, StoreError> {
+        let now = now_secs();
+        let mut keys = Vec::new();
+        let mut pages = self
+            .client
+            .query()
+            .table_name(&self.table)
+            .key_condition_expression(key_condition(sk_prefix, false))
+            .set_expression_attribute_values(Some(prefix_values(pk, sk_prefix)))
+            .projection_expression("sk, #ttl")
+            .expression_attribute_names("#ttl", "ttl")
+            .consistent_read(true)
+            .into_paginator()
+            .items()
+            .send();
+        while let Some(attrs) = pages.next().await {
+            let item = from_attrs(attrs.context("dynamodb query")?)?;
+            if !is_expired(&item, now) {
+                keys.extend(item.get("sk").and_then(|v| v.as_str()).map(str::to_owned));
+            }
+        }
+        Ok(keys)
+    }
+
     async fn query_last(&self, pk: &str, sk_prefix: &str, below: Option<&str>, limit: usize) -> Result<Vec<Item>, StoreError> {
         let now = now_secs();
         let mut items = Vec::new();
@@ -342,6 +366,8 @@ impl Store for DynamoStore {
         }
         let bounded = below.filter(|b| b.starts_with(sk_prefix));
         let key = key_condition(sk_prefix, bounded.is_some());
+        // BETWEEN takes the bound in: one more on the first page, or a second query makes up for it every time
+        let mut extra = usize::from(bounded.is_some());
         while items.len() < limit {
             let mut values = prefix_values(pk, sk_prefix);
             if let Some(b) = bounded {
@@ -350,7 +376,7 @@ impl Store for DynamoStore {
             let q = self.client.query().table_name(&self.table).key_condition_expression(key).set_expression_attribute_values(Some(values));
             let page = q
                 .scan_index_forward(false)
-                .limit(i32::try_from(limit - items.len()).unwrap_or(i32::MAX))
+                .limit(i32::try_from(limit - items.len() + std::mem::take(&mut extra)).unwrap_or(i32::MAX))
                 .set_exclusive_start_key(start.take())
                 .consistent_read(true)
                 .send()
