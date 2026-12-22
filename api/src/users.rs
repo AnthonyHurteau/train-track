@@ -16,8 +16,8 @@ use crate::AppState;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-const REGISTRY_PK: &str = "USERS";
-const PROFILE_SK: &str = "PROFILE";
+pub(crate) const REGISTRY_PK: &str = "USERS";
+pub(crate) const PROFILE_SK: &str = "PROFILE";
 
 fn registry_sk(username: &str) -> String {
     format!("USER#{username}")

@@ -3,6 +3,7 @@ dist/
 target/
 cdk.out/
 .data/
+.coach/
 *.local
 .DS_Store
 .env

@@ -1,5 +1,7 @@
 # Phase 5 — Agent (MCP) design
 
+**Shelved (2026-12-21)**: replaced by `coach` (`.claude/skills/coach`, `api/src/coach.rs`). Kept for reference.
+
 Decided with the user (session 24). Each **Decision** lists the options and what was chosen. Add ideas anywhere,
 or in **Your ideas** at the end.
 

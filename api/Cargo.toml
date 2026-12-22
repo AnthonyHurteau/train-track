@@ -16,6 +16,11 @@ name = "vapid-keys"
 path = "src/bin/vapid_keys.rs"
 
 [[bin]]
+name = "coach"
+path = "src/bin/coach.rs"
+required-features = ["aws"]
+
+[[bin]]
 name = "push"
 path = "src/bin/push.rs"
 required-features = ["aws"]

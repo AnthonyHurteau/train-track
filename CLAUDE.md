@@ -24,6 +24,9 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
 - `cd api && DYNAMODB_ENDPOINT=http://localhost:8000 cargo test --features aws --test store_conformance` — `DynamoStore`
   against DynamoDB Local (CI runs it as a service container; without the variable those cases are skipped)
 
+- `pnpm -s coach users | pull <user> | apply <user> <file> [--write]` — any user's training, from the **live** table; edits
+  workouts and rotations with the routes' own checks (`api/src/coach.rs`). Follow the skill `coach`.
+
 ## Rules
 - Run `pnpm test` before every push; all tests must pass. Don't push on a red run.
 - New or changed exercise (seed or built-in animation): check its main/helper muscles against standard references.
@@ -50,7 +53,8 @@ Read `PLAN.md` first: decisions, data model, phases and the **Status** section (
   Repo secrets: `AWS_DEPLOY_ROLE_ARN`, `AWS_ACCOUNT_ID`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `VAPID_PRIVATE_KEY` (rest alerts;
   `pnpm set-vapid-key`, once: a new key drops every device's subscription; absent = no alerts, no worker), `BUDGET_EMAIL` (optional: the
   monthly cost alert's address, an AWS Budget over $1; absent = no budget). AWS credentials are hidden from Claude's sandbox:
-  the user runs AWS-authenticated commands themselves.
+  the user runs AWS-authenticated commands themselves. One exception: `pnpm -s coach` (skill `coach`), run outside the
+  sandbox; its `--write` only after the user's OK for that change.
 - Rest alerts: EventBridge Scheduler is only minute-precise, so a worker Lambda sleeps until the rest ends
   (polls every 10 s, 6 starts/min/user; reserved concurrency 20 each for the API and the worker, account quota 1000). Local dev sends real pushes
   (key in `.data/vapid-key.txt`); the service worker exists only in production builds (`vite build` + preview).

@@ -1,6 +1,6 @@
 mod admin;
 mod auth;
-mod library;
+pub(crate) mod library;
 mod preferences;
 mod push;
 mod tracking;

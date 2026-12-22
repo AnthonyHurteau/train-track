@@ -76,7 +76,7 @@ fn rejected(e: JsonRejection) -> ApiError {
     if e.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE { ApiError::TooLarge } else { ApiError::BadRequest(e.body_text().into()) }
 }
 
-fn strict<T: DeserializeOwned + Serialize>(mut raw: Value) -> ApiResult<T> {
+pub(crate) fn strict<T: DeserializeOwned + Serialize>(mut raw: Value) -> ApiResult<T> {
     if let Value::Object(input) = &mut raw {
         input.retain(|k, v| !(v.is_null() && SERVER_SET.contains(&k.as_str())));
     }
@@ -303,50 +303,64 @@ async fn create_workout(
     user: CurrentUser,
     Strict(mut w): Strict<Workout>,
 ) -> ApiResult<(StatusCode, Json<Workout>)> {
-    let lib = Library::new(s.store.as_ref(), &user.username);
     w.id = new_id();
-    validate_workout(&lib, &w).await?;
+    let w = add_workout(&Library::new(s.store.as_ref(), &user.username), w).await?;
+    Ok((StatusCode::CREATED, Json(w)))
+}
+
+/// Saves a new workout under its `id` (also `coach`'s way in, like the other `Library` functions here).
+pub(crate) async fn add_workout(lib: &Library<'_>, mut w: Workout) -> ApiResult<Workout> {
+    validate_workout(lib, &w).await?;
     let now = now_secs();
     (w.created_at, w.updated_at) = (now, now);
-    within_budget(&lib, Saving::Workout { new: &w, replacing: None }).await?;
+    within_budget(lib, Saving::Workout { new: &w, replacing: None }).await?;
     lib.put_workout(&w, PutMode::CreateOnly).await?;
-    Ok((StatusCode::CREATED, Json(w)))
+    Ok(w)
 }
 
 async fn update_workout(
     State(s): State<AppState>,
     user: CurrentUser,
     Path(id): Path<String>,
-    Versioned { body: mut w, base }: Versioned<Workout>,
+    Versioned { body: w, base }: Versioned<Workout>,
 ) -> ApiResult<Json<Workout>> {
     check_id(&id)?;
-    let lib = Library::new(s.store.as_ref(), &user.username);
+    Ok(Json(replace_workout(&Library::new(s.store.as_ref(), &user.username), id, w, base).await?))
+}
+
+/// Replaces workout `id`; `base`: the version it was made from (see `Versioned`).
+pub(crate) async fn replace_workout(lib: &Library<'_>, id: String, mut w: Workout, base: Option<i64>) -> ApiResult<Workout> {
     let old = lib.workout(&id).await?.ok_or(ApiError::NotFound)?;
     check_base(base, old.updated_at)?;
     w.id = id;
-    validate_workout(&lib, &w).await?;
+    validate_workout(lib, &w).await?;
     w.created_at = old.created_at;
     w.updated_at = next_version(old.updated_at);
-    within_budget(&lib, Saving::Workout { new: &w, replacing: Some(&w.id) }).await?;
+    within_budget(lib, Saving::Workout { new: &w, replacing: Some(&w.id) }).await?;
     lib.put_workout_over(&w, old.updated_at).await.map_err(stale_on_race)?;
-    Ok(Json(w))
+    Ok(w)
 }
 
 async fn delete_workout(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<StatusCode> {
     check_id(&id)?;
-    let lib = Library::new(s.store.as_ref(), &user.username);
-    lib.workout(&id).await?.ok_or(ApiError::NotFound)?;
-    if let Some(r) = lib.rotations().await?.rotations.iter().find(|r| r.order.contains(&id)) {
+    remove_workout(&Library::new(s.store.as_ref(), &user.username), &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes a workout, unless a rotation or another workout still uses it.
+pub(crate) async fn remove_workout(lib: &Library<'_>, id: &str) -> ApiResult<()> {
+    lib.workout(id).await?.ok_or(ApiError::NotFound)?;
+    if let Some(r) = lib.rotations().await?.rotations.iter().find(|r| r.order.iter().any(|w| w == id)) {
         let text = format!("remove it from the rotation \"{}\" first", r.name);
         return Err(ApiError::InUse(Msg::new("in_rotation", text).with("rotation", r.name.clone())));
     }
     let parents: Vec<String> =
-        lib.workouts().await?.into_iter().filter(|w| w.addons.contains(&id)).map(|w| w.name).collect();
+        lib.workouts().await?.into_iter().filter(|w| w.addons.iter().any(|a| a == id)).map(|w| w.name).collect();
     if !parents.is_empty() {
         return Err(ApiError::InUse(Msg::new("added_after", format!("added after {}", parents.join(", "))).with("workouts", parents)));
     }
-    lib.delete_workout(&id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    lib.delete_workout(id).await?;
+    Ok(())
 }
 
 // ── Rotation ───────────────────────────────────────────────────────────────
@@ -358,13 +372,13 @@ async fn get_rotations(State(s): State<AppState>, user: CurrentUser) -> ApiResul
 /// Body of `PUT /rotations/:id`: the rotation (its id is the path) and whether to make it active.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct RotationInput {
+pub(crate) struct RotationInput {
     name: String,
-    order: Vec<String>,
+    pub(crate) order: Vec<String>,
     /// Sent when the user picks the next workout or the order changes. Left out: the stored pointer stays (a
     /// page opened before a session moved it on can't put it back), or the first workout of a new order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pointer: Option<usize>,
+    pub(crate) pointer: Option<usize>,
     #[serde(default)]
     active: bool,
 }
@@ -377,8 +391,11 @@ async fn put_rotation(
     Path(id): Path<String>,
     Strict(input): Strict<RotationInput>,
 ) -> ApiResult<Json<Rotations>> {
+    Ok(Json(save_rotation(&Library::new(s.store.as_ref(), &user.username), id, input).await?))
+}
+
+pub(crate) async fn save_rotation(lib: &Library<'_>, id: String, input: RotationInput) -> ApiResult<Rotations> {
     check_id(&id)?;
-    let lib = Library::new(s.store.as_ref(), &user.username);
     let workouts = lib.workouts().await?;
     let r = Rotation { id, name: input.name, order: input.order, pointer: input.pointer.unwrap_or(0) };
     r.validate(|w| workouts.iter().any(|x| x.id == w)).map_err(ApiError::BadRequest)?;
@@ -397,24 +414,27 @@ async fn put_rotation(
             Ok(true)
         })
         .await?;
-    Ok(Json(set))
+    Ok(set)
 }
 
 async fn delete_rotation(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Rotations>> {
     check_id(&id)?;
-    let lib = Library::new(s.store.as_ref(), &user.username);
+    Ok(Json(remove_rotation(&Library::new(s.store.as_ref(), &user.username), &id).await?))
+}
+
+pub(crate) async fn remove_rotation(lib: &Library<'_>, id: &str) -> ApiResult<Rotations> {
     let set = lib
         .change_rotations(|set| {
             if !set.rotations.iter().any(|r| r.id == id) {
                 return Err(ApiError::NotFound);
             }
-            if !set.remove(&id) {
+            if !set.remove(id) {
                 return Err(ApiError::InUse(Msg::new("last_rotation", "the last rotation can't be deleted")));
             }
             Ok(true)
         })
         .await?;
-    Ok(Json(set))
+    Ok(set)
 }
 
 async fn activate_rotation(State(s): State<AppState>, user: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Rotations>> {

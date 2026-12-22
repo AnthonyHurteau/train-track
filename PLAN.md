@@ -94,7 +94,7 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 2. Data: exercises/workouts CRUD, seed A/B/C, editor
 3. Tracking: session mode, logging, rest timer, plate builder, history + charts
 4. Animations: rig renderer, keyframes for every seeded exercise, muscle map
-5. Agent: MCP endpoint, API keys, drafts review
+5. Agent: `coach` (CLI + skill, in this repo). The MCP endpoint, API keys and drafts are shelved (`PHASE5.md`)
 6. Polish: PWA, haptics, motion, empty states, a11y, clear client state on logout
 
 ## Prerequisites
@@ -116,9 +116,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   rounds of the session (`startFrom`, `lib/session.ts`).
 - Timed dumbbell sets (farmer hold, the circuit) log a weight too: the picker sits under the timer.
 - `Store::query_keys` (account delete); a bounded `query_last` page takes one query, not two.
-- **Next: phase 5, by `PHASE5.md`** (all decisions D1–D13 made with the user; build order in section 4).
-  Start with step 1: API keys (model, routes, Settings → Assistant keys, demo twin, tests), then a reviewer.
-  The user OK'd writing `.claude/skills/` (for `/promote-exercise`, step 5b): sandbox-denied, write it outside.
+- **Phase 5 (MCP) shelved** by the user: too much for a handful of known users. Instead `coach`: an agent in this
+  repo reads any user's training and edits their workouts and rotations (`api/src/coach.rs`, the skill
+  `.claude/skills/coach`), with the owner's AWS sign-in. `PHASE5.md` is kept in case it comes back.
 - Open, minor: the old custom-resource log groups without retention, to delete by hand after the first green deploy
   (`b692613` moves those Lambdas to new groups; until it's live the old ones are in use).
 - French `workout.inSession` checked with the user: "abandonner" matches the Discard button. OK as is.

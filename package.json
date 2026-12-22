@@ -10,6 +10,7 @@
     "set-admin-password": "bash scripts/set-admin-password.sh",
     "set-vapid-key": "bash scripts/set-vapid-key.sh",
     "build:api": "cd api && cargo lambda build --release --arm64 --features aws --bin bootstrap --bin push",
+    "coach": "cd api && cargo run -q --features aws --bin coach --",
     "synth": "pnpm --filter infra synth",
     "test": "pnpm test:api && pnpm test:web && pnpm test:infra",
     "test:api": "cd api && cargo test",
