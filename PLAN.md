@@ -109,9 +109,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   without a TTY to approve; the user's default profile is another account). Run it as
   `AWS_PROFILE=train-track pnpm --filter infra deploy:github`. CloudTrail confirms `deploySubject`'s form is what
   GitHub sends. First deploy since "French, part 3d" (2026-12-19): run 50951900689, green.
-  Its `cdk gc` step had failed quietly (no `ADMIN_USERNAME` in its env): fixed, check it on the next run.
-- Dependabot PR #1: red only because its base predated `2ac94a9`; rebase asked. Its deploy.yml bumps
-  (configure-aws-credentials v6, setup-python v7) are not exercised by the PR's CI: merge once a deploy is green.
+  Its `cdk gc` step had failed quietly (no `ADMIN_USERNAME` in its env): fixed, works since run 50955554294.
+- Dependabot PR #1 merged (`abed3cc`), its deploy green (configure-aws-credentials v6 signs in fine).
 - Sets start from last time's difficulty too (was always 3); a weight changed in a round carries on to the next
   rounds of the session (`startFrom`, `lib/session.ts`).
 - Timed dumbbell sets (farmer hold, the circuit) log a weight too: the picker sits under the timer.
@@ -119,8 +118,9 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - **Phase 5 (MCP) shelved** by the user: too much for a handful of known users. Instead `coach`: an agent in this
   repo reads any user's training and edits their workouts and rotations (`api/src/coach.rs`, the skill
   `.claude/skills/coach`), with the owner's AWS sign-in. `PHASE5.md` is kept in case it comes back.
-- Open, minor: the old custom-resource log groups without retention, to delete by hand after the first green deploy
-  (`b692613` moves those Lambdas to new groups; until it's live the old ones are in use).
+- The old log groups without retention are deleted; the `TrainTrackGitHub` one keeps 30 days (set by hand).
+- Known, not fixed: after a circuit, the "go heavier" hint is missing for an exercise also done for reps, until its
+  next rep session (`lastSets` in `lib/progression.ts` takes the circuit's timed sets).
 - French `workout.inSession` checked with the user: "abandonner" matches the Discard button. OK as is.
 
 **Start of next session (handoff, end of session 21, a short one):**
