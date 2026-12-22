@@ -83,6 +83,8 @@ jobs:
       - name: Clean up unused assets (cdk gc)
         continue-on-error: true
         working-directory: infra
+        env:
+          ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }} # gc runs the app too, which requires it
         run: >-
           npx cdk gc aws://${{ secrets.AWS_ACCOUNT_ID }}/us-east-1 --unstable=gc --type s3
           --rollback-buffer-days 30 --created-buffer-days 1 --confirm=false

@@ -108,7 +108,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - **Deploy role fixed**: the tightened trust (`b692613`) had never reached the AWS account (`deploy:github` stops
   without a TTY to approve; the user's default profile is another account). Run it as
   `AWS_PROFILE=train-track pnpm --filter infra deploy:github`. CloudTrail confirms `deploySubject`'s form is what
-  GitHub sends. First deploy since "French, part 3d" (2026-12-19): run 50951900689, check it went green.
+  GitHub sends. First deploy since "French, part 3d" (2026-12-19): run 50951900689, green.
+  Its `cdk gc` step had failed quietly (no `ADMIN_USERNAME` in its env): fixed, check it on the next run.
 - Dependabot PR #1: red only because its base predated `2ac94a9`; rebase asked. Its deploy.yml bumps
   (configure-aws-credentials v6, setup-python v7) are not exercised by the PR's CI: merge once a deploy is green.
 - Sets start from last time's difficulty too (was always 3); a weight changed in a round carries on to the next
