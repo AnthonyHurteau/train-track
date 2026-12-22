@@ -104,7 +104,22 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 
 ## Status (updated 2026-12-21, session 25)
 
-**Handoff, session 25 (before phase 5):**
+**Next session, start here** (end of session 25; everything pushed is live, deploys green, nothing half-done):
+1. `git status`: PLAN-only commits may be waiting for the user's push.
+2. Fix the "go heavier" hint (small): `lastSets` in `web/src/lib/progression.ts` takes the latest session of any
+   workout, so after a timed one (the circuit) a rep exercise gets no hint. Skip sets without reps for a rep target
+   (and without a duration for a timed one). Test, `pnpm test`, reviewer.
+3. Look at the exercise page's new weight/time chart tabs on screen (`ui:check`; `chartable` in `lib/history.ts`):
+   tested, never seen. The timed set screen with the weight picker was checked.
+4. Ask the user how these feel in real sessions: prefilled weight and difficulty, the weight picker under the timer,
+   timed sets waiting for Log, side planks pausing between sides, French wording and lengths.
+5. Ask whether phase 4 (animations) can be closed: every built-in has one, the list below still says "awaiting review".
+6. Phase 6 (polish): list what's really left before calling it done; much of it exists (PWA, a11y sweep, haptics).
+7. Training reviews and program edits, for any user: the skill `coach`. The owner's program was changed with it on
+   2026-12-21 (backup in `.coach/`); a review is due after 4 to 6 weeks of logs.
+Phase 5 (MCP) is shelved: don't start it.
+
+**What session 25 did:**
 - **Deploy role fixed**: the tightened trust (`b692613`) had never reached the AWS account (`deploy:github` stops
   without a TTY to approve; the user's default profile is another account). Run it as
   `AWS_PROFILE=train-track pnpm --filter infra deploy:github`. CloudTrail confirms `deploySubject`'s form is what
@@ -119,8 +134,6 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
   repo reads any user's training and edits their workouts and rotations (`api/src/coach.rs`, the skill
   `.claude/skills/coach`), with the owner's AWS sign-in. `PHASE5.md` is kept in case it comes back.
 - The old log groups without retention are deleted; the `TrainTrackGitHub` one keeps 30 days (set by hand).
-- Known, not fixed: after a circuit, the "go heavier" hint is missing for an exercise also done for reps, until its
-  next rep session (`lastSets` in `lib/progression.ts` takes the circuit's timed sets).
 - French `workout.inSession` checked with the user: "abandonner" matches the Discard button. OK as is.
 
 **Start of next session (handoff, end of session 21, a short one):**
