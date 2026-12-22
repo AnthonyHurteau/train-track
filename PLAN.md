@@ -102,23 +102,25 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-20, session 24)
+## Status (updated 2026-12-21, session 25)
 
-**Handoff, end of session 24:**
-- Pushed up to `9c889e6` (REVIEW-2 batches 1–4 + reconcile, the DynamoDB fix, the phase-5 design). The user set the
-  OIDC subject customization and redeployed `TrainTrackGitHub` before the push. **First: check that deploy run**
-  (`gh run list`; in the sandbox `gh` fails TLS: ask the user to run `! gh run watch`, or a subagent with the
-  sandbox off if the user allows it). It's the first run where (1) CI's DynamoDB Local conformance passes the
-  `((…))` fix (`2ac94a9`: every conditional update failed against DynamoDB; the previous run stopped there) and
-  (2) the deploy job assumes the role with the custom subject (I2). `AssumeRoleWithWebIdentity` failing = the
-  subject's form; undo = `gh api -X PUT repos/AnthonyHurteau/train-track/actions/oidc/customization/sub -F
-  use_default=true` + `pnpm --filter infra deploy:github` (the user's AWS credentials).
-- A Dependabot PR ("Bump the actions group with 5 updates") has a red CI: not looked at.
+**Handoff, session 25 (before phase 5):**
+- **Deploy still red** (run 50678191086, `9c889e6`): tests and DynamoDB Local pass now; the role refuses the token
+  (`AssumeRoleWithWebIdentity`). GitHub's setting is right (`repo`, `context`, `job_workflow_ref`, immutable prefix).
+  Not known: the exact `sub` GitHub sends (its docs don't say if `job_workflow_ref` carries the @ids) and what the
+  deployed role trusts. The user reads both (CloudTrail's `userName` of the refused call; `iam get-role`), then fix
+  `deploySubject` to match + `deploy:github`. Nothing after "French, part 3d" (2026-12-19) is live until then.
+- Dependabot PR #1: red only because its base predated `2ac94a9`; rebase asked. Its deploy.yml bumps
+  (configure-aws-credentials v6, setup-python v7) are not exercised by the PR's CI: merge once a deploy is green.
+- Sets start from last time's difficulty too (was always 3); a weight changed in a round carries on to the next
+  rounds of the session (`startFrom`, `lib/session.ts`). Weight isn't recorded for timed dumbbell sets (farmer
+  hold, the full-body circuit): never was, not decided.
+- `Store::query_keys` (account delete); a bounded `query_last` page takes one query, not two.
 - **Next: phase 5, by `PHASE5.md`** (all decisions D1–D13 made with the user; build order in section 4).
   Start with step 1: API keys (model, routes, Settings → Assistant keys, demo twin, tests), then a reviewer.
   The user OK'd writing `.claude/skills/` (for `/promote-exercise`, step 5b): sandbox-denied, write it outside.
-- Open, minor: an old auto-delete log group without retention (delete by hand); account delete reads whole
-  items to get keys (a `pk, sk` projection would be cheaper); `logs_within` ~2 queries per chunk.
+- Open, minor: the old custom-resource log groups without retention, to delete by hand after the first green deploy
+  (`b692613` moves those Lambdas to new groups; until it's live the old ones are in use).
 - French `workout.inSession` checked with the user: "abandonner" matches the Discard button. OK as is.
 
 **Start of next session (handoff, end of session 21, a short one):**
