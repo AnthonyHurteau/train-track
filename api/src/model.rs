@@ -140,6 +140,18 @@ pub struct Tempo {
     pub pause_top: u8,
 }
 
+/// What the coach (`crate::coach`) suggests for an exercise in a workout, shown on its set instead of the app's own hint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CoachHint {
+    pub text: String,
+    /// One dumbbell: offered as a button. The hint is over once a set was logged at it in a session started after `since`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_kg: Option<f64>,
+    /// When it was given, epoch seconds.
+    pub since: i64,
+}
+
 /// One exercise inside a block, with its target.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -161,6 +173,8 @@ pub struct BlockItem {
     pub rest_sec: Option<u16>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<CoachHint>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -388,6 +402,16 @@ impl BlockItem {
     /// `tracking` of the referenced exercise decides which target fields apply.
     pub fn validate(&self, tracking: Tracking) -> Result<(), Msg> {
         text("note", &self.note, 0, 140)?;
+        if let Some(h) = &self.hint {
+            text("hint", &h.text, 1, 200)?;
+            if h.weight_kg.is_some_and(|w| !w.is_finite() || !(0.0..=500.0).contains(&w)) {
+                return Err("a hint's weight must be 0 to 500 kg".into());
+            }
+            // up to 2100: milliseconds are a slip, and such a hint would never end
+            if !(0..=4_102_444_800).contains(&h.since) {
+                return Err("a hint's since must be epoch seconds".into());
+            }
+        }
         if let Some(r) = self.rest_sec {
             if r > 600 {
                 return Err(Msg::new("rest_max", "item rest must be at most 600 sec").with("max", 600));

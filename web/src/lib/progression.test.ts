@@ -38,6 +38,30 @@ describe('progressionHint', () => {
     expect(hint([session(1, top(18))])!.text).toContain('buy plates')
   })
 
+  it('a timed session (the circuit) since says nothing of the rep range, nor the reverse', () => {
+    expect(hint([session(2, [{ durationSec: 40, weightKg: 6, difficulty: 5 }], 'd'), session(1, top())])!.load?.kg).toBe(10)
+    const timed = { exerciseId: 'x', durationSec: 40 }
+    expect(hint([session(2, top(8, 5)), session(1, [{ durationSec: 40, difficulty: 2 }], 'd')], {}, timed)!.kind).toBe('time')
+  })
+
+  it("the coach's hint comes first, with its load, until that weight was used since", () => {
+    const h = { ...target, hint: { text: 'Ease off: 8 kg, slow', weightKg: 8, since: 5 } }
+    const old = session(1, top(8)) // the same weight, before the hint
+    expect(hint([session(4, top(10)), old], {}, h)).toMatchObject({ kind: 'coach', text: 'Ease off: 8 kg, slow', load: { kg: 8 } })
+    expect(hint([session(6, top(10)), old], {}, h)!.kind).toBe('coach') // since, but not at that weight
+    // timed in the circuit at that weight: not the reps it asks for
+    expect(hint([session(6, [{ durationSec: 40, weightKg: 8 }], 'd'), old], {}, h)!.kind).toBe('coach')
+    // done: the app's own hint takes over, and a later weight doesn't bring it back
+    expect(hint([session(6, top(8))], {}, h)).toMatchObject({ kind: 'plates', load: { kg: 10 } })
+    expect(hint([session(7, top(10, 5)), session(6, top(8))], {}, h)).toBeNull()
+  })
+
+  it("the coach's words alone stay, on any exercise; a weight that can't be built has no load", () => {
+    const words = { ...target, hint: { text: 'Pause at the bottom', since: 5 } }
+    expect(hint([session(6, top())], { equipment: 'bodyweight' }, words)).toEqual({ kind: 'coach', text: 'Pause at the bottom' })
+    expect(hint([], {}, { ...target, hint: { text: '9.3', weightKg: 9.3, since: 5 } })!.load).toBeUndefined()
+  })
+
   it('no load hint for bodyweight, to-failure or unknown inventory', () => {
     expect(hint([session(1, top())], { equipment: 'bodyweight' })).toBeNull()
     expect(hint([session(1, [{ reps: 14, difficulty: 1 }])], {}, { exerciseId: 'x', toFailure: true })).toBeNull()

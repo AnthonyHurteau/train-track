@@ -10,7 +10,7 @@
 //   node scripts/ui-check.mjs run <out-dir> [--light] [--empty] [--fr] <step>...   (--fr: the app in French; steps stay English)
 //       Steps, in order: a button's aria-label or visible text (taps it; ~text matches a part of it) ·
 //       go:/path · wait:ms · scroll:y · shot:name (PNG) · axe:name (a violation makes the run exit 1) ·
-//       eval:js (prints the result) · burst:name:button[@ms] (clicks it and keeps ~12 frames over a second,
+//       slide:label@0.2 or slide:label@0.2>0.8 (a real finger on a slider: tap, drag; prints its value) · eval:js (prints the result) · burst:name:button[@ms] (clicks it and keeps ~12 frames over a second,
 //       from ms after the click, laid out in <name>-sheet.png; button js=<code> runs that instead) · reset (a fresh demo, the run's options kept).
 //
 // Note: axe can't work out contrast over gradients or layered translucency; those count as "incomplete"
@@ -346,6 +346,7 @@ async function connect(cdpPort, base) {
         page.violations += v.length
         return console.log(`axe   ${arg}: ${v.map((x) => `${x.id}(${x.count})`).join(' ') || 'clean'}`)
       }
+      if (kind === 'slide') return slide(arg)
       if (kind === 'burst') return burst(more[0], more.slice(1).join(':'), dir)
       if (!(await clickAny(inLanguage(s)))) throw new Error(`no usable button "${inLanguage(s).join('" / "')}" on ${await evaluate('location.pathname')}`)
       await settle()
@@ -356,6 +357,37 @@ async function connect(cdpPort, base) {
   async function clickAny(labels) {
     for (const l of labels) if (await click(l)) return true
     return false
+  }
+
+  /**
+   * A real finger (hit-tested, `touch-action` and scrolling apply, unlike the taps above) on a slider:
+   * `label@0.2` taps at 20 % of its width, `label@0.2>0.8` drags. Prints its value; fails if something covers it.
+   */
+  async function slide(spec) {
+    const [, text, from, to] = /^(.*)@([\d.]+)(?:>([\d.]+))?$/.exec(spec) ?? []
+    if (!text) throw new Error(`slide: give label@0.2 or label@0.2>0.8, not "${spec}"`)
+    const find = `[...document.querySelectorAll('[role="slider"]')].find((e) => ${JSON.stringify(inLanguage(text))}.includes(e.getAttribute('aria-label')) && !e.closest('[inert]'))`
+    const box = await evaluate(`(async () => {
+      const el = ${find}
+      if (!el) return null
+      el.scrollIntoView({ block: 'center', behavior: 'instant' })
+      await new Promise((r) => setTimeout(r, 300))
+      const r = el.getBoundingClientRect()
+      const at = document.elementFromPoint(r.x + r.width * ${from}, r.y + r.height / 2)
+      return { x: r.x, y: r.y + r.height / 2, w: r.width, before: el.getAttribute('aria-valuenow'), over: el.contains(at) ? '' : (at?.outerHTML ?? 'nothing').slice(0, 160) }
+    })()`)
+    if (!box) throw new Error(`no usable slider "${text}"`)
+    if (box.over) throw new Error(`slider "${text}" is covered by ${box.over}`)
+    const point = (f) => [{ x: box.x + box.w * f, y: box.y }]
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(Number(from)) })
+    if (to) for (let i = 1; i <= 8; i++) {
+      await sleep(16)
+      await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(Number(from) + ((Number(to) - Number(from)) * i) / 8) })
+    }
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await settle()
+    const after = await evaluate(`${find}?.getAttribute('aria-valuenow')`)
+    console.log(`slide ${spec}: ${box.before} → ${after}`)
   }
 
   /**

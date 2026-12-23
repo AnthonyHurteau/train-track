@@ -132,10 +132,12 @@ const hint = computed(() =>
 function applyHint() {
   const l = hint.value?.load
   if (!l) return
+  // heavier: back to the bottom of the range (a coach's lighter weight keeps the reps)
+  const heavier = l.kg > (draft.value.weightKg ?? 0)
   draft.value.weightKg = l.kg
   draft.value.platesPerSide = [...l.platesPerSide]
   draft.value.fixed = l.fixed ? true : undefined
-  if (step.value?.target.repMin !== undefined) draft.value.reps = step.value.target.repMin
+  if (heavier && step.value?.target.repMin !== undefined) draft.value.reps = step.value.target.repMin
 }
 
 const lastText = computed(() => {
@@ -495,7 +497,10 @@ function close() {
                   <p v-if="lastText" class="flex items-center gap-1.5 text-sm text-fg-muted"><History class="size-3.5" /> {{ tr('session.lastTime', { text: lastText }) }}</p>
                   <div v-if="hint" class="flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
                     <TrendingUp class="mt-0.5 size-4 shrink-0 text-accent-ink" />
-                    <p class="flex-1 text-sm">{{ hint.text }}</p>
+                    <p class="flex-1 text-sm">
+                      <span v-if="hint.kind === 'coach'" class="block text-xs font-semibold text-accent-ink">{{ tr('hint.coach') }}</span>
+                      {{ hint.text }}
+                    </p>
                     <button
                       v-if="hint.load && draft.weightKg !== hint.load.kg"
                       class="shrink-0 rounded-xl bg-gradient-accent px-3 py-1 text-sm font-semibold text-white transition active:scale-95"

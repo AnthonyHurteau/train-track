@@ -39,6 +39,18 @@ Limits and shapes: `api/src/model.rs` (`validate`). Targets carry no weight: the
 Exercises are the catalog's ids plus the user's own; a new one is a repo change (`api/seed/program.json`):
 **deployed first**, since `coach` checks against this checkout's catalog, not the live app's.
 
+## Hints
+An item of a block can carry `"hint": { "text", "weightKg"?, "since" }`: shown on that exercise's set as "From the coach",
+instead of the app's own hint (go heavier / hold longer). Give them with every review, where there is something to say.
+- `text`: 1 to 200 characters, one instruction, in the user's language (French: Québec).
+- `weightKg`: one dumbbell, a weight they can build (`equipment`): the set gets a "Use X kg" button. The hint ends by
+  itself once a set was logged at that weight after `since`; then the app's own hints are back.
+- without `weightKg` it stays until you change or remove it: remove the ones that are done at each review.
+- `since`: now, epoch seconds (`date +%s`).
+
+The live app refuses a `hint` it doesn't know, and could no longer read that workout: **never write one before the
+deploy that added them (2026-12-22) is green**, and never roll the API back past it while hints are stored.
+
 ## Reading the logs
 - `difficulty` is 0 (easy) to 5 (max). All sets at the top of the range at 3 or less: heavier. Misses or 5s: hold or ease.
 - `weightKg` is one dumbbell. What can be built comes from `equipment` (pairs share the plates). Timed dumbbell sets

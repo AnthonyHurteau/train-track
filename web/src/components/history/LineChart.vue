@@ -18,10 +18,13 @@ const props = withDefaults(defineProps<{
     title: string
     height?: number
     format?: (v: number) => string
-    /** Whole-number data (reps): no ticks between integers. */
-    integer?: boolean
+    /** The least between two ticks: 1 for reps, 5 for seconds (closer ones would read the same). */
+    minStep?: number
+    /** `format` says the unit itself (0:45). */
+    unitless?: boolean
   }>(), {
   height: 200,
+  minStep: 0,
   format: (v: number) => num(Math.round(v * 100) / 100),
 })
 
@@ -42,7 +45,7 @@ const yTicks = computed(() => {
   const span = hi - lo
   const raw = span / 4
   const mag = 10 ** Math.floor(Math.log10(raw))
-  const step = Math.max(props.integer ? 1 : 0, [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!)
+  const step = Math.max(props.minStep, [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!)
   const start = Math.floor(lo / step) * step
   const end = Math.ceil(hi / step) * step
   const ticks: number[] = []
@@ -109,7 +112,7 @@ const peak = computed(() => xy.value.reduce((b, p, i) => (p.value >= xy.value[b]
       />
       <!-- Selective direct label: the peak. -->
       <text v-if="hover === null && xy.length > 1" :x="xy[peak]!.x" :y="xy[peak]!.y - 10" text-anchor="middle" class="tabular text-[11px] font-semibold" fill="var(--fg)">
-        {{ format(xy[peak]!.value) }} {{ unit }}
+        {{ format(xy[peak]!.value) }}{{ unitless ? '' : ` ${unit}` }}
       </text>
     </svg>
     <div

@@ -124,6 +124,16 @@ describe('SessionView', () => {
     expect(wrapper.text()).not.toContain('go heavier')
   })
 
+  it("shows the coach's hint and takes its weight", async () => {
+    const press = { exerciseId: 'press', repMin: 10, repMax: 12, hint: { text: 'Go up: slow on the way down', weightKg: 10, since: 5 } }
+    const { wrapper, t } = await mountSession([{ ...block(['press']), items: [press] }])
+    expect(wrapper.text()).toContain('From the coach')
+    expect(wrapper.text()).toContain('Go up: slow on the way down')
+    await button(wrapper, 'Use 10 kg').trigger('click')
+    await button(wrapper, 'Log set').trigger('click')
+    expect(t.active!.done[0]).toMatchObject({ weightKg: 10, reps: 10 })
+  })
+
   it('logs sets, rests after the round, and moves through the workout', async () => {
     const { wrapper, t } = await mountSession()
     await button(wrapper, 'Log set').trigger('click')

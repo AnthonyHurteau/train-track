@@ -104,6 +104,16 @@ const note = computed({
 
       <TextField v-model="note" :label="t('item.note')" />
 
+      <div v-if="item.hint" class="flex items-start gap-3 rounded-2xl bg-accent/10 p-3 ring-1 ring-accent/30">
+        <p class="flex-1 text-sm">
+          <span class="block text-xs font-semibold text-accent-ink">{{ t('hint.coach') }}</span>
+          {{ item.hint.text }}
+        </p>
+        <button class="shrink-0 rounded-lg px-2 py-1 text-sm font-medium text-fg-muted transition hover:text-fg" :aria-label="t('hint.remove')" @click="delete item.hint">
+          {{ t('action.remove') }}
+        </button>
+      </div>
+
       <Button variant="ghost" class="w-full text-danger hover:text-danger" @click="emit('remove')">
         <Trash2 class="size-4" /> {{ t('item.remove') }}
       </Button>

@@ -274,11 +274,17 @@ function workoutBody(s: DemoState, raw: unknown, id = ''): Omit<Workout, 'id' | 
     if (block.restAfterSec != null && !uint(block.restAfterSec, 65535)) throw badRequest('restAfterSec must be a whole number')
     if (!Array.isArray(block.items)) throw badRequest('items are a list')
     for (const it of block.items) {
-      const item = known(it, ['exerciseId', 'repMin', 'repMax', 'toFailure', 'durationSec', 'tempo', 'restSec', 'note'], 'an item')
+      const item = known(it, ['exerciseId', 'repMin', 'repMax', 'toFailure', 'durationSec', 'tempo', 'restSec', 'note', 'hint'], 'an item')
       if (typeof item.exerciseId !== 'string') throw badRequest('exerciseId must be text')
       for (const k of ['repMin', 'repMax', 'durationSec', 'restSec']) if (item[k] != null && !uint(item[k], 65535)) throw badRequest(`${k} must be a whole number`)
       if (item.toFailure !== undefined && typeof item.toFailure !== 'boolean') throw badRequest('toFailure must be true or false')
       if (item.note !== undefined && typeof item.note !== 'string') throw badRequest('note must be text')
+      if (item.hint != null) {
+        const h = known(item.hint, ['text', 'weightKg', 'since'], 'a hint')
+        if (typeof h.text !== 'string') throw badRequest('text must be text')
+        if (h.weightKg != null && typeof h.weightKg !== 'number') throw badRequest('weightKg must be a number')
+        if (!Number.isInteger(h.since)) throw badRequest('since must be a whole number')
+      }
       if (item.tempo != null) {
         const tempo = known(item.tempo, ['down', 'pauseBottom', 'up', 'pauseTop'], 'a tempo')
         for (const k of ['down', 'pauseBottom', 'up', 'pauseTop']) if (!uint(tempo[k], 255)) throw badRequest(`tempo ${k} must be a whole number`)
@@ -303,6 +309,12 @@ function workoutBody(s: DemoState, raw: unknown, id = ''): Omit<Workout, 'id' | 
       if (!t) throw at(n, unknownExercise(item.exerciseId))
       try {
         text('note', item.note ?? '', 0, 140)
+        if (item.hint) {
+          text('hint', item.hint.text, 1, 200)
+          const kg = item.hint.weightKg ?? 0
+          if (!Number.isFinite(kg) || kg < 0 || kg > 500) throw badRequest("a hint's weight must be 0 to 500 kg")
+          if (item.hint.since < 0 || item.hint.since > 4_102_444_800) throw badRequest("a hint's since must be epoch seconds")
+        }
       } catch (e) {
         throw at(n, e as ApiError)
       }

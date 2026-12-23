@@ -47,7 +47,13 @@ function onScroll() {
 }
 function settled() {
   const i = Math.round(pos.value)
-  if (heading !== undefined && i !== heading) return
+  if (heading !== undefined && i !== heading) {
+    // stopped short of it: a stutter, or something ended the scroll. Still here in a moment: this is the tab
+    // (else the panel on screen would stay inert, dead to touch).
+    heading = undefined
+    settle = setTimeout(settled, 300)
+    return
+  }
   heading = undefined
   const t = props.tabs[i]
   // a swipe that lands on another tab (a tap's own scroll arrives at the tab already chosen)
@@ -61,6 +67,14 @@ function pick(value: T) {
   if (value === model.value) return
   model.value = value
   feel.select()
+}
+
+/** A finger on the pager takes over from a tap's scroll: where it lets go is the tab. */
+function grab() {
+  if (heading === undefined) return
+  heading = undefined
+  clearTimeout(settle)
+  settle = setTimeout(settled, 300)
 }
 
 function scrollTo(i: number, smooth = !reduced.value || reduced.value === 'no-preference') {
@@ -170,6 +184,7 @@ const height = computed(() => {
       class="-mx-5 flex snap-x snap-mandatory items-start gap-10 overflow-x-auto overflow-y-hidden overscroll-x-contain px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       :style="{ height: height !== undefined ? `${height}px` : undefined, scrollPaddingInline: '1.25rem' }"
       @scroll.passive="onScroll"
+      @pointerdown.passive="grab"
     >
       <div
         v-for="(t, i) in tabs"

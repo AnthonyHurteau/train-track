@@ -258,6 +258,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_hint_on_an_exercise() {
+        let s = sam().await;
+        let with = |hint: Value| {
+            let mut m = mobility();
+            m["blocks"][0]["items"][0]["hint"] = hint;
+            json!({ "workouts": [m] })
+        };
+        let hint = json!({ "text": "Squeeze the glutes", "weightKg": 8.0, "since": 5 });
+        apply(&s, "sam", &changes(with(hint.clone()))).await.unwrap();
+        let pulled = pull(&s, "sam", 1).await.unwrap();
+        let m = pulled["workouts"].as_array().unwrap().iter().find(|w| w["id"] == "mobility").unwrap();
+        assert_eq!(m["blocks"][0]["items"][0]["hint"], hint);
+
+        let s = sam().await;
+        for bad in [json!({ "text": "", "since": 5 }), json!({ "text": "Go" }), json!({ "text": "Go", "since": 5, "weightKg": 501 }), json!({ "text": "Go", "since": 5, "kg": 8 }), json!({ "text": "Go", "since": 1_797_908_658_000_i64 }), json!({ "text": "x".repeat(201), "since": 5 })] {
+            assert!(rehearse(&s, "sam", &changes(with(bad.clone()))).await.is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
     async fn refuses_what_the_app_would() {
         let s = sam().await;
         let mut m = mobility();

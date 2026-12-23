@@ -36,6 +36,24 @@ describe('SwipeTabs', () => {
     w.unmount()
   })
 
+  it.each(['a finger takes over', 'the scroll just stops'])("a tap's scroll that never arrives (%s): the panel on screen is the live one", async (how) => {
+    vi.useFakeTimers()
+    const { w, tab } = mountTabs()
+    const first = w.find('[role="tabpanel"]')
+    const pager = first.element.parentElement!
+    pager.scrollTo = () => {} // the smooth scroll to B, cut short before it moved
+    await w.findAll('[role="tab"]')[1]!.trigger('click')
+    expect(first.attributes('inert')).toBeDefined()
+    if (how.startsWith('a finger')) pager.dispatchEvent(new Event('pointerdown'))
+    pager.scrollLeft = 0.2
+    pager.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersByTime(600)
+    await w.vm.$nextTick()
+    expect(tab.value).toBe('a')
+    expect(first.attributes('inert')).toBeUndefined()
+    w.unmount()
+  })
+
   it('keeps the inactive panel out of reach (inert) and labels the panels by their tabs', () => {
     const { w } = mountTabs()
     const [p0, p1] = w.findAll('[role="tabpanel"]')

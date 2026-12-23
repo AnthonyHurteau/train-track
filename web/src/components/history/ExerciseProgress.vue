@@ -66,7 +66,7 @@ const records = computed(() =>
           <span :class="dir === 'up' ? 'font-medium text-fg' : 'text-fg-muted'">{{ trendText(trend, metric) }}</span>
         </p>
       </div>
-      <LineChart v-if="series.length > 1" :key="metric" :points="points" :unit="label.unit" :title="label.title" :format="fmt" :integer="metric === 'reps'" />
+      <LineChart v-if="series.length > 1" :key="metric" :points="points" :unit="label.unit" :title="label.title" :format="fmt" :min-step="metric === 'reps' ? 1 : metric === 'time' ? 5 : 0" :unitless="metric === 'time'" />
       <p v-else class="py-6 text-center text-sm text-fg-muted">{{ tr('metric.one') }}</p>
     </div>
     <div class="mt-3 grid grid-cols-2 gap-3">

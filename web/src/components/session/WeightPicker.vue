@@ -49,7 +49,9 @@ function choose(o: Load) {
 // Keep the value buildable (new step, mode switch, inventory change).
 watch(
   [options, weight],
-  () => {
+  ([opts, kg], [was]) => {
+    // a weight set from outside (a hint) that only one bell can make: load one, don't change the weight
+    if (opts === was && loading.value === 2 && !has(opts, kg) && has(singleOpts.value, kg)) return void (mode.value = 'single')
     const at = options.value.find((o) => weight.value !== undefined && Math.abs(o.kg - weight.value) < 1e-6)
     if (at) {
       // same weight, but a fixed bell now (or built again): take the option as listed

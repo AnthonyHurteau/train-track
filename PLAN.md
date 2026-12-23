@@ -102,22 +102,27 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-21, session 25)
+## Status (updated 2026-12-22, session 26)
 
-**Next session, start here** (end of session 25; everything pushed is live, deploys green, nothing half-done):
-1. `git status`: PLAN-only commits may be waiting for the user's push.
-2. Fix the "go heavier" hint (small): `lastSets` in `web/src/lib/progression.ts` takes the latest session of any
-   workout, so after a timed one (the circuit) a rep exercise gets no hint. Skip sets without reps for a rep target
-   (and without a duration for a timed one). Test, `pnpm test`, reviewer.
-3. Look at the exercise page's new weight/time chart tabs on screen (`ui:check`; `chartable` in `lib/history.ts`):
-   tested, never seen. The timed set screen with the weight picker was checked.
-4. Ask the user how these feel in real sessions: prefilled weight and difficulty, the weight picker under the timer,
-   timed sets waiting for Log, side planks pausing between sides, French wording and lengths.
-5. Ask whether phase 4 (animations) can be closed: every built-in has one, the list below still says "awaiting review".
-6. Phase 6 (polish): list what's really left before calling it done; much of it exists (PWA, a11y sweep, haptics).
-7. Training reviews and program edits, for any user: the skill `coach`. The owner's program was changed with it on
-   2026-12-21 (backup in `.coach/`); a review is due after 4 to 6 weeks of logs.
+**Next session, start here:**
+1. `git status`: commits may be waiting for the user's push. Coach hints need that deploy **green before the first one
+   is written** (the older API can't read a workout with a `hint`).
+2. Then a first training review with hints (skill `coach`, section Hints), when the user asks.
+3. Ask whether the difficulty slider is fine on the phone now (see below: the stuck panel was the only cause found).
+4. Phases 4 (animations) and 6 (polish) are closed: the user approved the animations and the sessions' feel on
+   2026-12-22, and every phase 6 item is done. Optional: `ui:check axe --accents`, last run before session 16.
 Phase 5 (MCP) is shelved: don't start it.
+
+**What session 26 did:**
+- **Set panel dead to touch** (reported as "the difficulty sliders can't be modified"): a tap on "How to" whose scroll
+  was cut short (swiped back) left the tab on "How to" with the Set panel on screen but `inert`; Log still worked.
+  `SwipeTabs`: a finger takes over, and a scroll that stops short settles where it is. The slider alone was never
+  found broken (a real finger on every kind of set: `ui:check run <dir> … slide:Difficulty@0.9`).
+- **Coach hints**: `hint { text, weightKg?, since }` on a workout's item, shown as "From the coach" instead of the app's
+  hint; one with a weight ends once logged at it, one without stays until changed. Removable in the workout editor.
+- The app's hint reads the last session done the same way (reps or time): the circuit no longer hides "go heavier".
+- A hint's weight that only one bell can make switches the picker to one dumbbell (it snapped to a pair's weight).
+- Time chart: ticks 5 s apart (they repeated), "0:45" not "0:45 s".
 
 **What session 25 did:**
 - **Deploy role fixed**: the tightened trust (`b692613`) had never reached the AWS account (`deploy:github` stops
@@ -792,7 +797,7 @@ Session 5 (2026-12-12), awaiting review:
   (`api/seed/program.json`: A, B, C, optional D, forearm finisher F; rotation A→B→C→B).
   Web: tab shell, Today, workout editor, exercise library/editor, rotation editor.
 - [x] **Phase 3 — tracking.** Waiting on feedback from the user's real sessions.
-- [ ] **Phase 4 — animations.** Figure approved (e5dee2e). Now rolling out the other exercises in families.
+- [x] **Phase 4 — animations.** All approved by the user 2026-12-22. Figure approved (e5dee2e). Now rolling out the other exercises in families.
   Done (awaiting review): the standing family, 10 more built-ins in `web/src/animations/index.ts`: biceps
   curl, hammer curl, lateral raise, standing overhead press, farmer hold, single-leg calf raise, Romanian
   deadlift, reverse lunge, bent-over row, rear-delt fly. Rig support added for them: `plant` (which foot stays
@@ -860,7 +865,7 @@ Session 5 (2026-12-12), awaiting review:
     resumes from Today. Prefill (`lib/session.ts`), plate builder (`lib/plates.ts`, pair/single), plates
     sheet (Today → dumbbell icon), 3 s get-ready + countdown for timed items (auto-logs at 0), rest overlay
     with ±15 s / skip, tones + vibration, screen wake lock, finish screen with add-on suggestions.
-  - [ ] Get feedback on session mode from the user, then fix what they report.
+  - [x] Get feedback on session mode from the user (2026-12-22: feels good).
   - [x] 5. Progression hint (`web/src/lib/progression.ts`), shown on the set screen. Trimmed 2026-12-11 at the
     user's request (the reps/tempo/unilateral/rest ladder wasn't useful): shows only when the last session of the
     exercise, in any workout, had every set at the top of the range with average difficulty ≤ 3 → "go heavier"

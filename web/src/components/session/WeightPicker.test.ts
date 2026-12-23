@@ -101,4 +101,15 @@ describe('WeightPicker', () => {
     expect(wrapper.find('[aria-label="Dumbbells"]').exists()).toBe(true)
     expect(bells(wrapper)).toEqual(['back', 'front'])
   })
+
+  it('a weight set from outside that only one bell can make switches to one dumbbell, and stays', async () => {
+    const { wrapper, weight } = mountPicker({ weight: 8 })
+    weight.value = 14
+    await flushPromises()
+    expect(weight.value).toBe(14)
+    expect(bells(wrapper)).toHaveLength(1)
+    await modeButton(wrapper, /Pair/).trigger('click')
+    await flushPromises()
+    expect(weight.value).not.toBe(14) // by hand: the nearest a pair can make
+  })
 })

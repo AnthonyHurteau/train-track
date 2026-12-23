@@ -47,6 +47,15 @@ export interface Tempo {
   pauseTop: number
 }
 
+/** What the coach suggests for an exercise in a workout (written with `pnpm coach`). */
+export interface CoachHint {
+  text: string
+  /** One dumbbell. The hint is over once a set was logged at it in a session started after `since`. */
+  weightKg?: number
+  /** When it was given, epoch seconds. */
+  since: number
+}
+
 export interface BlockItem {
   exerciseId: string
   repMin?: number
@@ -56,6 +65,7 @@ export interface BlockItem {
   tempo?: Tempo
   restSec?: number
   note?: string
+  hint?: CoachHint
 }
 
 export interface Block {
