@@ -655,8 +655,10 @@ export interface Part {
   /**
    * A leg's thigh and shin outlines, and which is nearer the camera: the nearer one is filled again over
    * the farther one's muscles, so a shin's calf never shows through the thigh in front of it (knees up).
+   * `cover` (0..1) is how much: none on a straight leg, where its outline would only cut the leg at the knee,
+   * and none where the two are level, so the nearer one changes without a jump.
    */
-  segments?: { thigh: string; shin: string; near: 'thigh' | 'shin' }
+  segments?: { thigh: string; shin: string; near: 'thigh' | 'shin'; cover: number }
 }
 
 export interface Bell {
@@ -1004,6 +1006,14 @@ function handShapes(s: Side3, sg: 1 | -1, kind: 'fist' | 'flat', down: Vec3): El
   ]
 }
 
+/** The kneecap: on the front of the knee, across it and along the leg (halfway between the thigh and the shin). */
+export function kneecapShape(s: Side3, sg: 1 | -1): Ell {
+  const thigh = limbFrame(s.hip, s.knee, sg)
+  const front = norm(add(thigh.f, limbFrame(s.knee, s.ankle, sg).f))
+  const across = norm(sub(thigh.o, mul(front, dot(thigh.o, front))))
+  return { c: add(s.knee, mul(front, 3.4)), e: [mul(front, 3), mul(across, 3.6), mul(cross(front, across), 3.8)] }
+}
+
 /** Glutes, in the trunk's frame. */
 function gluteShapes(b: Body3): Ell[] {
   return [-5.6, 5.6].map((x) => ({ c: add(add(add(b.pelvis, mul(X, x)), mul(b.spine, -0.06 * BONES.torso)), mul(b.chestN, -7)), e: [mul(X, 6.6), mul(b.spine, 7.4), mul(b.chestN, 5.4)] }))
@@ -1319,12 +1329,9 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   const fade = core ? { ...crotch, rx: 46, ry: 20, strength: 1 - 0.4 * smoothstep(6, 36, thighsAt) } : { ...hip, rx: 23, ry: 18, strength: 1 }
   for (const [name, s, sg] of [['l', body.left, -1], ['r', body.right, 1]] as const) {
     // Leg: thigh, shin, kneecap, foot (heel + forefoot).
-    const fd = norm(sub(s.toe, s.heel))
-    const l0 = cross(fd, v3(0, -1, 0))
-    const lat = len(l0) > 0.2 ? norm(l0) : mul(X, -sg)
     const shin = limbFrame(s.knee, s.ankle, sg)
     const thigh = limbFrame(s.hip, s.knee, sg)
-    const kneeF = norm(add(thigh.f, shin.f))
+    const kneecap = kneecapShape(s, sg)
     // the top rounds off over the hip, flattening as the thigh comes at the camera
     const comeAt = smoothstep(4, 30, Math.abs(depthOf(s.knee) - depthOf(s.hip)))
     // Legs drawn over the trunk (front, 3/4): a thigh hanging straight down meets the trunk along the
@@ -1340,12 +1347,13 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
       ? limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, fullCap * (1 - crease), { outer: lerp(T0, 0.06, crease), inner: lerp(T0, 0.26, crease), outward: hipOut })
       : limbOutline(s.hip, s.knee, PROFILES.thigh, view, place, fullCap)
     const shinPath = limbOutline(s.knee, s.ankle, PROFILES.shin, view, place)
+    const kneeBend = (Math.acos(Math.max(-1, Math.min(1, dot(thigh.u, shin.u)))) * 180) / Math.PI
     // only lying down do the thigh and shin cross on screen (knees up, seen from the feet)
-    const segments = anchor === 'floor' ? { thigh: thighPath, shin: shinPath, near: avgDepth([s.knee, s.ankle]) > avgDepth([s.hip, s.knee]) ? ('shin' as const) : ('thigh' as const) } : undefined
+    const segments = anchor === 'floor' ? { thigh: thighPath, shin: shinPath, near: avgDepth([s.knee, s.ankle]) > avgDepth([s.hip, s.knee]) ? ('shin' as const) : ('thigh' as const), cover: smoothstep(20, 55, kneeBend) * smoothstep(0, 1.5, Math.abs(depthOf(s.ankle) - depthOf(s.hip))) } : undefined
     limb(`leg-${name}`, core ? [s.hip, s.knee, s.ankle] : [s.hip, s.knee, s.ankle, s.toe], [
       thighPath,
       shinPath,
-      ell(add(s.knee, mul(kneeF, 3.4)), [mul(kneeF, 3), mul(lat, 3.6), mul(norm(sub(thigh.u, shin.u)), 3.8)]),
+      ell(kneecap.c, kneecap.e),
       ...footShapes(s, sg).map((f) => ell(f.c, f.e)),
     ], core ? { group: 'core', fade, far: false, depth: (legsOver ? mid + 0.05 : mid - 1) - sg * 0.01, segments } : { group: 'core', fade, depth: mid + sg * -0.5, segments })
     // Arm: upper arm with the deltoid, then forearm and hand. The forearm gets its own outline only

@@ -41,7 +41,7 @@ interface Shape extends Region {
   /** 0..1: how much it glows; only muscles working hard (main movers near the bottom of the rep) glow. */
   glow?: number
   /** Not a muscle: the nearer leg segment's outline, filled again over the farther one's muscles. */
-  cover?: boolean
+  cover?: number
 }
 const mix = (accent: number, other: string) => `color-mix(in oklab, var(--accent) ${Math.round(accent)}%, ${other})`
 /** Muscle shapes per part: neutral tissue first, then every muscle, with its strength. */
@@ -69,9 +69,9 @@ const shapesByPart = computed(() => {
   // legs: the farther segment's muscles, then the nearer segment over them
   for (const p of props.fig.parts) {
     const list = m.get(p.key)
-    if (!p.segments || !list) continue
+    if (!p.segments?.cover || !list) continue
     const near = p.segments.near
-    const cover: Shape = { part: p.key, d: p.segments[near], hot: { x: 0, y: 0, r: 0, facing: 0 }, w: 0, fill: '', cover: true }
+    const cover: Shape = { part: p.key, d: p.segments[near], hot: { x: 0, y: 0, r: 0, facing: 0 }, w: 0, fill: '', cover: p.segments.cover }
     m.set(p.key, [...list.filter((r) => r.seg !== near), cover, ...list.filter((r) => r.seg === near)])
   }
   return m
@@ -291,7 +291,7 @@ const shadowBox = computed(() => {
                     <stop offset="0.45" :stop-color="r.stops[1]" />
                     <stop offset="1" :stop-color="r.stops[2]" />
                   </radialGradient>
-                  <path v-if="r.cover" :d="r.d" :fill="`url(#body${uid})`" stroke="var(--bg)" stroke-width="1.8" stroke-opacity="0.85" stroke-linejoin="round" />
+                  <path v-if="r.cover" :d="r.d" :opacity="r.cover" :fill="`url(#body${uid})`" stroke="var(--bg)" stroke-width="1.8" stroke-opacity="0.85" stroke-linejoin="round" />
                   <path
                     v-else
                     :d="r.d" :transform="r.transform" :fill="r.stops ? `url(#mg-${p.key}-${i}${uid})` : r.fill"

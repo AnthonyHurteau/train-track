@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FLOOR, bisect, reach2 } from './floor'
 import { BUILT_IN } from '.'
 import {
-  BASE_BOX, FLOOR_ASPECT, convexHull, figureFor, floorReach, frameBox, poseAlong, reachOf, selfIntersects, solve3, toBody, toWorld, worldDown, type Contact,
+  BASE_BOX, FLOOR_ASPECT, convexHull, figureFor, floorReach, kneecapShape, frameBox, poseAlong, reachOf, selfIntersects, solve3, toBody, toWorld, worldDown, type Contact,
 } from '@/lib/rig'
 
 const origin = { x: 116, y: 206 }
@@ -230,6 +230,42 @@ describe('floor family', () => {
     expect(leg.segments?.near).toBe('shin')
     const squat = BUILT_IN['goblet-squat']!
     expect(figureFor(squat, solve3(squat.keyframes[0]!), 'quarter', origin).parts.find((p) => p.key === 'leg-l')!.segments).toBeUndefined()
+  })
+
+  it('a straight leg stays in one piece: the overlap at the knee only shows once it bends', () => {
+    const covers = (id: string) => U.flatMap((u) => figureFor(FLOOR[id]!, solve3(poseAlong(FLOOR[id]!.keyframes, u)), 'quarter', origin).parts.flatMap((p) => p.segments?.cover ?? []))
+    for (const id of ['push-up', 'incline-push-up', 'plank']) expect(Math.max(...covers(id)), id).toBe(0)
+    expect(Math.min(...covers('floor-press'))).toBe(1)
+  })
+
+  it('the overlap at the knee changes sides unseen, never in one frame', () => {
+    const N = 400
+    const spec = FLOOR['reverse-crunch']!
+    let swaps = 0
+    for (const view of ['quarter', 'rear'] as const) {
+      const frames = Array.from({ length: N + 1 }, (_, i) => figureFor(spec, solve3(poseAlong(spec.keyframes, i / N)), view, origin).parts)
+      for (const key of ['leg-l', 'leg-r']) {
+        const legs = frames.map((parts) => parts.find((p) => p.key === key)!.segments!)
+        for (let i = 1; i <= N; i++) {
+          if (legs[i]!.near === legs[i - 1]!.near) continue
+          swaps++
+          expect(Math.max(legs[i]!.cover, legs[i - 1]!.cover), `${view} ${key} ${i / N}`).toBeLessThan(0.35)
+        }
+      }
+    }
+    expect(swaps).toBeGreaterThan(0)
+  })
+
+  it('the kneecap is a rounded cap on every knee, bent or straight, never a thin spike', () => {
+    const dot = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => a.x * b.x + a.y * b.y + a.z * b.z
+    for (const [id, spec] of Object.entries(BUILT_IN)) for (const u of U) {
+      const b = solve3(poseAlong(spec.keyframes, u))
+      for (const [s, sg] of [[b.left, -1], [b.right, 1]] as const) {
+        const [f, a, l] = kneecapShape(s, sg).e
+        expect([f, a, l].map((v) => Math.sqrt(dot(v!, v!)).toFixed(3)), `${id} ${u}`).toEqual(['3.000', '3.600', '3.800'])
+        for (const [v, w] of [[f, a], [a, l], [f, l]] as const) expect(Math.abs(dot(v!, w!)), `${id} ${u}`).toBeLessThan(1e-6)
+      }
+    }
   })
 })
 
