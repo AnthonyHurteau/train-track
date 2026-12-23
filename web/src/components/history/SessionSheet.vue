@@ -12,6 +12,7 @@ import { formatClock, summarize } from '@/lib/session'
 import type { SessionLog } from '@/lib/types'
 import { date, num, t } from '@/lib/i18n'
 import { shownName } from '@/lib/exercise-text'
+import { loggedName } from '@/lib/workout-text'
 
 const props = defineProps<{ log: SessionLog | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -22,7 +23,7 @@ const busy = ref(false)
 const error = ref('')
 
 const open = computed({ get: () => !!props.log, set: (v) => !v && (emit('close'), (confirming.value = false)) })
-const title = computed(() => (props.log ? `${props.log.workoutKey} · ${props.log.workoutName}` : ''))
+const title = computed(() => (props.log ? `${props.log.workoutKey} · ${loggedName(props.log, lib.workoutById)}` : ''))
 const when = computed(() =>
   props.log
     ? `${date(props.log.startedAt * 1000, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} · ${formatClock(props.log.endedAt - props.log.startedAt)}`

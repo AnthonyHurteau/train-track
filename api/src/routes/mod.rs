@@ -3,7 +3,7 @@ mod auth;
 pub(crate) mod library;
 mod preferences;
 mod push;
-mod tracking;
+pub(crate) mod tracking;
 
 use crate::error::ApiError;
 use crate::AppState;

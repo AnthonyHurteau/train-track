@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { workoutName } from '@/lib/workout-text'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { motion } from 'motion-v'
@@ -221,7 +222,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
         <div class="space-y-2">
           <RouterLink v-for="w in usedIn" :key="w.id" :to="`/workouts/${w.id}`" class="group flex items-center gap-3 rounded-[22px] bg-bg-elev p-3 ring-1 ring-border transition hover:ring-accent/40">
             <KeyBadge :letter="w.key" size="sm" />
-            <span class="flex-1 font-medium">{{ w.name }}</span>
+            <span class="flex-1 font-medium">{{ workoutName(w) }}</span>
             <ChevronRight class="size-4 text-fg-muted transition group-hover:translate-x-0.5" />
           </RouterLink>
         </div>
@@ -281,7 +282,7 @@ const back = () => (window.history.state?.back ? router.back() : router.replace(
     </Transition>
 
     <Sheet v-model:open="deleteOpen" :title="t('exercise.deleteTitle', { name: shownName(saved) ?? t('exercise.it') })">
-      <p v-if="usedIn.length" class="pb-2 text-sm text-fg-muted">{{ t('exercise.removeFirst', { names: list(usedIn.map((w) => w.name)) }) }}</p>
+      <p v-if="usedIn.length" class="pb-2 text-sm text-fg-muted">{{ t('exercise.removeFirst', { names: list(usedIn.map((w) => workoutName(w))) }) }}</p>
       <p v-if="deleteError" class="pb-2 text-sm text-danger" role="alert">{{ deleteError }}</p>
       <template #footer>
         <Button variant="secondary" class="flex-1" @click="deleteOpen = false">{{ t('action.cancel') }}</Button>

@@ -25,6 +25,7 @@ const MOVES = 12
 const EXPECTED: Record<string, string> = {
   'push-up quarter hidden leg-r': 'feet together: the far leg runs right behind the near one',
   'push-up quarter hidden arm-r': 'the far arm passes behind the chest at the bottom, its hand still on show',
+  'incline-push-up quarter hidden arm-r': 'as in the push-up: behind the chest at the bottom, its hand on the bench on show',
   'dead-bug rear hidden leg-r': 'the extending far leg is partly behind the bent near leg, still reads clearly',
   'bike quarter hidden leg-r': 'the far leg pedals behind the near leg and the frame, still reads clearly',
   // not a draw-order change (the order around it holds): pointing up, the thin far crank sweeps behind the frame's tubes

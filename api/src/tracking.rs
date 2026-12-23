@@ -9,7 +9,7 @@ use serde_json::Value;
 use serde::{Deserialize, Serialize};
 
 pub const LOG_PREFIX: &str = "LOG#";
-const EQUIP_SK: &str = "EQUIP";
+pub const EQUIP_SK: &str = "EQUIP";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

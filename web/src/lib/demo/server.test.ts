@@ -230,7 +230,13 @@ describe('demo backend', () => {
     // a workout can't be its own add-on; what a GET answers, sent back as it came, is accepted
     const w = await call<Workout>('POST', '/workouts', input)
     await fails(call('PUT', `/workouts/${w.id}`, { ...w, addons: [w.id] }), 400, 'bad_request', 'addons_count')
-    expect((await call<Workout>('PUT', `/workouts/${w.id}`, { ...w, name: 'Renamed' })).name).toBe('Renamed')
+    const fr = { name: 'Autre', notes: 'Lentement.' }
+    const both = await call<Workout>('PUT', `/workouts/${w.id}`, { ...w, fr })
+    expect(both.fr).toEqual(fr)
+    await fails(call('POST', '/workouts', { ...input, fr: { name: '' } }), 400, 'bad_request', 'text_length')
+    await fails(call('POST', '/workouts', { ...input, fr: { title: 'x' } }), 400)
+    expect('fr' in (await call<Workout>('POST', '/workouts', { ...input, fr: {} }))).toBe(false)
+    expect((await call<Workout>('PUT', `/workouts/${w.id}`, { ...both, name: 'Renamed' })).name).toBe('Renamed')
   })
 
   it('a finished session is saved, moves the rotation on if it was due, and a retry gets 409', async () => {

@@ -64,7 +64,7 @@ export interface AnimationSpec {
    * body's lowest point rests on the floor, and `pin` stays put across it.
    */
   anchor: 'feet' | 'pelvis' | 'floor'
-  /** With `anchor: 'floor'`: what stays put across the floor (default the pelvis). */
+  /** With `anchor: 'floor'`: what stays put across the floor (default the pelvis). `feet`: the `plant`ed one, or both. */
   pin?: 'pelvis' | 'feet' | 'hands'
   /** `flat`: open hands, palms on the floor (push-ups, planks). Default: fists. */
   hands?: 'fist' | 'flat'
@@ -122,6 +122,10 @@ export interface Chair {
   facing?: number
   /** The seat's top above the floor. Default `CHAIR.height`. */
   height?: number
+  /** Across the seat. Default twice `CHAIR.half`. */
+  width?: number
+  /** `false`: no backrest, a plain bench. */
+  back?: boolean
 }
 
 export interface Dumbbell {
@@ -1075,6 +1079,9 @@ export function seatReach(b: Body3): number {
   return r
 }
 
+/** Half the seat's width. */
+const halfOf = (c: Chair) => (c.width === undefined ? CHAIR.half : c.width / 2)
+
 /** One flat face of the chair on screen, back to front. */
 export interface ChairFace {
   d: string
@@ -1096,7 +1103,7 @@ export interface ChairFace {
  * seat, so the seat never has to cross them.
  */
 function chairFaces(chair: Chair, floorY: number, anchor: Vec3, view: View, placeW: (p: Vec3) => Vec, depthW: (p: Vec3) => number): ChairFace[] {
-  const C = CHAIR
+  const C = { ...CHAIR, half: halfOf(chair) }
   const seatTop = floorY - (chair.height ?? C.height)
   const seatLow = seatTop + C.seat
   const yaw = rad(chair.facing ?? 0)
@@ -1113,10 +1120,10 @@ function chairFaces(chair: Chair, floorY: number, anchor: Vec3, view: View, plac
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) boxes.push({ x: [sx * lx - L, sx * lx + L], y: [seatLow, floorY], z: [sz * lz - L, sz * lz + L], mat: 'frame', r: 0.5 })
     // rear post, up from the seat to the top of the backrest
-    boxes.push({ x: [sx * lx - L, sx * lx + L], y: [seatTop - C.back, seatTop], z: [-lz - L, -lz + L], mat: 'frame', r: 0.7 })
+    if (chair.back !== false) boxes.push({ x: [sx * lx - L, sx * lx + L], y: [seatTop - C.back, seatTop], z: [-lz - L, -lz + L], mat: 'frame', r: 0.7 })
   }
   // backrest panel between the posts, and a rail under the seat at the front
-  boxes.push({ x: [-lx + L, lx - L], y: [seatTop - C.panel[1], seatTop - C.panel[0]], z: [-lz - C.rail / 2, -lz + C.rail / 2], mat: 'seat', r: 1 })
+  if (chair.back !== false) boxes.push({ x: [-lx + L, lx - L], y: [seatTop - C.panel[1], seatTop - C.panel[0]], z: [-lz - C.rail / 2, -lz + C.rail / 2], mat: 'seat', r: 1 })
   boxes.push({ x: [-lx + L, lx - L], y: [seatLow, seatLow + 3.2], z: [lz - 0.9, lz + 0.9], mat: 'frame', r: 0.4 })
   const vd = viewDir(view)
   const f = (n: number) => n.toFixed(2)
@@ -1160,7 +1167,7 @@ function chairFaces(chair: Chair, floorY: number, anchor: Vec3, view: View, plac
 function chairFeet(chair: Chair, anchor: Vec3): Vec3[] {
   const yaw = rad(chair.facing ?? 0)
   const c = v3(anchor.x + (chair.at.x ?? 0), 0, anchor.z + chair.at.z)
-  return [-1, 1].flatMap((x) => [-1, 1].map((z) => add(c, v3(x * CHAIR.half * Math.cos(yaw) + z * CHAIR.deep * Math.sin(yaw), 0, -x * CHAIR.half * Math.sin(yaw) + z * CHAIR.deep * Math.cos(yaw)))))
+  return [-1, 1].flatMap((x) => [-1, 1].map((z) => add(c, v3(x * halfOf(chair) * Math.cos(yaw) + z * CHAIR.deep * Math.sin(yaw), 0, -x * halfOf(chair) * Math.sin(yaw) + z * CHAIR.deep * Math.cos(yaw)))))
 }
 
 export interface Figure {
@@ -1232,7 +1239,7 @@ export function placement(body: Body3, view: View, anchor: AnimationSpec['anchor
   // the anchor point in the world, put at `origin`: on the floor plane (ankle height) under what stays put
   let at: Vec3
   if (anchor === 'floor') {
-    const w = toWorld(body, pin === 'feet' ? mid2(body.left.toe, body.right.toe) : pin === 'hands' ? mid2(body.left.hand, body.right.hand) : body.pelvis)
+    const w = toWorld(body, pin === 'feet' ? (plant === 'near' ? body.left.toe : plant === 'far' ? body.right.toe : mid2(body.left.toe, body.right.toe)) : pin === 'hands' ? mid2(body.left.hand, body.right.hand) : body.pelvis)
     at = v3(w.x, floorY - BONES.ankleHeight, w.z)
   } else if (seated || (anchor === 'pelvis' && bike)) at = v3(0, floorY - BONES.ankleHeight, 0)
   else {
@@ -1270,7 +1277,7 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
     const yaw = rad(chair.facing ?? 0)
     const dx = w.x - (at.x + (chair.at.x ?? 0))
     const dz = w.z - (at.z + chair.at.z)
-    return Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) < CHAIR.half && Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < CHAIR.deep
+    return Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) < halfOf(chair) && Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < CHAIR.deep
   }
   const parts: Part[] = []
   const ell = (c: Vec3, e: [Vec3, Vec3, Vec3]) => ellipsoidPath(c, e, place)

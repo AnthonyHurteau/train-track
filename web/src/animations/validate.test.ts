@@ -24,6 +24,8 @@ describe('custom animations', () => {
       (s) => (s.views = ['side', 'side']),
       (s) => (s.dumbbell = { grip: 'one' }),
       (s) => (s.chair = { at: { x: 1 } }),
+      (s) => (s.chair = { at: { z: 1 }, width: 0 }),
+      (s) => (s.chair = { at: { z: 1 }, back: 'no' }),
       (s) => (s.loop = 0),
       (s) => (s.tempo = { down: 1, up: 1 }),
       (s) => (s.gripper = 'yes'),

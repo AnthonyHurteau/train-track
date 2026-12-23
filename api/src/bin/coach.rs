@@ -1,5 +1,5 @@
 //! For the agent (`.claude/skills/coach`): reads a user's training from the deployed table and edits their
-//! workouts and rotations (`train_track_api::coach`). JSON on stdout.
+//! workouts, rotations and equipment (`train_track_api::coach`). JSON on stdout.
 //!
 //!   coach users
 //!   coach pull <user> [logs=30]

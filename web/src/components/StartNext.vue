@@ -10,6 +10,7 @@ import Button from '@/components/ui/Button.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { useStartWorkout } from '@/lib/start'
+import { workoutName } from '@/lib/workout-text'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
 
 const lib = useLibrary()
@@ -23,10 +24,10 @@ const next = computed(() => lib.nextWorkout)
 <template>
   <Button v-if="resume" class="w-full" @click="router.push('/session')">
     <Play class="size-4 fill-current" aria-hidden="true" />
-    <span class="truncate">{{ tr('home.resume', { key: resume.key, name: resume.name }) }}</span>
+    <span class="truncate">{{ tr('home.resume', { key: resume.key, name: workoutName(resume) }) }}</span>
   </Button>
   <Button v-else-if="next" class="w-full" @click="start(next.id)">
     <Play class="size-4 fill-current" aria-hidden="true" />
-    <span class="truncate">{{ tr('home.startKey', { key: next.key, name: next.name }) }}</span>
+    <span class="truncate">{{ tr('home.startKey', { key: next.key, name: workoutName(next) }) }}</span>
   </Button>
 </template>

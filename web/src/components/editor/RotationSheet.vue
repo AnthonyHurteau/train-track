@@ -8,6 +8,7 @@ import Switch from '@/components/ui/Switch.vue'
 import TextField from '@/components/ui/TextField.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
 import { useLibrary } from '@/stores/library'
+import { workoutName } from '@/lib/workout-text'
 import { errorText } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { keyOf } from '@/lib/workout-edit'
@@ -50,7 +51,7 @@ let opened: { order: string[]; pointer: number } | null = null
 const nextEntry = computed(() => entries.value[pointer.value])
 /** For the row's buttons: "Move Push up" (the day too when the workout is in the rotation twice). */
 function entryName(e: { id: string }) {
-  const name = lib.workoutById.get(e.id)?.name ?? '?'
+  const name = workoutName(lib.workoutById.get(e.id)) ?? '?'
   const i = entries.value.indexOf(e)
   return entries.value.filter((x) => x.id === e.id).length > 1 ? `${name} (${t('home.day', { n: i + 1 })})` : name
 }
@@ -134,7 +135,7 @@ function del() {
         <button class="flex min-w-0 flex-1 items-center gap-3 text-left" :aria-pressed="i === pointer" @click="pointer = i">
           <KeyBadge :letter="lib.workoutById.get(e.id)?.key ?? '?'" size="sm" :muted="i !== pointer" />
           <span class="min-w-0">
-            <span class="block truncate font-medium">{{ lib.workoutById.get(e.id)?.name }}</span>
+            <span class="block truncate font-medium">{{ workoutName(lib.workoutById.get(e.id)) }}</span>
             <span class="block text-xs" :class="i === pointer ? 'text-accent-ink' : 'text-fg-muted'">
               {{ i === pointer ? t('home.nextUp') : t('home.day', { n: i + 1 }) }}
             </span>
@@ -162,7 +163,7 @@ function del() {
         @click="add(w.id)"
       >
         <span class="grid size-7 place-items-center rounded-full bg-bg-elev font-display font-bold">{{ w.key }}</span>
-        {{ w.name }}
+        {{ workoutName(w) }}
         <Plus class="size-3.5 text-fg-muted" />
       </button>
     </div>

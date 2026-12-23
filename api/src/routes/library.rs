@@ -3,7 +3,7 @@
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
 use crate::library::{built_in, Library};
-use crate::model::{rotations_max, unknown_workout, valid_id, Exercise, Rotation, Rotations, Workout, LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_ROTATIONS, MAX_WORKOUTS};
+use crate::model::{rotations_max, unknown_workout, valid_id, Exercise, Rotation, Rotations, Workout, WorkoutWords, LIBRARY_BUDGET, MAX_OWN_EXERCISES, MAX_ROTATIONS, MAX_WORKOUTS};
 use crate::msg::Msg;
 use crate::store::{now_secs, PutMode};
 use crate::AppState;
@@ -311,6 +311,7 @@ async fn create_workout(
 /// Saves a new workout under its `id` (also `coach`'s way in, like the other `Library` functions here).
 pub(crate) async fn add_workout(lib: &Library<'_>, mut w: Workout) -> ApiResult<Workout> {
     validate_workout(lib, &w).await?;
+    w.fr = w.fr.filter(|fr| *fr != WorkoutWords::default());
     let now = now_secs();
     (w.created_at, w.updated_at) = (now, now);
     within_budget(lib, Saving::Workout { new: &w, replacing: None }).await?;
@@ -334,6 +335,7 @@ pub(crate) async fn replace_workout(lib: &Library<'_>, id: String, mut w: Workou
     check_base(base, old.updated_at)?;
     w.id = id;
     validate_workout(lib, &w).await?;
+    w.fr = w.fr.filter(|fr| *fr != WorkoutWords::default());
     w.created_at = old.created_at;
     w.updated_at = next_version(old.updated_at);
     within_budget(lib, Saving::Workout { new: &w, replacing: Some(&w.id) }).await?;

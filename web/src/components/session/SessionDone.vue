@@ -20,6 +20,7 @@ import { useTraining } from '@/stores/training'
 import { buzz, cue } from '@/lib/haptics'
 import type { SessionLog } from '@/lib/types'
 import { shownName } from '@/lib/exercise-text'
+import { loggedName, workoutName } from '@/lib/workout-text'
 
 const props = defineProps<{ log: SessionLog }>()
 defineEmits<{ addon: [id: string]; close: [] }>()
@@ -117,7 +118,7 @@ onUnmounted(() => timers.forEach(clearTimeout))
     </div>
     <motion.div class="mt-6 text-center" :initial="{ opacity: 0, y: still ? 0 : 12 }" :animate="{ opacity: 1, y: 0 }" :transition="{ delay: 0.15 }">
       <h1 ref="title" tabindex="-1" class="font-display text-3xl font-bold outline-none">{{ t('done.title') }}</h1>
-      <p class="mt-1 text-fg-muted">{{ log.workoutKey }} · {{ log.workoutName }}</p>
+      <p class="mt-1 text-fg-muted">{{ log.workoutKey }} · {{ loggedName(log, lib.workoutById) }}</p>
     </motion.div>
 
     <div class="mt-8 grid grid-cols-3 gap-3">
@@ -183,12 +184,12 @@ onUnmounted(() => timers.forEach(clearTimeout))
       >
         <KeyBadge :letter="a.key" size="sm" />
         <span class="flex-1">
-          <span class="block font-semibold">{{ t('done.add', { name: a.name }) }}</span>
+          <span class="block font-semibold">{{ t('done.add', { name: workoutName(a) }) }}</span>
           <span class="block text-xs text-fg-muted">{{ t('done.suggested') }}</span>
         </span>
         <Plus class="size-5 text-accent-ink" />
       </button>
-      <p v-if="nextUp" class="text-center text-sm text-fg-muted">{{ t('done.nextTime', { key: nextUp.key, name: nextUp.name }) }}</p>
+      <p v-if="nextUp" class="text-center text-sm text-fg-muted">{{ t('done.nextTime', { key: nextUp.key, name: workoutName(nextUp) }) }}</p>
       <Button size="lg" class="w-full" @click="$emit('close')">{{ t('action.done') }}</Button>
     </motion.div>
   </div>

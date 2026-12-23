@@ -40,7 +40,7 @@ export function isAnimationSpec(v: unknown): v is AnimationSpec {
     opt(v.hands, oneOf(['fist', 'flat'])) &&
     opt(v.plant, oneOf(['both', 'near', 'far'])) &&
     opt(v.dumbbell, (d) => isObj(d) && oneOf(['goblet', 'pair', 'near'])(d.grip) && opt(d.handle, oneOf(['across', 'neutral', 'end']))) &&
-    opt(v.chair, (c) => isObj(c) && isObj(c.at) && num(c.at.z) && opt(c.at.x, num) && opt(c.facing, num) && opt(c.height, (h) => num(h, 1))) &&
+    opt(v.chair, (c) => isObj(c) && isObj(c.at) && num(c.at.z) && opt(c.at.x, num) && opt(c.facing, num) && opt(c.height, (h) => num(h, 1)) && opt(c.width, (w) => num(w, 1)) && opt(c.back, (b) => typeof b === 'boolean')) &&
     opt(v.frame, oneOf(['body', 'hands'])) &&
     opt(v.gripper, (g) => typeof g === 'boolean') &&
     opt(v.bike, (b) => typeof b === 'boolean') &&

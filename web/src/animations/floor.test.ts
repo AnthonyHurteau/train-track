@@ -57,7 +57,7 @@ describe('floor family', () => {
   const touch = 1
 
   it('every floor exercise is a built-in, anchored to the floor', () => {
-    for (const id of ['push-up', 'plank', 'side-plank', 'floor-press', 'dead-bug']) {
+    for (const id of ['push-up', 'plank', 'side-plank', 'floor-press', 'dead-bug', 'glute-bridge']) {
       expect(BUILT_IN[id], id).toBe(FLOOR[id])
       expect(FLOOR[id]!.anchor).toBe('floor')
       expect(FLOOR[id]!.keyframes.length).toBeGreaterThanOrEqual(2)
@@ -125,6 +125,65 @@ describe('floor family', () => {
       expect(c).toBeLessThan(7)
     }
     expect(clearance('dead-bug', 1, 'foot', 'l')).toBeGreaterThan(30) // other knee stays over the hip
+  })
+
+  it('glute bridge: shoulders, head and soles stay down and in place while the hips rise into one line', () => {
+    const at = (u: number) => solve3(poseAlong(FLOOR['glute-bridge']!.keyframes, u))
+    const feet = at(1).left.ankle.z - at(1).left.shoulder.z
+    for (const u of U) {
+      expect(clearance('glute-bridge', u, 'back'), `back ${u}`).toBeLessThan(touch)
+      expect(clearance('glute-bridge', u, 'head'), `head ${u}`).toBeLessThan(touch)
+      expect(clearance('glute-bridge', u, 'foot'), `foot ${u}`).toBeLessThan(touch)
+      expect(Math.abs(at(u).left.ankle.z - at(u).left.shoulder.z - feet), `feet ${u}`).toBeLessThan(touch)
+    }
+    const hips = (u: number) => floorReach(at(u), 'flat') - at(u).left.hip.y
+    expect(hips(0)).toBeGreaterThan(hips(1) + 10)
+    // top: the thighs carry on the line of the trunk
+    const top = FLOOR['glute-bridge']!.keyframes[0]!
+    expect(top.near.thigh).toBeCloseTo(-top.lean, 1)
+  })
+
+  it('bodyweight floor moves: what should rest on the floor does, through the rep', () => {
+    for (const u of U) {
+      for (const on of ['back', 'head', 'hand'] as const) {
+        expect(clearance('single-leg-glute-bridge', u, on), `bridge ${on} ${u}`).toBeLessThan(1.5)
+        expect(clearance('reverse-crunch', u, on), `crunch ${on} ${u}`).toBeLessThan(1.5)
+      }
+      expect(clearance('single-leg-glute-bridge', u, 'foot', 'l'), `planted ${u}`).toBeLessThan(touch)
+      expect(clearance('bird-dog', u, 'hand', 'l'), `standing hand ${u}`).toBeLessThan(1.5)
+      expect(clearance('bird-dog', u, 'shin', 'r'), `standing knee ${u}`).toBeLessThan(1.5)
+      // lying on the shoulder, which is wider than the hips
+      expect(clearance('side-lying-leg-raise', u, 'trunk'), `side ${u}`).toBeLessThan(5)
+      expect(clearance('hollow-hold', u, 'trunk'), `hollow ${u}`).toBeLessThan(touch)
+      expect(clearance('hollow-hold', u, 'foot'), `hollow legs ${u}`).toBeGreaterThan(5)
+      expect(clearance('hollow-hold', u, 'head'), `hollow head ${u}`).toBeGreaterThan(3)
+    }
+    expect(clearance('single-leg-glute-bridge', 1, 'foot', 'r')).toBeGreaterThan(40)
+    expect(clearance('bird-dog', 0, 'foot', 'l')).toBeGreaterThan(30)
+    expect(clearance('bird-dog', 0, 'hand', 'r')).toBeGreaterThan(30)
+    expect(clearance('side-lying-leg-raise', 0, 'foot', 'r')).toBeGreaterThan(40)
+  })
+
+  it('bench moves: hands on its top (incline push-up), the upper back on its edge (hip thrust), the feet still', () => {
+    for (const u of U) {
+      const at = (id: string) => ({ spec: FLOOR[id]!, b: solve3(poseAlong(FLOOR[id]!.keyframes, u)) })
+      const push = at('incline-push-up')
+      const toe = (b: typeof push.b) => (b.left.toe.z + b.right.toe.z) / 2
+      const seat = push.spec.chair!
+      const top = floorReach(push.b, 'flat') - seat.height!
+      expect(Math.abs(top - reachOf(push.b, 'hand', 'flat')), `palm ${u}`).toBeLessThan(1.5)
+      expect(Math.abs(push.b.left.wrist.z - toe(push.b) - seat.at.z), `on the bench ${u}`).toBeLessThan(20)
+      expect(Math.abs(push.b.left.wrist.x)).toBeLessThan(seat.width! / 2)
+
+      const thrust = at('hip-thrust')
+      const { spine, chestN } = thrust.b
+      const edge = { y: spine.y * 35 - chestN.y * 9.7, z: spine.z * 35 - chestN.z * 9.7 }
+      const bench = thrust.spec.chair!
+      expect(Math.abs(floorReach(thrust.b) - bench.height! - edge.y), `edge height ${u}`).toBeLessThan(touch)
+      expect(Math.abs(toe(thrust.b) + bench.at.z + 20 - edge.z), `edge place ${u}`).toBeLessThan(1.5)
+      expect(clearance('hip-thrust', u, 'foot'), `feet ${u}`).toBeLessThan(touch)
+      expect(clearance('hip-thrust', u, 'trunk'), `hips ${u}`).toBeGreaterThan(3)
+    }
   })
 
   it('a floor frame is wide, of one shape, with the floor where it is standing', () => {

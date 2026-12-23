@@ -8,6 +8,7 @@ import RotationSheet from '@/components/editor/RotationSheet.vue'
 import { useLibrary } from '@/stores/library'
 import { estimateWorkoutMin, summarizeBlocks } from '@/lib/format'
 import { t } from '@/lib/i18n'
+import { shownWorkout, workoutName } from '@/lib/workout-text'
 import UserMenu from '@/components/UserMenu.vue'
 
 const lib = useLibrary()
@@ -103,8 +104,8 @@ function openRotation(id: string | null) {
         >
           <KeyBadge :letter="w.key" :muted="!inRotation(w.id)" />
           <div class="min-w-0 flex-1">
-            <h2 class="truncate font-display text-lg font-semibold">{{ w.name }}</h2>
-            <p class="truncate text-sm text-fg-muted">{{ w.focus }}</p>
+            <h2 class="truncate font-display text-lg font-semibold">{{ workoutName(w) }}</h2>
+            <p class="truncate text-sm text-fg-muted">{{ shownWorkout(w).focus }}</p>
             <p class="mt-1.5 flex items-center gap-3 text-xs text-fg-muted">
               <span class="inline-flex items-center gap-1"><Clock class="size-3" /> ≈ {{ t('unit.min', { n: estimateWorkoutMin(w, lib.exerciseById) }) }}</span>
               <span>{{ summarizeBlocks(w) }}</span>

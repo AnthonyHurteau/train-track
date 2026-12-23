@@ -16,6 +16,7 @@ import { useStartWorkout } from '@/lib/start'
 import WeekGoal from '@/components/WeekGoal.vue'
 import { defaultGoal, weeklyGoal } from '@/lib/goal'
 import { t } from '@/lib/i18n'
+import { shownWorkout, workoutName } from '@/lib/workout-text'
 
 const auth = useAuth()
 const lib = useLibrary()
@@ -75,7 +76,7 @@ onMounted(() => training.loadLogs().catch(() => {}))
     >
       <span class="relative grid size-10 place-items-center rounded-2xl bg-white/20"><Play class="size-5 fill-current" /></span>
       <span class="flex-1">
-        <span class="block font-semibold">{{ t('home.resume', { key: resume.key, name: resume.name }) }}</span>
+        <span class="block font-semibold">{{ t('home.resume', { key: resume.key, name: workoutName(resume) }) }}</span>
         <span class="block text-sm opacity-85">{{ t('home.setsDone', { n: training.active!.index, total: training.steps.length }) }}</span>
       </span>
       <ChevronRight class="size-5" />
@@ -93,8 +94,8 @@ onMounted(() => training.loadLogs().catch(() => {}))
       <RouterLink :to="`/workouts/${next.id}`" class="group mt-3 flex items-end gap-4">
         <span class="font-display text-8xl leading-none font-bold text-gradient">{{ next.key }}</span>
         <div class="min-w-0 flex-1 pb-2">
-          <h2 class="font-display text-2xl font-semibold">{{ next.name }}</h2>
-          <p class="truncate text-sm text-fg-muted">{{ next.focus }}</p>
+          <h2 class="font-display text-2xl font-semibold">{{ workoutName(next) }}</h2>
+          <p class="truncate text-sm text-fg-muted">{{ shownWorkout(next).focus }}</p>
         </div>
         <ChevronRight class="mb-3 size-5 text-fg-muted transition group-hover:translate-x-0.5 group-hover:text-fg" />
       </RouterLink>
@@ -104,7 +105,7 @@ onMounted(() => training.loadLogs().catch(() => {}))
         </span>
         <span class="rounded-full bg-surface px-3 py-1 ring-1 ring-border">{{ t('home.exercises', { n: exerciseCount }) }}</span>
         <span v-for="a in addons" :key="a.id" class="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 ring-1 ring-border">
-          <Plus class="size-3.5" /> {{ a.name }}
+          <Plus class="size-3.5" /> {{ workoutName(a) }}
         </span>
       </div>
       <Button size="lg" class="mt-6 w-full" @click="start(next.id)"><Play class="size-5 fill-current" /> {{ t('home.start') }}</Button>

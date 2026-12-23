@@ -12,7 +12,7 @@ import { ApiError } from '../api'
 import { DEMO_STATE_KEY, DEMO_USER, endDemo, isEmptyDemo } from '../demo'
 import { LOCALES, locale, type Locale } from '../i18n'
 import { MAX_ROTATION_LENGTH, MAX_ROTATION_NAME, MAX_ROTATIONS } from '../rotations'
-import { MUSCLES, type BlockItem, type Exercise, type PlateInventory, type Rotation, type Rotations, type SessionLog, type Tracking, type Workout } from '../types'
+import { MUSCLES, type BlockItem, type Exercise, type PlateInventory, type Rotation, type Rotations, type SessionLog, type Tracking, type Workout, type WorkoutWords } from '../types'
 import { catalog, seedRotations, seedWorkouts } from './catalog'
 import { DEMO_INVENTORY, generateHistory } from './history'
 import { rotationsInFrench, workoutsInFrench } from './seed-fr'
@@ -259,13 +259,15 @@ function exerciseBody(raw: unknown): Exercise {
 
 /** `Workout::validate` (with its serde types), then the add-ons against the library; `id`: the workout's own. */
 function workoutBody(s: DemoState, raw: unknown, id = ''): Omit<Workout, 'id' | 'createdAt' | 'updatedAt'> {
-  const input = known(raw, [...SERVER_SET, 'key', 'name', 'focus', 'notes', 'blocks', 'addons', 'status']) as Partial<Workout>
+  const input = known(raw, [...SERVER_SET, 'key', 'name', 'focus', 'notes', 'fr', 'blocks', 'addons', 'status']) as Partial<Workout>
   if (input.key === undefined || input.name === undefined || input.blocks === undefined) throw badRequest('missing fields')
   if (!Array.isArray(input.blocks)) throw badRequest('blocks are a list')
   const addons = input.addons ?? []
   if (!Array.isArray(addons) || addons.some((a) => typeof a !== 'string')) throw badRequest('addons are a list of ids')
   if (input.status !== undefined) oneOf('status', input.status, ['active', 'draft'])
   // the serde part first (types, unknown fields), as the API parses before it validates
+  const fr = input.fr == null ? undefined : (known(input.fr, ['name', 'focus', 'notes'], 'fr') as WorkoutWords)
+  if (fr) for (const [k, v] of Object.entries(fr)) if (v != null && typeof v !== 'string') throw badRequest(`fr ${k} must be text`)
   for (const b of input.blocks) {
     const block = known(b, ['kind', 'rounds', 'restSec', 'restAfterSec', 'items'], 'a block')
     oneOf('kind', block.kind, ['warmup', 'main', 'finisher'])
@@ -295,6 +297,7 @@ function workoutBody(s: DemoState, raw: unknown, id = ''): Omit<Workout, 'id' | 
   text('name', input.name, 1, 80)
   text('focus', input.focus ?? '', 0, 120)
   text('notes', input.notes ?? '', 0, 2000)
+  if (fr) for (const [k, min, max] of [['name', 1, 80], ['focus', 0, 120], ['notes', 0, 2000]] as const) if (fr[k] != null) text(k, fr[k], min, max)
   if (!input.blocks.length || input.blocks.length > 24) throw badRequest('a workout has 1 to 24 blocks', 'blocks_count', { max: 24 })
   const tracking = new Map(exercises(s).map((e) => [e.id, e.tracking]))
   // `in_block`: the block's number (1-based) with the words
@@ -328,7 +331,7 @@ function workoutBody(s: DemoState, raw: unknown, id = ''): Omit<Workout, 'id' | 
   if (addons.length > 4 || addons.some((a) => !validId(a) || a === id)) throw badRequest('addons: at most 4 other workouts', 'addons_count', { max: 4 })
   // gone (deleted on another device): the words a user gets for a rotation's workout too
   for (const a of addons) if (!s.workouts.some((w) => w.id === a)) throw badRequest(`unknown workout '${a}'`, 'unknown_workout', { id: a })
-  return { key: input.key, name: input.name, focus: input.focus ?? '', notes: input.notes ?? '', blocks: input.blocks, addons, status: input.status ?? 'active' }
+  return { key: input.key, name: input.name, focus: input.focus ?? '', notes: input.notes ?? '', ...(fr && Object.values(fr).some((v) => v != null) ? { fr } : {}), blocks: input.blocks, addons, status: input.status ?? 'active' }
 }
 
 // ── Input checks, as the API's (serde types, `Strict` bodies, the `validate` methods) ──────────────────

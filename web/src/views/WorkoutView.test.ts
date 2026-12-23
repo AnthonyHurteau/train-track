@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { defineComponent } from 'vue'
 import WorkoutView from './WorkoutView.vue'
 import { useLibrary } from '@/stores/library'
+import { setLanguage } from '@/lib/i18n'
 import { mockFetch } from '@/__tests__/helpers'
 import { block, exercise, workout } from '@/__tests__/fixtures'
 
@@ -77,6 +78,22 @@ describe('WorkoutView', () => {
     expect(body).not.toHaveProperty('id')
     expect(lib.workoutById.get('w1')?.blocks).toHaveLength(2)
     expect(button(wrapper, 'Edit').exists()).toBe(true) // back to view mode
+  })
+
+  it('edited in French: shown and typed in French, the English of what was left alone kept', async () => {
+    setLanguage('fr')
+    const { wrapper, lib } = await mountAt('w1')
+    lib.workouts = [workout([block(['a', 'b'])], { id: 'w1', key: 'A', name: 'Push', focus: 'Chest', notes: 'Slowly.', fr: { name: 'Poussée', focus: 'Pectoraux', notes: 'Lentement.' } })]
+    await flushPromises()
+    expect(wrapper.find('section h1').text()).toBe('Poussée')
+    await button(wrapper, 'Modifier').trigger('click')
+    expect(button(wrapper, 'Enregistrer').attributes('disabled')).toBeDefined() // nothing changed yet
+    await wrapper.findAll('input').find((i) => i.element.value === 'Pectoraux')!.setValue('Triceps')
+    const calls = mockFetch({ status: 200, body: lib.workouts[0] })
+    await button(wrapper, 'Enregistrer').trigger('click')
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    const body = JSON.parse(calls[0]!.init.body as string)
+    expect([body.name, body.focus, body.notes, body.fr]).toEqual(['Push', 'Triceps', 'Slowly.', { name: 'Poussée', notes: 'Lentement.' }])
   })
 
   it('discard restores the saved workout without a request', async () => {

@@ -17,6 +17,7 @@ import type { SessionLog } from '@/lib/types'
 import { date as fmtDate, list, t as tr } from '@/lib/i18n' // `t` is the training store here
 import UserMenu from '@/components/UserMenu.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { loggedName } from '@/lib/workout-text'
 import StartNext from '@/components/StartNext.vue'
 
 const t = useTraining()
@@ -149,7 +150,7 @@ function nextMonth() {
                 >
                   <span aria-hidden="true">{{ days.get(keyOf(d))!.map((l) => l.workoutKey).join('') }}</span>
                   <span class="absolute top-1 left-1.5 text-[9px] font-medium opacity-75" aria-hidden="true">{{ d.getDate() }}</span>
-                  <span class="sr-only">{{ tr('history.dayLabel', { date: fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }), names: list(days.get(keyOf(d))!.map((l) => l.workoutName)) }) }}</span>
+                  <span class="sr-only">{{ tr('history.dayLabel', { date: fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }), names: list(days.get(keyOf(d))!.map((l) => loggedName(l, lib.workoutById))) }) }}</span>
                 </button>
                 <span
                   v-else
@@ -183,7 +184,7 @@ function nextMonth() {
           >
             <KeyBadge :letter="l.workoutKey || '?'" size="sm" />
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-semibold">{{ l.workoutName }}</span>
+              <span class="block truncate font-semibold">{{ loggedName(l, lib.workoutById) }}</span>
               <span class="block text-xs text-fg-muted">
                 {{ fmtDate(l.startedAt * 1000, { weekday: 'short', day: 'numeric', month: 'short' }) }}
                 · {{ formatClock(l.endedAt - l.startedAt) }} · {{ tr('history.sets', { n: summarize(l.entries).sets }) }}
@@ -206,7 +207,7 @@ function nextMonth() {
           <button class="flex w-full items-center gap-3 rounded-2xl bg-surface p-3 text-left ring-1 ring-border transition hover:ring-accent/50 active:scale-[0.99]" @click="pick(l)">
             <KeyBadge :letter="l.workoutKey || '?'" size="sm" />
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-semibold">{{ l.workoutName }}</span>
+              <span class="block truncate font-semibold">{{ loggedName(l, lib.workoutById) }}</span>
               <span class="block text-xs text-fg-muted">
                 {{ fmtDate(l.startedAt * 1000, { hour: '2-digit', minute: '2-digit' }) }}
                 · {{ formatClock(l.endedAt - l.startedAt) }} · {{ tr('history.sets', { n: summarize(l.entries).sets }) }}

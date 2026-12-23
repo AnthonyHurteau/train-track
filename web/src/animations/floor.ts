@@ -1,12 +1,13 @@
 /**
- * The floor family: push-up, plank, side plank, floor press, dead bug (`anchor: 'floor'`).
+ * The floor family: push-up, plank, side plank, floor press, dead bug, bridges, hip thrust,
+ * reverse crunch, hollow hold, bird dog, side-lying leg raise (`anchor: 'floor'`).
  *
  * Lying and planking poses have to touch the floor where they should (hands and toes, forearms and toes,
  * the back and the soles) and nowhere else, so rather than hand-tuned angles they are solved: the body
  * angle by bisection until two contacts sit level, the arms by two-bone IK onto a fixed spot on the floor.
  * Angles follow lib/rig.ts: world angles in the sagittal plane, `lean` past 90 tips the torso down.
  */
-import { reachOf, solve3, type AnimationSpec, type Body3, type Contact, type Limbs, type Pose } from '@/lib/rig'
+import { BONES, CHAIR, reachOf, solve3, type AnimationSpec, type Body3, type Contact, type Limbs, type Pose } from '@/lib/rig'
 
 /** Bisection for the x in [lo, hi] where f crosses zero (f(lo) and f(hi) on opposite sides). */
 export function bisect(f: (x: number) => number, lo: number, hi: number, iters = 40): number {
@@ -113,6 +114,42 @@ function pushUp(): AnimationSpec {
   }
 }
 
+/** Wide enough for both hands. */
+const BENCH_WIDTH = 76
+/** The incline push-up's bench: its height, and how far in from its edge the wrists are. */
+const INCLINE = { height: CHAIR.height, in: 9 }
+
+/** Push-up with the hands on a bench: the same body, its hands `INCLINE.height` up, the chest coming down to the bench. */
+function inclinePushUp(): AnimationSpec {
+  const L = ARM.upper * Math.cos(rad(PU_OUT.upper)) + ARM.fore * Math.cos(rad(PU_OUT.fore))
+  const wristY = (b: Body3) => lowest(b, 'foot') - INCLINE.height - PALM_BELOW
+  const toeZ = (b: Body3) => (b.left.toe.z + b.right.toe.z) / 2
+  const top = bisect((x) => wristY(at(proneBody(x))) - at(proneBody(x)).left.shoulder.y - 0.985 * L, 10, 70)
+  const b0 = at(proneBody(top))
+  // the hands a little ahead of the shoulders at the top, so the chest comes down to the bench between them
+  const dz = b0.left.shoulder.z + 5 - toeZ(b0)
+  const pose = (e: number): Pose => {
+    const b = at(proneBody(e))
+    const s = b.left.shoulder
+    const { upper, fore } = reach2(s, { y: wristY(b), z: toeZ(b) + dz }, ARM.upper * Math.cos(rad(PU_OUT.upper)), ARM.fore * Math.cos(rad(PU_OUT.fore)), 'back')
+    return proneBody(e, { upperArm: upper, forearm: fore, armOut: PU_OUT.upper, forearmOut: PU_OUT.fore })
+  }
+  // the front of the chest above the bench
+  const chest = (e: number) => {
+    const b = at(proneBody(e))
+    return lowest(b, 'foot') - INCLINE.height - (b.spine.y * 0.78 * BONES.torso + b.chestN.y * 14.6)
+  }
+  const bottom = bisect((e) => chest(e) - 3.5, 5, top)
+  return {
+    anchor: 'floor',
+    pin: 'feet',
+    hands: 'flat',
+    chair: { at: { z: dz + CHAIR.deep - INCLINE.in }, height: INCLINE.height, width: BENCH_WIDTH, back: false },
+    keyframes: steps(7, top, bottom, pose),
+    tempo: { down: 2, pauseBottom: 0, up: 1, pauseTop: 0.5 },
+  }
+}
+
 // ── Plank ─────────────────────────────────────────────────────────────────
 
 /** Forearm plank: upper arms straight down, forearms along the floor, the body line tipped `e` up; `pike` lifts the hips a touch. */
@@ -173,7 +210,7 @@ const sidePlank: AnimationSpec = {
   tempo: { down: 2, pauseBottom: 0.6, up: 2, pauseTop: 0.6 },
 }
 
-// ── On the back: floor press, dead bug ─────────────────────────────────────
+// ── On the back: floor press, dead bug, glute bridge ─────────────────────────────────────
 
 /** Lying on the back, head towards -z, chin a little tucked. The spine dips a touch towards the head so the upper back meets the floor too. */
 const SUPINE = { lean: -94, neck: 10 }
@@ -245,10 +282,210 @@ function deadBug(): AnimationSpec {
   }
 }
 
+/** Where the bells rest in a bridge, from the pelvis: this far up the trunk and out of the front of the hips (the wrist joint). */
+const HIP_REST = { up: 2, front: 10.5 }
+
+/** Arms along the body, holding a bell on each hip: they turn with the trunk, elbows towards the floor. */
+function armsOnHips(lean: number): Pick<Limbs, 'upperArm' | 'forearm' | 'armOut' | 'forearmOut'> {
+  const out = { upper: 30, fore: -24 }
+  // solved with the trunk upright (the shoulder joint 43 up the spine, 1.5 behind it), then turned with the lean
+  const { upper, fore } = reach2(
+    { y: 0, z: -1.5 }, { y: BONES.torso - 7 - HIP_REST.up, z: HIP_REST.front },
+    ARM.upper * Math.cos(rad(out.upper)), ARM.fore * Math.cos(rad(out.fore)), 'back',
+  )
+  return { upperArm: upper - lean, forearm: fore - lean, armOut: out.upper, forearmOut: out.fore }
+}
+
+const BRIDGE_LEGS = { foot: 90, legOut: 8, shinOut: 2, footOut: 6 }
+
+/**
+ * A bridge with the trunk at `lean`: the shoulders and the back of the head stay on the floor, the feet on
+ * their spot (`feet`: the ankle from the shoulder joint across the floor, and above the floor).
+ */
+function bridgeAt(lean: number, feet: { dz: number; up: number }): Pose {
+  const pose = (neck: number, thigh = 130, shin = 10): Pose => ({ lean, neck, near: { ...BRIDGE_LEGS, ...armsOnHips(lean), thigh, shin } })
+  const b = at(pose(SUPINE.neck))
+  const floor = Math.max(lowest(b, 'trunk'), lowest(b, 'upperArm'))
+  const neck = bisect((n) => lowest(at(pose(n)), 'head') - floor, -10, 60)
+  const { upper, fore } = reach2(
+    b.left.hip, { y: floor - feet.up, z: b.left.shoulder.z + feet.dz },
+    BONES.thigh * Math.cos(rad(BRIDGE_LEGS.legOut)), BONES.shin * Math.cos(rad(BRIDGE_LEGS.shinOut)), 'front',
+  )
+  return pose(neck, upper, fore)
+}
+
+/** Glute bridge: from hips high (shoulders, hips and knees in one line) down to the back flat on the floor. */
+function gluteBridge(): AnimationSpec {
+  const down = at(feetFlat(138, armsOnHips(SUPINE.lean)))
+  const feet = { dz: down.left.ankle.z - down.left.shoulder.z, up: lowest(down, 'foot') - down.left.ankle.y }
+  const top = bisect((lean) => bridgeAt(lean, feet).near.thigh + lean, SUPINE.lean, -135)
+  return {
+    anchor: 'floor',
+    pin: 'feet',
+    dumbbell: { grip: 'pair' },
+    // 3/4 from the head end: from the feet end the knees hide the hips
+    views: ['side', 'rear'],
+    keyframes: steps(7, top, SUPINE.lean, (lean) => bridgeAt(lean, feet)),
+    tempo: { down: 2, pauseBottom: 0, up: 1, pauseTop: 1 },
+  }
+}
+
+/** Arms resting on the floor along the body, palms down, for a body on its back with the floor at `floor`. */
+function armsDown(pose: (arms: Partial<Limbs>) => Pose, floor: number): Partial<Limbs> {
+  const arms = (upperArm: number, forearm: number): Partial<Limbs> => ({ upperArm, forearm, armOut: 16, forearmOut: 8 })
+  const upper = bisect((u) => lowest(at(pose(arms(u, 90))), 'upperArm') - floor, 40, 130)
+  const fore = bisect((f) => at(pose(arms(upper, f))).left.wrist.y + PALM_BELOW - floor, 40, 130)
+  return arms(upper, fore)
+}
+const backOn = (b: Body3) => lowest(b, 'trunk')
+/** The neck that keeps the back of the head on the floor. */
+const headDown = (pose: (neck: number) => Pose, floor: number) => bisect((n) => lowest(at(pose(n)), 'head') - floor, -10, 60)
+
+/** Single-leg glute bridge: the bridge on the near foot, the far leg straight, its thigh level with the other. */
+function singleLegGluteBridge(): AnimationSpec {
+  const rest = at(feetFlat(138, armsOnHips(SUPINE.lean)))
+  const feet = { dz: rest.left.ankle.z - rest.left.shoulder.z, up: lowest(rest, 'foot') - rest.left.ankle.y }
+  const pose = (lean: number): Pose => {
+    const two = bridgeAt(lean, feet)
+    const t = two.near.thigh
+    const arms = armsDown((a) => ({ ...two, near: { ...two.near, ...a } }), backOn(at(two)))
+    return { ...two, near: { ...two.near, ...arms }, far: { thigh: t, shin: t - 4, foot: t + 50, legOut: 5, shinOut: 4 } }
+  }
+  const top = bisect((lean) => bridgeAt(lean, feet).near.thigh + lean, SUPINE.lean, -135)
+  return {
+    anchor: 'floor',
+    pin: 'feet',
+    plant: 'near',
+    hands: 'flat',
+    views: ['side', 'rear'],
+    keyframes: steps(7, top, SUPINE.lean, pose),
+    tempo: { down: 2, pauseBottom: 0, up: 1, pauseTop: 1 },
+  }
+}
+
+/** Where the bench's edge meets the back in a hip thrust: up the trunk, and behind it. */
+const BENCH_EDGE = { up: 35, behind: 9.7 }
+
+/** Hip thrust: the upper back on a bench's edge, turning about it, from trunk and thighs level to the hips low. */
+function hipThrust(): AnimationSpec {
+  const edge = (b: Body3) => ({ y: b.spine.y * BENCH_EDGE.up - b.chestN.y * BENCH_EDGE.behind, z: b.spine.z * BENCH_EDGE.up - b.chestN.z * BENCH_EDGE.behind })
+  const pose = (lean: number, thigh: number, shin: number): Pose => ({ lean, neck: (-62 - lean) * 0.7, near: { ...BRIDGE_LEGS, ...armsOnHips(lean), thigh, shin } })
+  // the top sets the bench's height and the feet's spot: thighs level, shins upright
+  const top = at(pose(-90, 90, 0))
+  const feet = { y: top.left.ankle.y - edge(top).y, z: top.left.ankle.z - edge(top).z }
+  const height = lowest(top, 'foot') - edge(top).y
+  const solved = (lean: number): Pose => {
+    const b = at(pose(lean, 90, 0))
+    const e = edge(b)
+    const { upper, fore } = reach2(
+      b.left.hip, { y: e.y + feet.y, z: e.z + feet.z },
+      BONES.thigh * Math.cos(rad(BRIDGE_LEGS.legOut)), BONES.shin * Math.cos(rad(BRIDGE_LEGS.shinOut)), 'front',
+    )
+    return pose(lean, upper, fore)
+  }
+  return {
+    anchor: 'floor',
+    pin: 'feet',
+    dumbbell: { grip: 'pair' },
+    chair: { at: { z: edge(top).z - CHAIR.deep - (top.left.toe.z + top.right.toe.z) / 2 }, height, width: BENCH_WIDTH, back: false },
+    keyframes: steps(7, -90, -56, solved),
+    tempo: { down: 2, pauseBottom: 0, up: 1, pauseTop: 1 },
+  }
+}
+
+/** Reverse crunch: the knees drawn in and the hips curled up off the floor, then lowered to thighs upright. */
+function reverseCrunch(): AnimationSpec {
+  const pose = (t: number): Pose => {
+    const lean = SUPINE.lean - 24 * t
+    const legs = { thigh: 178 + 44 * t, shin: 92 + 46 * t, foot: 150 + 46 * t, legOut: 6, shinOut: 4, footOut: 6 }
+    const p = (neck: number, arms: Partial<Limbs> = {}): Pose => ({ lean, neck, near: { upperArm: 90, forearm: 90, ...arms, ...legs } })
+    const floor = backOn(at(p(0)))
+    const neck = headDown(p, floor)
+    return p(neck, armsDown((a) => p(neck, a), floor))
+  }
+  return {
+    anchor: 'floor',
+    pin: 'hands',
+    hands: 'flat',
+    views: ['side', 'rear'],
+    keyframes: steps(5, 1, 0, pose),
+    tempo: { down: 2, pauseBottom: 0, up: 1, pauseTop: 0.5 },
+  }
+}
+
+/** Hollow hold: on the lower back, shoulders and long legs held off the floor, arms by the ears. */
+function hollowPose(lift: number): Pose {
+  const lean = -83 + lift
+  return { lean, neck: 12, near: { upperArm: 256 + lift, forearm: 254 + lift, armOut: 4, forearmOut: 0, thigh: 101 + lift, shin: 99 + lift, foot: 139 + lift, legOut: 2, shinOut: 1, footOut: 3 } }
+}
+const hollowHold: AnimationSpec = {
+  anchor: 'floor',
+  views: ['side', 'rear'],
+  // a hold: braced, breathing
+  keyframes: steps(3, 0, 2, hollowPose),
+  tempo: { down: 2, pauseBottom: 0.6, up: 2, pauseTop: 0.6 },
+}
+
+// ── Bird dog ──────────────────────────────────────────────────────────────
+
+/** Bird dog: from the opposite arm and leg held out level, back to hands and knees. */
+function birdDog(): AnimationSpec {
+  // on the knees and the tips of the toes, the shins just off level
+  const shin = bisect((s) => {
+    const b = at({ lean: 80, neck: 0, near: { upperArm: 0, forearm: 0, thigh: 0, shin: s, foot: s + 38 } })
+    return lowest(b, 'foot') - lowest(b, 'shin')
+  }, -120, -80)
+  const four: Partial<Limbs> = { upperArm: 0, forearm: 0, armOut: 2, forearmOut: 2, thigh: 0, shin, foot: shin + 38, legOut: 2, shinOut: 0, footOut: 0 }
+  const pose = (lean: number, t: number): Pose => ({
+    lean,
+    neck: -8,
+    near: { ...four, thigh: -92 * t, shin: shin + (-93 - shin) * t, foot: (shin + 38) * (1 - t) - 52 * t } as Limbs,
+    far: { ...four, upperArm: 97 * t, forearm: 97 * t },
+  })
+  // the trunk's slope puts the palms on the knees' floor
+  const lean = bisect((l) => {
+    const b = at(pose(l, 0))
+    return b.left.wrist.y + PALM_BELOW - Math.max(lowest(b, 'shin'), lowest(b, 'foot'))
+  }, 60, 100)
+  return {
+    anchor: 'floor',
+    hands: 'flat',
+    keyframes: steps(4, 1, 0, (t) => pose(lean, t)),
+    tempo: { down: 2, pauseBottom: 0.3, up: 2, pauseTop: 1 },
+  }
+}
+
+// ── Side-lying leg raise ──────────────────────────────────────────────────
+
+/** On the left side, legs long, the head on the lower arm, the upper hand on the floor in front; the top leg `up` degrees. */
+const sideLying = (up: number): Pose => ({
+  lean: 0,
+  neck: 0,
+  roll: 90,
+  near: { upperArm: 180, forearm: 180, armOut: 4, forearmOut: 0, thigh: 0, shin: 0, foot: 84, legOut: 3, shinOut: 3, footOut: 0 },
+  far: { upperArm: 42, forearm: 88, armOut: -18, forearmOut: -62, legOut: up, shinOut: up },
+})
+const sideLyingLegRaise: AnimationSpec = {
+  anchor: 'floor',
+  hands: 'flat',
+  // the working glute shows from behind
+  views: ['back', 'front'],
+  keyframes: [sideLying(38), sideLying(-2)],
+  tempo: { down: 2, pauseBottom: 0, up: 1.5, pauseTop: 0.5 },
+}
+
 export const FLOOR: Record<string, AnimationSpec> = {
   'push-up': pushUp(),
   plank,
   'side-plank': sidePlank,
   'floor-press': floorPress(),
   'dead-bug': deadBug(),
+  'glute-bridge': gluteBridge(),
+  'single-leg-glute-bridge': singleLegGluteBridge(),
+  'hip-thrust': hipThrust(),
+  'incline-push-up': inclinePushUp(),
+  'reverse-crunch': reverseCrunch(),
+  'hollow-hold': hollowHold,
+  'bird-dog': birdDog(),
+  'side-lying-leg-raise': sideLyingLegRaise,
 }

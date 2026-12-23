@@ -27,6 +27,7 @@ import UserMenu from '@/components/UserMenu.vue'
 import { t } from '@/lib/i18n'
 import { keepFocus } from '@/lib/utils'
 import { shownName } from '@/lib/exercise-text'
+import { shownWorkout, wordsToSave, workoutName } from '@/lib/workout-text'
 
 const props = defineProps<{ id: string }>()
 const lib = useLibrary()
@@ -41,9 +42,12 @@ function blank(): Workout {
 
 const editing = ref(false)
 const draft = ref<Workout | null>(null)
+/** The workout the draft was made from: as stored, and with the words shown then. */
+let from: { stored: Workout; shown: Workout } | undefined
 watch(
   () => props.id,
   () => {
+    from = undefined
     editing.value = isNew.value
     draft.value = isNew.value ? blank() : null
   },
@@ -51,12 +55,12 @@ watch(
 )
 
 /** What's on screen: the draft while editing, otherwise the saved workout. */
-const w = computed(() => (editing.value ? draft.value : saved.value) ?? null)
+const w = computed(() => (editing.value ? draft.value : saved.value && shownWorkout(saved.value)) ?? null)
 /** Something to lose: a change to the saved workout, or anything typed into a new one. */
 const dirty = computed(() => {
   if (!editing.value || !draft.value) return false
   if (isNew.value) return !sameWorkout(draft.value, blank())
-  return !saved.value || !sameWorkout(draft.value, saved.value)
+  return !saved.value || !sameWorkout(from ? wordsToSave(draft.value, from.shown, from.stored) : draft.value, saved.value)
 })
 const invalid = computed(() => {
   const d = draft.value
@@ -69,7 +73,9 @@ const invalid = computed(() => {
 
 function startEdit() {
   if (!saved.value) return
-  draft.value = cloneWorkout(saved.value)
+  const stored = cloneWorkout(saved.value)
+  from = { stored, shown: shownWorkout(stored) }
+  draft.value = cloneWorkout(from.shown)
   editing.value = true
 }
 /** Discard was tapped: leaving doesn't ask again. */
@@ -97,7 +103,7 @@ async function save() {
       editing.value = false
       await router.replace(`/workouts/${created.id}`)
     } else {
-      await lib.updateWorkout(props.id, input, draft.value.updatedAt)
+      await lib.updateWorkout(props.id, from ? wordsToSave(input, from.shown, from.stored) : input, draft.value.updatedAt)
       editing.value = false
       draft.value = null
     }
@@ -232,7 +238,7 @@ const endClass = 'aria-disabled:cursor-default aria-disabled:opacity-30 aria-dis
     </div>
 
     <template v-else>
-      <h1 v-if="editing" class="sr-only">{{ isNew ? t('workouts.new') : t('workout.editName', { name: saved?.name ?? t('workout.it') }) }}</h1>
+      <h1 v-if="editing" class="sr-only">{{ isNew ? t('workouts.new') : t('workout.editName', { name: workoutName(saved) ?? t('workout.it') }) }}</h1>
       <!-- Header -->
       <section v-if="!editing" class="mb-6">
         <div class="flex items-center gap-4">
@@ -267,7 +273,7 @@ const endClass = 'aria-disabled:cursor-default aria-disabled:opacity-30 aria-dis
               :aria-pressed="draft.addons.includes(o.id)"
               @click="toggleAddon(o.id)"
             >
-              {{ o.key }} · {{ o.name }}
+              {{ o.key }} · {{ workoutName(o) }}
             </button>
           </div>
         </div>
@@ -367,7 +373,7 @@ const endClass = 'aria-disabled:cursor-default aria-disabled:opacity-30 aria-dis
         <RouterLink v-for="a in w.addons" :key="a" :to="`/workouts/${a}`"
           class="group flex items-center gap-3 rounded-[24px] bg-bg-elev p-3 ring-1 ring-border transition hover:ring-accent/40">
           <KeyBadge :letter="lib.workoutById.get(a)?.key ?? '?'" size="sm" muted />
-          <span class="flex-1 font-medium">{{ lib.workoutById.get(a)?.name }}</span>
+          <span class="flex-1 font-medium">{{ workoutName(lib.workoutById.get(a)) }}</span>
           <ChevronRight class="size-4 text-fg-muted transition group-hover:translate-x-0.5" />
         </RouterLink>
       </section>
@@ -390,7 +396,7 @@ const endClass = 'aria-disabled:cursor-default aria-disabled:opacity-30 aria-dis
     <ItemSheet v-model:open="itemOpen" :item="editedItem" :exercise="editedItem ? ex(editedItem.exerciseId) : undefined" @remove="removeEditedItem" />
     <BlockSheet v-model:open="blockOpen" :block="editedBlock" @remove="removeEditedBlock" />
     <ExercisePicker v-model:open="pickerOpen" @pick="pick" />
-    <Sheet v-model:open="deleteOpen" :title="t('workout.deleteTitle', { name: saved?.name ?? t('workout.it') })" :description="t('workout.deleteBody')">
+    <Sheet v-model:open="deleteOpen" :title="t('workout.deleteTitle', { name: workoutName(saved) ?? t('workout.it') })" :description="t('workout.deleteBody')">
       <p v-if="deleteError" class="pb-2 text-sm text-danger" role="alert">{{ deleteError }}</p>
       <template #footer>
         <Button variant="secondary" class="flex-1" @click="deleteOpen = false">{{ t('action.cancel') }}</Button>

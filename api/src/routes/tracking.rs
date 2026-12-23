@@ -119,14 +119,18 @@ async fn get_inventory(State(s): State<AppState>, user: CurrentUser) -> ApiResul
 async fn put_inventory(
     State(s): State<AppState>,
     user: CurrentUser,
-    Strict(mut inv): Strict<PlateInventory>,
+    Strict(inv): Strict<PlateInventory>,
 ) -> ApiResult<Json<PlateInventory>> {
+    Ok(Json(save_inventory(&Tracking::new(s.store.as_ref(), &user.username), inv).await?))
+}
+
+/// Checks and saves the whole inventory, from the version it was made from (`updatedAt`; none: no check).
+pub(crate) async fn save_inventory(t: &Tracking<'_>, mut inv: PlateInventory) -> ApiResult<PlateInventory> {
     inv.validate().map_err(ApiError::BadRequest)?;
     inv.plates.sort_by(|a, b| b.kg.total_cmp(&a.kg));
-    let t = Tracking::new(s.store.as_ref(), &user.username);
     let read = t.inventory().await?.updated_at;
     check_base(inv.updated_at, read.unwrap_or(0))?;
     inv.updated_at = Some(next_version(read.unwrap_or(0)));
     t.put_inventory_over(&inv, read).await.map_err(stale_on_race)?;
-    Ok(Json(inv))
+    Ok(inv)
 }

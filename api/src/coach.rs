@@ -1,5 +1,5 @@
 //! `coach` (`src/bin/coach.rs`): an agent, run by the owner from this repo, reads any user's training and edits
-//! their workouts and rotations. The saves are the routes' own (same checks, caps and stale-version guard).
+//! their workouts, rotations and equipment. The saves are the routes' own (same checks, caps and stale-version guard).
 //! Only the program, the equipment and the logs are read out: never `PROFILE` (its password hash) or sessions.
 
 use crate::auth::user_pk;
@@ -7,9 +7,10 @@ use crate::error::ApiError;
 use crate::library::{Library, EDIT_PREFIX, EX_PREFIX, WO_PREFIX};
 use crate::model::{valid_id, Rotation, Rotations, Workout};
 use crate::routes::library::{add_workout, remove_rotation, remove_workout, replace_workout, save_rotation, strict, RotationInput};
+use crate::routes::tracking::save_inventory;
 use crate::store::memory::MemoryStore;
 use crate::store::{PutMode, Store};
-use crate::tracking::Tracking;
+use crate::tracking::{PlateInventory, Tracking, EQUIP_SK};
 use crate::users::{PROFILE_SK, REGISTRY_PK};
 use anyhow::{bail, ensure, Context};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,8 @@ pub struct Changes {
     pub rotations: Vec<Value>,
     pub delete_rotations: Vec<String>,
     pub delete_workouts: Vec<String>,
+    /// The whole equipment as pulled, edited, with its `updatedAt` (none: never saved, the default set).
+    pub equipment: Option<PlateInventory>,
 }
 
 /// What `coach` can change of a user's.
@@ -35,6 +38,7 @@ pub struct Changes {
 pub struct Program {
     pub workouts: Vec<Workout>,
     pub rotations: Rotations,
+    pub equipment: PlateInventory,
 }
 
 pub async fn users(store: &dyn Store) -> anyhow::Result<Vec<String>> {
@@ -52,14 +56,14 @@ pub async fn check_user(store: &dyn Store, user: &str) -> anyhow::Result<()> {
 
 pub async fn program(store: &dyn Store, user: &str) -> anyhow::Result<Program> {
     let lib = Library::new(store, user);
-    Ok(Program { workouts: lib.workouts().await?, rotations: lib.rotations().await? })
+    Ok(Program { workouts: lib.workouts().await?, rotations: lib.rotations().await?, equipment: Tracking::new(store, user).inventory().await? })
 }
 
 /// Everything to plan with: the program, the exercises (what they are, not their text and animations), the
 /// equipment and the last `logs` sessions, newest first.
 pub async fn pull(store: &dyn Store, user: &str, logs: usize) -> anyhow::Result<Value> {
     check_user(store, user).await?;
-    let Program { workouts, rotations } = program(store, user).await?;
+    let Program { workouts, rotations, equipment } = program(store, user).await?;
     let exercises: Vec<Value> = Library::new(store, user)
         .exercises()
         .await?
@@ -71,14 +75,14 @@ pub async fn pull(store: &dyn Store, user: &str, logs: usize) -> anyhow::Result<
         .collect();
     let tracking = Tracking::new(store, user);
     Ok(json!({ "user": user, "workouts": workouts, "rotations": rotations, "exercises": exercises,
-        "equipment": tracking.inventory().await?, "logs": tracking.logs(logs, None).await? }))
+        "equipment": equipment, "logs": tracking.logs(logs, None).await? }))
 }
 
 /// Tries `changes` on a copy in memory: the program before and after, or why they'd be refused.
 pub async fn rehearse(store: &dyn Store, user: &str, changes: &Changes) -> anyhow::Result<(Program, Program)> {
     check_user(store, user).await?;
     let copy = MemoryStore::new();
-    for prefix in [WO_PREFIX, "ROT", EX_PREFIX, EDIT_PREFIX] {
+    for prefix in [WO_PREFIX, "ROT", EX_PREFIX, EDIT_PREFIX, EQUIP_SK] {
         for item in store.query(&user_pk(user), prefix).await? {
             copy.put(item, PutMode::Overwrite).await?;
         }
@@ -127,10 +131,16 @@ pub async fn apply(store: &dyn Store, user: &str, changes: &Changes) -> anyhow::
     for id in &changes.delete_workouts {
         remove_workout(&lib, id).await.map_err(|e| in_words(e, "delete workout", id))?;
     }
+    if let Some(new) = &changes.equipment {
+        let tracking = Tracking::new(store, user);
+        // without a version the route saves over anything
+        let made_from = PlateInventory { updated_at: Some(new.updated_at.unwrap_or(0)), ..new.clone() };
+        save_inventory(&tracking, made_from).await.map_err(|e| in_words(e, "equipment", "save"))?;
+    }
     Ok(())
 }
 
-/// What changed: each workout and rotation that differs, before and after (null: not there).
+/// What changed: each workout and rotation that differs, and the equipment, before and after (null: not there).
 pub fn diff(before: &Program, after: &Program) -> Value {
     fn changed<T: PartialEq + Serialize>(a: &[T], b: &[T], id: impl Fn(&T) -> &str) -> Vec<Value> {
         let mut ids: Vec<&str> = a.iter().chain(b).map(&id).collect();
@@ -143,7 +153,9 @@ pub fn diff(before: &Program, after: &Program) -> Value {
             .map(|(i, x, y)| json!({ "id": i, "before": x, "after": y }))
             .collect()
     }
+    let equipment = (before.equipment != after.equipment).then(|| json!({ "before": before.equipment, "after": after.equipment }));
     json!({
+        "equipment": equipment,
         "workouts": changed(&before.workouts, &after.workouts, |w| &w.id),
         "rotations": changed(&before.rotations.rotations, &after.rotations.rotations, |r| &r.id),
         "activeRotation": { "before": before.rotations.active, "after": after.rotations.active },
@@ -275,6 +287,48 @@ mod tests {
         for bad in [json!({ "text": "", "since": 5 }), json!({ "text": "Go" }), json!({ "text": "Go", "since": 5, "weightKg": 501 }), json!({ "text": "Go", "since": 5, "kg": 8 }), json!({ "text": "Go", "since": 1_797_908_658_000_i64 }), json!({ "text": "x".repeat(201), "since": 5 })] {
             assert!(rehearse(&s, "sam", &changes(with(bad.clone()))).await.is_err(), "{bad}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_workout_in_both_languages() {
+        let s = sam().await;
+        let with = |fr: Value| {
+            let mut m = mobility();
+            m["fr"] = fr;
+            json!({ "workouts": [m] })
+        };
+        let fr = json!({ "name": "Mobilité", "notes": "Doucement." });
+        apply(&s, "sam", &changes(with(fr.clone()))).await.unwrap();
+        let pulled = pull(&s, "sam", 1).await.unwrap();
+        assert_eq!(pulled["workouts"].as_array().unwrap().iter().find(|w| w["id"] == "mobility").unwrap()["fr"], fr);
+        let s = sam().await;
+        let (_, after) = rehearse(&s, "sam", &changes(with(json!({})))).await.unwrap();
+        assert_eq!(after.workouts.iter().find(|w| w.id == "mobility").unwrap().fr, None, "no words: none");
+        for bad in [json!({ "name": "" }), json!({ "title": "x" }), json!({ "focus": "x".repeat(121) })] {
+            assert!(rehearse(&s, "sam", &changes(with(bad.clone()))).await.is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn adds_a_fixed_pair_to_the_equipment() {
+        let s = sam().await;
+        let pulled = pull(&s, "sam", 1).await.unwrap()["equipment"].clone();
+        let with = |fixed: Value| {
+            let mut e = pulled.clone();
+            e["fixed"] = fixed;
+            json!({ "equipment": e })
+        };
+        let c = changes(with(json!([{ "kg": 0.9, "count": 2 }])));
+        let (before, after) = rehearse(&s, "sam", &c).await.unwrap();
+        assert_eq!(program(&s, "sam").await.unwrap(), before, "a rehearsal writes nothing");
+        assert_eq!((after.equipment.fixed.len(), &after.equipment.plates), (1, &before.equipment.plates));
+        assert_eq!(diff(&before, &after)["equipment"]["after"]["fixed"][0]["kg"], 0.9);
+        assert!(diff(&before, &before)["equipment"].is_null());
+        apply(&s, "sam", &c).await.unwrap();
+        assert_eq!(program(&s, "sam").await.unwrap().equipment.fixed, after.equipment.fixed);
+        // made from the version before; not what the app takes
+        assert!(refused(&s, with(json!([]))).await.contains("pull again"));
+        assert!(refused(&sam().await, with(json!([{ "kg": 0, "count": 2 }]))).await.contains("fixed dumbbells"));
     }
 
     #[tokio::test]

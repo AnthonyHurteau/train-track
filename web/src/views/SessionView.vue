@@ -11,6 +11,7 @@ import Button from '@/components/ui/Button.vue'
 import Sheet from '@/components/ui/Sheet.vue'
 import Stepper from '@/components/ui/Stepper.vue'
 import KeyBadge from '@/components/KeyBadge.vue'
+import { workoutName } from '@/lib/workout-text'
 import EquipmentSheet from '@/components/EquipmentSheet.vue'
 import DifficultySlider from '@/components/session/DifficultySlider.vue'
 import WeightPicker from '@/components/session/WeightPicker.vue'
@@ -385,7 +386,7 @@ function close() {
           </button>
           <div class="min-w-0 flex-1">
             <p class="flex items-center gap-2 truncate font-display font-semibold">
-              <KeyBadge :letter="t.workout.key" size="sm" /> {{ t.workout.name }}
+              <KeyBadge :letter="t.workout.key" size="sm" /> {{ workoutName(t.workout) }}
             </p>
             <p class="tabular text-xs text-fg-muted"><SessionClock :started-at="t.active.startedAt" /> · {{ Math.min(t.active.index + 1, t.steps.length) }}/{{ t.steps.length }}</p>
           </div>

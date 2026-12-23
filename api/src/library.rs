@@ -384,9 +384,13 @@ mod tests {
         rotations.validate(|id| workout_ids.contains(&id)).unwrap();
         assert_eq!(rotations.rotations[0].order, ["a", "b", "c", "b"]);
 
-        // Every seeded exercise is used somewhere.
+        // Every catalog exercise is used by a seed workout, except those only other programs use.
+        const CATALOG_ONLY: [&str; 8] = [
+            "glute-bridge", "single-leg-glute-bridge", "hip-thrust", "incline-push-up", "reverse-crunch", "hollow-hold", "bird-dog", "side-lying-leg-raise",
+        ];
         for e in &p.exercises {
-            assert!(p.workouts.iter().any(|w| w.exercise_ids().any(|id| id == e.id)), "{} unused", e.id);
+            let used = p.workouts.iter().any(|w| w.exercise_ids().any(|id| id == e.id));
+            assert_eq!(used, !CATALOG_ONLY.contains(&e.id.as_str()), "{}: used by a seed workout?", e.id);
         }
         // Spot-check the program against the PDF.
         let a = p.workouts.iter().find(|w| w.id == "a").unwrap();

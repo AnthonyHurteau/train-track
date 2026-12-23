@@ -1,6 +1,6 @@
 ---
 name: coach
-description: Read any Train Track user's training (workouts, rotations, plates, logged sessions) from the live database and edit their workouts and rotations. Use when the owner asks to review someone's progress, suggest next steps, or create/change a workout or rotation for a user.
+description: Read any Train Track user's training (workouts, rotations, plates, logged sessions) from the live database and edit their workouts, rotations and equipment. Use when the owner asks to review someone's progress, suggest next steps, create/change a workout or rotation for a user, or add weights to their equipment.
 ---
 
 # Coach
@@ -24,16 +24,22 @@ pnpm -s coach apply <user> <abs path>.json --write  saves
 
 ## Changes file
 ```json
-{ "workouts": [], "rotations": [], "deleteRotations": [], "deleteWorkouts": [] }
+{ "workouts": [], "rotations": [], "deleteRotations": [], "deleteWorkouts": [], "equipment": {} }
 ```
 Every key is optional; they run in this order. `workouts` are whole workouts, shaped as pulled:
 - replace: the pulled workout, edited, with its `id` and its `updatedAt` (refused if it changed since: pull again);
-- create: a new `id` (a slug: `mobility`), no `updatedAt`. A workout named in another's `addons` goes first.
+- create: a new `id` (a slug: `mobility`), no `updatedAt`. A workout named in another's `addons` goes first;
+- both languages: `name`, `focus`, `notes` in English, and `"fr": { "name"?, "focus"?, "notes"? }` in Québec French. Change the
+  two together (an old `fr` left in place is what a French user still reads). Item notes and hints have one language only.
+  Needs the deploy that added `fr` (2026-12-23) green: the API before it ignores it, and a save in the app drops it.
 
 `rotations`: `{ "id", "name", "order": [workout ids], "pointer"?, "active"?, "was"? }`.
 - replace: `was` = that rotation exactly as pulled (refused if it changed since: pull again). If the order changes,
   `pointer` is required: the index, in the new order, of the workout that was next (so they don't lose their place);
 - create: a new `id`, no `was`. `active: true` makes it the one Today follows.
+
+`equipment`: the whole object as pulled, edited (its `updatedAt` too, if it has one: refused if it changed since). Fixed
+dumbbells go in `fixed`: `{ "kg": 0.9, "count": 2 }` is a pair; weights are in kg (lb × 0.4536, rounded to 0.1).
 
 Limits and shapes: `api/src/model.rs` (`validate`). Targets carry no weight: the app starts from the last weight logged.
 Exercises are the catalog's ids plus the user's own; a new one is a repo change (`api/seed/program.json`):
@@ -60,4 +66,5 @@ deploy that added them (2026-12-22) is green**, and never roll the API back past
 ## Undo
 `--write` keeps the program as it was in `.coach/<user>-<time>.json` (not in git) and prints the path. To restore a
 workout: pull, then send the old content with the current `updatedAt` (deleted: without it). A rotation: its old `name`,
-`order` and `pointer`, with `was` as pulled now, and `active: true` on the one that was active.
+`order` and `pointer`, with `was` as pulled now, and `active: true` on the one that was active. The equipment: the old
+object with the current `updatedAt`.

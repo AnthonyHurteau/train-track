@@ -77,12 +77,20 @@ export interface Block {
   items: BlockItem[]
 }
 
+export interface WorkoutWords {
+  name?: string
+  focus?: string
+  notes?: string
+}
+
 export interface Workout {
   id: string
   key: string
   name: string
   focus: string
   notes: string
+  /** Its words in French, for the fields that have some. Shown through `lib/workout-text`. */
+  fr?: WorkoutWords
   blocks: Block[]
   addons: string[]
   status: Status

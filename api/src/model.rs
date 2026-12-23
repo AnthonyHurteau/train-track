@@ -200,6 +200,18 @@ pub struct Block {
     pub items: Vec<BlockItem>,
 }
 
+/// A workout's words in another language.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WorkoutWords {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Workout {
@@ -212,6 +224,9 @@ pub struct Workout {
     pub focus: String,
     #[serde(default)]
     pub notes: String,
+    /// Its words in French, for the fields that have some (the others read the same in every language).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fr: Option<WorkoutWords>,
     pub blocks: Vec<Block>,
     /// Workouts suggested right after this one (e.g. the forearm finisher).
     #[serde(default)]
@@ -358,6 +373,7 @@ pub fn animation_spec(v: &Value) -> bool {
         && opt(m.get("chair"), &|c| c.and_then(Value::as_object).is_some_and(|c| {
             c.get("at").and_then(Value::as_object).is_some_and(|at| n(at.get("z")) && opt(at.get("x"), &n))
                 && opt(c.get("facing"), &n) && opt(c.get("height"), &|h| num(h, 1.0, BIG))
+                && opt(c.get("width"), &|w| num(w, 1.0, BIG)) && opt(c.get("back"), &boolean)
         }))
         && opt(m.get("frame"), &one_of(&["body", "hands"]))
         && opt(m.get("gripper"), &boolean)
@@ -458,6 +474,11 @@ impl Workout {
         text("name", &self.name, 1, 80)?;
         text("focus", &self.focus, 0, 120)?;
         text("notes", &self.notes, 0, 2000)?;
+        if let Some(fr) = &self.fr {
+            for (field, value, min, max) in [("name", &fr.name, 1, 80), ("focus", &fr.focus, 0, 120), ("notes", &fr.notes, 0, 2000)] {
+                value.as_ref().map_or(Ok(()), |v| text(field, v, min, max))?;
+            }
+        }
         if self.blocks.is_empty() || self.blocks.len() > 24 {
             return Err(Msg::new("blocks_count", "a workout has 1 to 24 blocks").with("max", 24));
         }
@@ -756,7 +777,7 @@ mod tests {
         let pose = json!({"lean": 12, "neck": -5, "near": {"upperArm": 10, "forearm": 80, "thigh": 90, "shin": -90, "foot": 0, "twist": 30, "fingers": 0.5},
             "far": {"thigh": 80}, "roll": 75, "crank": 180});
         let full = json!({"views": ["side", "front"], "anchor": "pelvis", "pin": "pelvis", "hands": "flat", "plant": "near",
-            "dumbbell": {"grip": "pair", "handle": "neutral"}, "chair": {"at": {"x": 0, "z": 20}, "facing": 180, "height": 45},
+            "dumbbell": {"grip": "pair", "handle": "neutral"}, "chair": {"at": {"x": 0, "z": 20}, "facing": 180, "height": 45, "width": 72, "back": false},
             "frame": "body", "gripper": false, "bike": false, "loop": 2, "keyframes": [pose.clone(), pose.clone()],
             "tempo": {"down": 2, "pauseBottom": 0, "up": 1, "pauseTop": 0}, "extra": "kept"});
         assert!(animation_spec(&full));
@@ -767,7 +788,7 @@ mod tests {
         };
         for (path, v) in [("/keyframes", json!([])), ("/keyframes/0", json!({})), ("/keyframes/0/near/thigh", json!("x")),
             ("/keyframes/0/lean", json!(1e9)), ("/keyframes/0/near/fingers", json!(2)), ("/anchor", json!("head")),
-            ("/views", json!(["top"])), ("/views", json!([])), ("/views", json!(["side", "side"])), ("/dumbbell", json!({"grip": "one"})), ("/chair/at", json!({"x": 1})),
+            ("/views", json!(["top"])), ("/views", json!([])), ("/views", json!(["side", "side"])), ("/dumbbell", json!({"grip": "one"})), ("/chair/at", json!({"x": 1})), ("/chair/width", json!(0)), ("/chair/back", json!("no")),
             ("/loop", json!(0)), ("/tempo", json!({"down": 1, "up": 1})), ("/gripper", json!("yes"))] {
             assert!(!broken(path, v.clone()), "{path} = {v}");
         }

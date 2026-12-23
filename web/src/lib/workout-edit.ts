@@ -5,6 +5,7 @@
 import { toRaw } from 'vue'
 import { t } from './i18n'
 import type { Block, BlockItem, Exercise, Workout } from './types'
+import { workoutName } from './workout-text'
 
 const keys = new WeakMap<object, string>()
 let seq = 0
@@ -115,7 +116,10 @@ export function duplicateInput(w: Workout, existingKeys: string[]) {
   // a key is 1 to 3 characters (API): the number takes the place of the last letters
   const chars = [...rest.key]
   for (let n = 2; existingKeys.includes(key); n++) key = `${chars.slice(0, Math.max(0, 3 - String(n).length)).join('')}${n}`
-  return { ...rest, key, name: t('workout.copyName', { name: rest.name }) }
+  // one name for every language: the copy's
+  if (rest.fr) delete rest.fr.name
+  if (rest.fr && !Object.keys(rest.fr).length) delete rest.fr
+  return { ...rest, key, name: t('workout.copyName', { name: workoutName(w) }) }
 }
 
 /**

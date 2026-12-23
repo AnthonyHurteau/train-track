@@ -102,7 +102,7 @@ export const useTraining = defineStore('training', () => {
    * The session's workout: the saved one, else (deleted meanwhile, on another device) the letter and name it
    * started under, with its own plan. Undefined for an older session whose workout is gone: it can't go on.
    */
-  const workout = computed<Pick<Workout, 'id' | 'key' | 'name'> | undefined>(() => {
+  const workout = computed<Pick<Workout, 'id' | 'key' | 'name' | 'fr'> | undefined>(() => {
     const a = active.value
     if (!a) return undefined
     if (saved.value) return saved.value
