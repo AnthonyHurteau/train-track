@@ -105,10 +105,16 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 ## Status (updated 2026-12-22, session 26)
 
 **Next session, start here:**
-1. `git status`: commits may be waiting for the user's push. Coach hints need that deploy **green before the first one
-   is written** (the older API can't read a workout with a `hint`).
-2. Then a first training review with hints (skill `coach`, section Hints), when the user asks.
-3. Ask whether the difficulty slider is fine on the phone now (see below: the stuck panel was the only cause found).
+1. `git status` / the deploy run: at the end of session 26 nothing of it was pushed (`c6db8f1` and the PLAN commits wait
+   for the user's `git push`). Coach hints need that deploy **green before the first one is written** (the older API
+   can't read a workout with a `hint`).
+2. **Slider, still to confirm with the user** (asked, not answered yet): when the difficulty slider was stuck in the
+   2026-12-22 session, were weight and reps stuck too, and did it last the whole session? The bug fixed below froze all
+   three and cleared on the next set. Only the slider, or the whole session: there's another bug to find. That day's
+   log wasn't read (AWS sign-in expired): `pnpm -s coach pull` it and look at the difficulties set by set.
+   Another possible reading: a new difficulty doesn't carry to the next round, which opens at last time's (`startFrom`).
+3. A first training review with hints (skill `coach`, section Hints): the user wants the coach to write them. Needs
+   `! aws sso login --profile train-track` from the user, and their OK before `--write`.
 4. Phases 4 (animations) and 6 (polish) are closed: the user approved the animations and the sessions' feel on
    2026-12-22, and every phase 6 item is done. Optional: `ui:check axe --accents`, last run before session 16.
 Phase 5 (MCP) is shelved: don't start it.
