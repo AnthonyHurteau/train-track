@@ -108,11 +108,10 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 1. `git status` / the deploy run: at the end of session 26 nothing of it was pushed (`c6db8f1` and the PLAN commits wait
    for the user's `git push`). Coach hints need that deploy **green before the first one is written** (the older API
    can't read a workout with a `hint`).
-2. **Slider, still to confirm with the user** (asked, not answered yet): when the difficulty slider was stuck in the
-   2026-12-22 session, were weight and reps stuck too, and did it last the whole session? The bug fixed below froze all
-   three and cleared on the next set. Only the slider, or the whole session: there's another bug to find. That day's
-   log wasn't read (AWS sign-in expired): `pnpm -s coach pull` it and look at the difficulties set by set.
-   Another possible reading: a new difficulty doesn't carry to the next round, which opens at last time's (`startFrom`).
+2. **Slider, waiting for the user's 2026-12-23 session**: they say only the difficulty slider was stuck on 2026-12-22 (weight
+   and reps still worked), which the Set panel fix below doesn't explain. That fix is live (deploy of `4644083`, green) and
+   the slider seemed fine to them in the demo. Ask how the session went: fine = close this; stuck again = a separate bug,
+   get the exercise, the kind of set and what they tapped just before. No code change until then.
 3. A first training review with hints (skill `coach`, section Hints): the user wants the coach to write them. Needs
    `! aws sso login --profile train-track` from the user, and their OK before `--write`.
 4. Phases 4 (animations) and 6 (polish) are closed: the user approved the animations and the sessions' feel on
