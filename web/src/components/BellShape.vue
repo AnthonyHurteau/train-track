@@ -4,7 +4,7 @@
  * A fixed dumbbell's hex heads are prisms: their side is the hull of the two end hexagons (a corner up), with
  * the edges that face the camera, and their near face a hexagon.
  */
-import type { BellPiece } from '@/lib/rig'
+import type { BellPiece, Vec } from '@/lib/rig'
 
 export interface BellPieceDraw {
   kind: BellPiece['kind']
@@ -16,6 +16,8 @@ export interface BellPieceDraw {
   ry: number
   rot: number
   face?: { x: number; y: number; rx: number; ry: number }
+  /** An ab wheel's spokes, on screen. */
+  spokes?: { a: Vec; b: Vec }[]
 }
 defineProps<{ pieces: BellPieceDraw[]; uid: string }>()
 
@@ -46,6 +48,9 @@ const COIL_TURNS = 4
 /** The bike's tubes and flywheel: muted like the chair, so the figure stays in front. */
 const FRAME = 'color-mix(in oklch, var(--fg) 30%, var(--bg-elev))'
 const FRAME_FACE = 'color-mix(in oklch, var(--fg) 24%, var(--bg-elev))'
+/** An ab wheel: a dark rubber tyre round an accent rim. */
+const TYRE = 'color-mix(in oklch, var(--fg) 26%, var(--bg-elev))'
+const TYRE_EDGE = 'color-mix(in oklch, var(--fg) 12%, var(--bg))'
 </script>
 
 <template>
@@ -65,7 +70,7 @@ const FRAME_FACE = 'color-mix(in oklch, var(--fg) 24%, var(--bg-elev))'
       v-else
       :x="p.x - p.w / 2" :y="p.y - p.h / 2" :width="p.w" :height="p.h" :rx="p.rx" :ry="p.ry"
       :transform="`rotate(${p.rot} ${p.x} ${p.y})`"
-      :fill="p.kind === 'plate' ? `url(#iron${uid})` : p.kind === 'grip' ? 'var(--steel-lo)' : p.kind === 'frame' ? FRAME : 'var(--steel)'"
+      :fill="p.kind === 'plate' ? `url(#iron${uid})` : p.kind === 'grip' ? 'var(--steel-lo)' : p.kind === 'frame' ? FRAME : p.kind === 'tyre' ? TYRE : 'var(--steel)'"
       :stroke="p.kind === 'plate' ? 'color-mix(in oklab, var(--accent-2) 55%, black)' : 'color-mix(in oklch, var(--fg) 25%, var(--bg))'" stroke-width="0.5"
     />
     <g v-if="p.kind === 'coil'" :transform="`rotate(${p.rot} ${p.x} ${p.y})`">
@@ -75,6 +80,12 @@ const FRAME_FACE = 'color-mix(in oklch, var(--fg) 24%, var(--bg-elev))'
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" :fill="FRAME_FACE" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.5" />
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.82" :ry="p.face.ry * 0.82" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="none" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-opacity="0.5" stroke-width="0.5" />
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.16" :ry="p.face.ry * 0.16" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="var(--steel)" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.4" />
+    </template>
+    <template v-else-if="p.face && p.kind === 'tyre'">
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" :fill="TYRE" :stroke="TYRE_EDGE" stroke-width="0.5" />
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.74" :ry="p.face.ry * 0.74" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" :fill="`url(#iron${uid})`" :stroke="EDGE" stroke-width="0.45" />
+      <line v-for="(s, j) in p.spokes" :key="j" :x1="s.a.x" :y1="s.a.y" :x2="s.b.x" :y2="s.b.y" :stroke="EDGE" stroke-opacity="0.75" stroke-width="1.3" stroke-linecap="round" />
+      <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx * 0.2" :ry="p.face.ry * 0.2" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="var(--steel)" :stroke="TYRE_EDGE" stroke-width="0.4" />
     </template>
     <template v-else-if="p.face && p.kind === 'coil'">
       <ellipse :cx="p.face.x" :cy="p.face.y" :rx="p.face.rx" :ry="p.face.ry" :transform="`rotate(${p.rot} ${p.face.x} ${p.face.y})`" fill="var(--steel)" stroke="color-mix(in oklch, var(--fg) 25%, var(--bg))" stroke-width="0.45" />

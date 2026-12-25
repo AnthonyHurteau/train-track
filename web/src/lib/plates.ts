@@ -1,6 +1,6 @@
 import { animationFor } from '@/animations'
 import type { Exercise, PlateInventory } from './types'
-import { num } from './i18n'
+import { num, t } from './i18n'
 
 /** A dumbbell you can use: its weight and the plates on each side, heaviest first; or a fixed one (no plates). */
 export interface Load {
@@ -98,6 +98,13 @@ export function nearestLoad(options: Load[], kg: number): Load | undefined {
 export function formatKg(kg: number): string {
   return num(round2(kg))
 }
+
+/** A set logged at 0 kg: a dumbbell exercise done without any weight, by choice (no `weightKg`: none was asked). */
+export const NO_LOAD: Load = { kg: 0, platesPerSide: [] }
+/** "8 kg", or "No weight". */
+export const weightText = (kg: number) => (kg > 0 ? `${formatKg(kg)} kg` : t('weight.none'))
+/** "8 kg last time", "no weight last time". */
+export const lastWeightText = (kg: number) => (kg > 0 ? t('session.kgLastTime', { kg: formatKg(kg) }) : t('session.noWeightLastTime'))
 
 /**
  * Seed exercises held with one bell that have no animation yet (the animation's `dumbbell.grip` says it

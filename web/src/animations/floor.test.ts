@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FLOOR, bisect, reach2 } from './floor'
 import { BUILT_IN } from '.'
 import {
-  BASE_BOX, FLOOR_ASPECT, convexHull, figureFor, floorReach, kneecapShape, frameBox, poseAlong, reachOf, selfIntersects, solve3, toBody, toWorld, worldDown, type Contact,
+  BASE_BOX, FLOOR_ASPECT, WHEEL, bellDepth, convexHull, figureFor, floorReach, kneecapShape, frameBox, poseAlong, reachOf, selfIntersects, solve3, toBody, toWorld, worldDown, wheelPieces, type Contact,
 } from '@/lib/rig'
 
 const origin = { x: 116, y: 206 }
@@ -184,6 +184,43 @@ describe('floor family', () => {
       expect(clearance('hip-thrust', u, 'foot'), `feet ${u}`).toBeLessThan(touch)
       expect(clearance('hip-thrust', u, 'trunk'), `hips ${u}`).toBeGreaterThan(3)
     }
+  })
+
+  it('ab wheel: on the floor under both hands, rolling out without slipping, the knees or toes put, the body off the floor', () => {
+    for (const [id, on] of [['ab-wheel-rollout', 'shin'], ['standing-ab-wheel-rollout', 'foot'], ['ab-wheel-plank', 'foot']] as const) {
+      const spec = FLOOR[id]!
+      let last: { z: number; spin: number } | undefined
+      for (let i = 0; i <= 40; i++) {
+        const u = i / 40
+        const b = solve3(poseAlong(spec.keyframes, u))
+        const [wheel] = wheelPieces(b)
+        expect(Math.abs(floorReach(b) - wheel!.center.y - WHEEL.r), `${id} wheel ${u}`).toBeLessThan(touch)
+        expect(floorReach(b) - reachOf(b, on), `${id} ${on} ${u}`).toBeLessThan(touch)
+        expect(floorReach(b) - reachOf(b, 'trunk'), `${id} trunk ${u}`).toBeGreaterThan(2)
+        // the fists stay clear of the wheel, on its handles
+        expect(b.right.hand.x - b.left.hand.x, id).toBeGreaterThan(2 * WHEEL.half + 6)
+        const now = { z: wheel!.center.z - (b.left.toe.z + b.right.toe.z) / 2, spin: wheel!.pieces![0]!.spin! }
+        if (last) {
+          expect(now.z, `${id} rolls away ${u}`).toBeGreaterThan(last.z)
+          expect(((now.spin - last.spin) * Math.PI * WHEEL.r) / 180, `${id} turns ${u}`).toBeCloseTo(now.z - last.z, 6)
+        }
+        last = now
+      }
+    }
+    expect(FLOOR['ab-wheel-rollout']!.keyframes.at(-1)!.near.upperArm).toBeGreaterThan(70) // reaching well ahead
+  })
+
+  it('ab wheel: drawn between the arms, whichever way they reach', () => {
+    for (const id of ['ab-wheel-rollout', 'standing-ab-wheel-rollout', 'ab-wheel-plank'])
+      for (const view of ['side', 'quarter'] as const)
+        for (const u of U) {
+          const spec = FLOOR[id]!
+          const f = figureFor(spec, solve3(poseAlong(spec.keyframes, u)), view, origin)
+          const depth = (k: string) => f.parts.find((p) => p.key === k)!.depth
+          const wheel = bellDepth(wheelPieces(f.body)[0]!, f)
+          expect(wheel, `${id} ${view} ${u}`).toBeLessThan(depth('farm-l'))
+          expect(wheel, `${id} ${view} ${u}`).toBeGreaterThan(Math.max(depth('farm-r'), depth('uarm-r')))
+        }
   })
 
   it('a floor frame is wide, of one shape, with the floor where it is standing', () => {

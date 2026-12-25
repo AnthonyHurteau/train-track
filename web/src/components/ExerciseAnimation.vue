@@ -20,6 +20,8 @@ const props = withDefaults(
     plates?: number[]
     /** A fixed dumbbell of this weight (hex heads): drawn instead of plates. */
     fixedKg?: number
+    /** Done without any weight: the hands are empty (same camera frame). */
+    noWeight?: boolean
   }>(),
   { view: 'side', timeline: true },
 )
@@ -67,7 +69,7 @@ const layout = (sec: number) => {
   return figureFor(props.spec, body, props.view, ORIGIN.value)
 }
 const fig = computed(() => layout(seconds.value))
-const bellList = computed(() => heldItems(props.spec, fig.value.body, props.plates, props.fixedKg))
+const bellList = computed(() => heldItems(props.noWeight ? { ...props.spec, dumbbell: undefined } : props.spec, fig.value.body, props.plates, props.fixedKg))
 
 /** 0 at rest, 1 at the hardest point (bottom and drive): a wide range so the flex reads. */
 const pulse = computed(() =>
@@ -83,7 +85,7 @@ const glow = computed(() => [
 /** A fading trail behind each dumbbell. */
 const trails = computed(() => {
   const db = props.spec.dumbbell
-  if (!db || props.at !== undefined || reduced.value === 'reduce') return []
+  if (!db || props.noWeight || props.at !== undefined || reduced.value === 'reduce') return []
   const pts: Vec[][] = []
   for (let i = 0; i < 16; i++) {
     // only where the bells were: the body posed and placed, not laid out (16 layouts a frame cost ~6 ms)

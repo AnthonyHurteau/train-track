@@ -30,7 +30,7 @@ import { errorText } from '@/lib/api'
 import SessionEditSheet from '@/components/session/SessionEditSheet.vue'
 import SessionPlanSheet from '@/components/session/SessionPlanSheet.vue'
 import SessionClock from '@/components/session/SessionClock.vue'
-import { dumbbellsUsed, formatKg } from '@/lib/plates'
+import { dumbbellsUsed, formatKg, lastWeightText, weightText } from '@/lib/plates'
 import { progressionHint } from '@/lib/progression'
 import { buzz, unlockAudio } from '@/lib/haptics'
 import { alarmSync, alertStatus, alertsOn } from '@/lib/rest-alerts'
@@ -144,7 +144,7 @@ function applyHint() {
 const lastText = computed(() => {
   const l = last.value
   if (!l) return ''
-  const parts = [l.weightKg !== undefined ? `${formatKg(l.weightKg)} kg` : '', l.reps !== undefined ? tr('unit.reps', { n: l.reps }) : '', l.durationSec !== undefined ? formatClock(l.durationSec) : '']
+  const parts = [l.weightKg !== undefined && weighted.value ? weightText(l.weightKg) : '', l.reps !== undefined ? tr('unit.reps', { n: l.reps }) : '', l.durationSec !== undefined ? formatClock(l.durationSec) : '']
   return parts.filter(Boolean).join(' × ') + (l.difficulty !== undefined ? ` · ${l.difficulty}/5` : '')
 })
 
@@ -158,7 +158,7 @@ function stepInfo(index: number) {
   const ex = lib.exerciseById.get(s.exerciseId)
   const l = prefill(t.logs, t.active!.workoutId, s.exerciseId, s.round, s.block)
   const kg = startFrom(t.steps, t.active!.done, index, t.logs, t.active!.workoutId)?.weightKg
-  const w = kg === undefined || ex?.equipment !== 'dumbbell' ? '' : ` · ${kg === l?.weightKg ? tr('session.kgLastTime', { kg: formatKg(kg) }) : `${formatKg(kg)} kg`}`
+  const w = kg === undefined || ex?.equipment !== 'dumbbell' ? '' : ` · ${kg === l?.weightKg ? lastWeightText(kg) : weightText(kg)}`
   return { index, name: shownName(ex) ?? s.exerciseId, detail: `${formatTarget(s.target, ex, { reps: true })}${w}` }
 }
 /** What comes after the rest: the whole superset. */
@@ -507,7 +507,7 @@ function close() {
                       class="shrink-0 rounded-xl bg-gradient-accent px-3 py-1 text-sm font-semibold text-white transition active:scale-95"
                       @click="applyHint"
                     >
-                      {{ tr('session.useKg', { kg: formatKg(hint.load.kg) }) }}
+                      {{ hint.load.kg > 0 ? tr('session.useKg', { kg: formatKg(hint.load.kg) }) : tr('weight.none') }}
                     </button>
                   </div>
                   <div class="space-y-3" :class="(lastText || hint) && 'pt-2'">
@@ -519,7 +519,7 @@ function close() {
                 </div>
               </template>
               <template #howto>
-                <ExerciseHowTo :exercise="exercise" :level="2" :tempo="step.target.tempo" :plates="weighted ? plates : undefined" :fixed-kg="weighted && fixed ? weight : undefined" />
+                <ExerciseHowTo :exercise="exercise" :level="2" :tempo="step.target.tempo" :plates="weighted ? plates : undefined" :fixed-kg="weighted && fixed ? weight : undefined" :no-weight="weighted && weight === 0" />
               </template>
             </SwipeTabs>
           </motion.section>

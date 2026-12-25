@@ -44,6 +44,7 @@ export function isAnimationSpec(v: unknown): v is AnimationSpec {
     opt(v.frame, oneOf(['body', 'hands'])) &&
     opt(v.gripper, (g) => typeof g === 'boolean') &&
     opt(v.bike, (b) => typeof b === 'boolean') &&
+    opt(v.wheel, (w) => typeof w === 'boolean') &&
     opt(v.loop, (l) => num(l, 0.2, 60)) &&
     opt(v.tempo, (t) => isObj(t) && ['down', 'pauseBottom', 'up', 'pauseTop'].every((p) => num(t[p], 0, 10)) && num(Number(t.down) + Number(t.up), 0.1))
   )

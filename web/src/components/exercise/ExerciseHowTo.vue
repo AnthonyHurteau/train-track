@@ -8,12 +8,12 @@ import type { Exercise, Tempo } from '@/lib/types'
 import { shownCues, shownDescription } from '@/lib/exercise-text'
 
 /** `level`: the heading level of its section titles (3 under a sheet's title, 2 right under a page's h1). */
-withDefaults(defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: number; level?: 2 | 3 }>(), { level: 3 })
+withDefaults(defineProps<{ exercise: Exercise; tempo?: Tempo; plates?: number[]; fixedKg?: number; noWeight?: boolean; level?: 2 | 3 }>(), { level: 3 })
 </script>
 
 <template>
   <div class="space-y-5">
-    <ExerciseStage :exercise="exercise" :tempo="tempo" :plates="plates" :fixed-kg="fixedKg" />
+    <ExerciseStage :exercise="exercise" :tempo="tempo" :plates="plates" :fixed-kg="fixedKg" :no-weight="noWeight" />
     <p v-if="shownDescription(exercise)" class="leading-relaxed">{{ shownDescription(exercise) }}</p>
     <ul v-if="shownCues(exercise).length" class="space-y-2">
       <li v-for="c in shownCues(exercise)" :key="c" class="flex gap-3 rounded-2xl bg-surface px-4 py-3 text-sm ring-1 ring-border">

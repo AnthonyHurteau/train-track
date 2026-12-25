@@ -1,13 +1,13 @@
 /**
  * The floor family: push-up, plank, side plank, floor press, dead bug, bridges, hip thrust,
- * reverse crunch, hollow hold, bird dog, side-lying leg raise (`anchor: 'floor'`).
+ * reverse crunch, hollow hold, bird dog, side-lying leg raise, ab wheel (`anchor: 'floor'`).
  *
  * Lying and planking poses have to touch the floor where they should (hands and toes, forearms and toes,
  * the back and the soles) and nowhere else, so rather than hand-tuned angles they are solved: the body
  * angle by bisection until two contacts sit level, the arms by two-bone IK onto a fixed spot on the floor.
  * Angles follow lib/rig.ts: world angles in the sagittal plane, `lean` past 90 tips the torso down.
  */
-import { BONES, CHAIR, reachOf, solve3, type AnimationSpec, type Body3, type Contact, type Limbs, type Pose } from '@/lib/rig'
+import { BONES, CHAIR, WHEEL, reachOf, solve3, type AnimationSpec, type Body3, type Contact, type Limbs, type Pose } from '@/lib/rig'
 
 /** Bisection for the x in [lo, hi] where f crosses zero (f(lo) and f(hi) on opposite sides). */
 export function bisect(f: (x: number) => number, lo: number, hi: number, iters = 40): number {
@@ -474,6 +474,68 @@ const sideLyingLegRaise: AnimationSpec = {
   tempo: { down: 2, pauseBottom: 0, up: 1.5, pauseTop: 0.5 },
 }
 
+// ── Ab wheel ──────────────────────────────────────────────────────────────
+
+/** Arms on the wheel: straight, `a` from hanging, the fists close in on its handles. */
+const wheelArms = (a: number): Pick<Limbs, 'upperArm' | 'forearm' | 'armOut' | 'forearmOut'> => ({ upperArm: a, forearm: a, armOut: -7, forearmOut: -7 })
+/** How far the wheel's lowest point is above the floor, which the `on` contact touches. */
+const wheelGap = (p: Pose, on: Contact) => {
+  const b = at(p)
+  return lowest(b, on) - b.left.hand.y - WHEEL.r
+}
+/** The trunk's lean that puts the wheel on the floor, for these legs and arms. */
+function onWheel(pose: (lean: number) => Pose, on: Contact, lo: number, hi: number): Pose {
+  return pose(bisect((l) => wheelGap(pose(l), on), lo, hi))
+}
+
+/** Kneeling rollout: from the shoulders over the wheel out to a long line from the knees to the hands, chest and hips off the floor. */
+function abWheelRollout(): AnimationSpec {
+  // on the knees and the tips of the toes, the shins just off level; they hold still, so the toes are the fixed point
+  const shin = bisect((s) => {
+    const b = at({ lean: 80, neck: 0, near: { upperArm: 0, forearm: 0, thigh: 0, shin: s, foot: s + 38 } })
+    return lowest(b, 'foot') - lowest(b, 'shin')
+  }, -120, -80)
+  const pose = (t: number) =>
+    onWheel((lean) => ({ lean, neck: -6 - 6 * t, near: { ...wheelArms(8 + 66 * t), thigh: 8 - 82 * t, shin, foot: shin + 38, legOut: 2, shinOut: 0, footOut: 0 } }), 'shin', 30, 120)
+  return {
+    anchor: 'floor',
+    pin: 'feet',
+    wheel: true,
+    keyframes: steps(9, 0, 1, pose),
+    tempo: { down: 3, pauseBottom: 0.5, up: 1.5, pauseTop: 0.5 },
+  }
+}
+
+/** Standing rollout: folded over the wheel, legs long, out to a plank with the arms ahead, up on the toes. */
+function standingAbWheelRollout(): AnimationSpec {
+  const pose = (t: number) => {
+    const leg = -4 - 74 * t
+    return onWheel((lean) => ({ lean, neck: -4 - 6 * t, near: { ...wheelArms(8 + 56 * t), thigh: leg, shin: leg, foot: 90 - 30 * t, legOut: 4, shinOut: 1, footOut: 4 } }), 'foot', 60, 170)
+  }
+  return {
+    anchor: 'floor',
+    pin: 'feet',
+    wheel: true,
+    keyframes: steps(11, 0, 1, pose),
+    tempo: { down: 3, pauseBottom: 0.5, up: 2, pauseTop: 0.5 },
+  }
+}
+
+/** Plank on the wheel: arms straight down onto it, the body one line to the toes; a hold, the wheel drifting a hair. */
+function abWheelPlank(): AnimationSpec {
+  const pose = (a: number): Pose => {
+    const body = (e: number): Pose => ({ lean: 90 - e, neck: -8, near: { ...wheelArms(a), thigh: -(90 - e), shin: -(90 - e), foot: e + 48, legOut: 3, shinOut: 1, footOut: 4 } })
+    return body(bisect((e) => wheelGap(body(e), 'foot'), 2, 50))
+  }
+  return {
+    anchor: 'floor',
+    pin: 'feet',
+    wheel: true,
+    keyframes: steps(3, 6, 9, pose),
+    tempo: { down: 2, pauseBottom: 0.6, up: 2, pauseTop: 0.6 },
+  }
+}
+
 export const FLOOR: Record<string, AnimationSpec> = {
   'push-up': pushUp(),
   plank,
@@ -488,4 +550,7 @@ export const FLOOR: Record<string, AnimationSpec> = {
   'hollow-hold': hollowHold,
   'bird-dog': birdDog(),
   'side-lying-leg-raise': sideLyingLegRaise,
+  'ab-wheel-rollout': abWheelRollout(),
+  'standing-ab-wheel-rollout': standingAbWheelRollout(),
+  'ab-wheel-plank': abWheelPlank(),
 }

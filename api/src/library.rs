@@ -385,8 +385,9 @@ mod tests {
         assert_eq!(rotations.rotations[0].order, ["a", "b", "c", "b"]);
 
         // Every catalog exercise is used by a seed workout, except those only other programs use.
-        const CATALOG_ONLY: [&str; 8] = [
+        const CATALOG_ONLY: [&str; 11] = [
             "glute-bridge", "single-leg-glute-bridge", "hip-thrust", "incline-push-up", "reverse-crunch", "hollow-hold", "bird-dog", "side-lying-leg-raise",
+            "ab-wheel-rollout", "standing-ab-wheel-rollout", "ab-wheel-plank",
         ];
         for e in &p.exercises {
             let used = p.workouts.iter().any(|w| w.exercise_ids().any(|id| id == e.id));

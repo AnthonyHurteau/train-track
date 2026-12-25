@@ -44,7 +44,7 @@ const rows = computed(() =>
     const best = [...sets].sort((a, b) => (b.weightKg ?? 0) - (a.weightKg ?? 0) || (b.reps ?? 0) - (a.reps ?? 0))[0]
     const text = !best
       ? t('item.skipped')
-      : [best.weightKg !== undefined ? `${formatKg(best.weightKg)} kg` : '', best.reps !== undefined ? `${best.reps}` : '', best.durationSec !== undefined ? formatClock(best.durationSec) : '']
+      : [best.weightKg ? `${formatKg(best.weightKg)} kg` : '', best.reps !== undefined ? `${best.reps}` : '', best.durationSec !== undefined ? formatClock(best.durationSec) : '']
           .filter(Boolean)
           .join(' × ')
     return { pr: prs.value.has(e.exerciseId), key: `${e.block}-${e.exerciseId}`, name: shownName(lib.exerciseById.get(e.exerciseId)) ?? e.exerciseId, sets: sets.length, text }

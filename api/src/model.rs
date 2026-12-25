@@ -145,7 +145,7 @@ pub struct Tempo {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CoachHint {
     pub text: String,
-    /// One dumbbell: offered as a button. The hint is over once a set was logged at it in a session started after `since`.
+    /// One dumbbell (0: no weight): offered as a button. The hint is over once a set was logged at it in a session started after `since`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_kg: Option<f64>,
     /// When it was given, epoch seconds.
@@ -378,6 +378,7 @@ pub fn animation_spec(v: &Value) -> bool {
         && opt(m.get("frame"), &one_of(&["body", "hands"]))
         && opt(m.get("gripper"), &boolean)
         && opt(m.get("bike"), &boolean)
+        && opt(m.get("wheel"), &boolean)
         && opt(m.get("loop"), &|l| num(l, 0.2, 60.0))
         && opt(m.get("tempo"), &|t| t.and_then(Value::as_object).is_some_and(|t| {
             ["down", "pauseBottom", "up", "pauseTop"].iter().all(|p| num(t.get(*p), 0.0, 10.0))
@@ -778,7 +779,7 @@ mod tests {
             "far": {"thigh": 80}, "roll": 75, "crank": 180});
         let full = json!({"views": ["side", "front"], "anchor": "pelvis", "pin": "pelvis", "hands": "flat", "plant": "near",
             "dumbbell": {"grip": "pair", "handle": "neutral"}, "chair": {"at": {"x": 0, "z": 20}, "facing": 180, "height": 45, "width": 72, "back": false},
-            "frame": "body", "gripper": false, "bike": false, "loop": 2, "keyframes": [pose.clone(), pose.clone()],
+            "frame": "body", "gripper": false, "bike": false, "wheel": true, "loop": 2, "keyframes": [pose.clone(), pose.clone()],
             "tempo": {"down": 2, "pauseBottom": 0, "up": 1, "pauseTop": 0}, "extra": "kept"});
         assert!(animation_spec(&full));
         let broken = |path: &str, v: Value| {
@@ -789,7 +790,7 @@ mod tests {
         for (path, v) in [("/keyframes", json!([])), ("/keyframes/0", json!({})), ("/keyframes/0/near/thigh", json!("x")),
             ("/keyframes/0/lean", json!(1e9)), ("/keyframes/0/near/fingers", json!(2)), ("/anchor", json!("head")),
             ("/views", json!(["top"])), ("/views", json!([])), ("/views", json!(["side", "side"])), ("/dumbbell", json!({"grip": "one"})), ("/chair/at", json!({"x": 1})), ("/chair/width", json!(0)), ("/chair/back", json!("no")),
-            ("/loop", json!(0)), ("/tempo", json!({"down": 1, "up": 1})), ("/gripper", json!("yes"))] {
+            ("/loop", json!(0)), ("/tempo", json!({"down": 1, "up": 1})), ("/gripper", json!("yes")), ("/wheel", json!(1))] {
             assert!(!broken(path, v.clone()), "{path} = {v}");
         }
         let mut many = full.clone();

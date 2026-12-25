@@ -125,6 +125,11 @@ describe('startFrom', () => {
     expect(startFrom(steps, {}, 1, [timed, log('2', 'other', [['a', 1, 14]])], 'w')).toMatchObject({ durationSec: 40, difficulty: 4, weightKg: 14 })
     expect(startFrom(steps, {}, 1, [timed], 'w')!.weightKg).toBeUndefined()
   })
+  it('no weight by choice (0 kg) is a weight like another: kept next time, and for the next rounds', () => {
+    expect(startFrom(steps, {}, 1, [log('3', 'w', [['a', 1, 0]]), ...logs], 'w')!.weightKg).toBe(0)
+    expect(startFrom(steps, { 1: { round: 1, reps: 12, weightKg: 0 } }, 3, logs, 'w')!.weightKg).toBe(0)
+    expect(draftFor(steps[1]!, { round: 1, reps: 12, weightKg: 0 }, false).weightKg).toBe(0)
+  })
   it('ignores a skipped round and other exercises', () => {
     expect(startFrom(steps, { 1: { round: 1, skipped: true }, 2: { round: 1, weightKg: 30 } }, 3, logs, 'w')!.weightKg).toBe(9)
     expect(startFrom(steps, { 1: { round: 1, skipped: true } }, 3, [], 'w')).toBeUndefined()

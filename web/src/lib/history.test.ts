@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatSet,
   byDay, chartable, dayKey, exerciseSeries, metricFor, metricsFor, mondayOf, monthGrid, newRecords, personalRecords, progressRows, spanText, trendOf, trendText,
   weeklyVolume, weekStreak, daysThisWeek,
 } from './history'
@@ -45,6 +46,24 @@ describe('series and records', () => {
     // only done without a weight: still in the progress list, by its time
     expect(progressRows([old], [{ ...hold, tracking: 'reps' }]).map((r) => r.metric)).toEqual(['time'])
     expect(chartable(logs, { ...hold, tracking: 'reps' })).toEqual(['weight', 'reps', 'volume'])
+  })
+
+  it('no weight by choice (0 kg): reps like a bodyweight set, off the weight and volume charts, no record for the first weight', () => {
+    const lift = { id: 'x', tracking: 'reps', equipment: 'dumbbell' } as const
+    const none = log('1', at(2026, 11, 3), [{ reps: 15, weightKg: 0 }])
+    const loaded = log('2', at(2026, 11, 8), [{ reps: 10, weightKg: 4 }])
+    expect(formatSet({ round: 1, reps: 15, weightKg: 0 })).toBe('15 reps')
+    expect(chartable([none], lift)).toEqual(['reps'])
+    expect(exerciseSeries([loaded, none], 'x', 'weight').map((p) => p.value)).toEqual([4])
+    expect(exerciseSeries([loaded, none], 'x', 'volume').map((p) => p.value)).toEqual([40])
+    expect(personalRecords([none], 'x').map((r) => r.kind)).toEqual(['reps'])
+    expect(newRecords([loaded, none], loaded)).toEqual([])
+    // weight dropped since: the progress list follows the latest session, and more reps that way is no record
+    const dropped = log('3', at(2026, 11, 12), [{ reps: 20, weightKg: 0 }])
+    const all = [dropped, loaded]
+    expect(newRecords(all, dropped)).toEqual([])
+    expect(progressRows(all, [lift]).map((r) => [r.metric, r.lastT, r.series.at(-1)!.value])).toEqual([['reps', dropped.startedAt, 20]])
+    expect(progressRows([loaded], [lift])[0]!.metric).toBe('weight')
   })
 
   it('volume: the session total, labelled by its heaviest set', () => {

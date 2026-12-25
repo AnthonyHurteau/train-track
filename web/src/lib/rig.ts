@@ -102,6 +102,11 @@ export interface AnimationSpec {
    */
   bike?: boolean
   /**
+   * An ab wheel in both hands: they hold its handles (`across`, a fist each side), the wheel between them on the
+   * floor, `WHEEL.r` below its axle. It turns as it rolls (measured from the toes, which stay put).
+   */
+  wheel?: boolean
+  /**
    * A continuous loop of this many seconds (pedalling) instead of a rep: the keyframes play forwards
    * round and round, the last one the same as the first. The tempo is then unused.
    */
@@ -680,8 +685,9 @@ export interface Bell {
    * `legs`: layered between the far leg and the near one (the bike's frame), whatever its own depth;
    * `leg-l`/`leg-r`: just behind that leg, on its side of the frame (a crank and its pedal: they turn on the
    * leg's own side of the bike): between the frame and the near leg, or behind the far leg and the frame.
+   * `arms`: just behind the nearer arm (an ab wheel, held between the hands).
    */
-  layer?: 'legs' | 'leg-l' | 'leg-r'
+  layer?: 'legs' | 'leg-l' | 'leg-r' | 'arms'
 }
 
 /**
@@ -700,11 +706,13 @@ const BELL_HALF = 18.2
 
 export interface BellPiece {
   /** `coil`: a coil spring (steel turns; a ring with a hole end-on). */
-  kind: 'grip' | 'collar' | 'plate' | 'bar' | 'hex' | 'coil' | 'frame'
+  kind: 'grip' | 'collar' | 'plate' | 'bar' | 'hex' | 'coil' | 'frame' | 'tyre'
   /** Along the axis from the bell's centre, k0 < k1. */
   k0: number
   k1: number
   r: number
+  /** A `tyre`'s turn, degrees: where its spokes are. */
+  spin?: number
 }
 /**
  * A plate's size from its weight, in rig units (about a cm): radius and thickness grow slower than the
@@ -842,11 +850,40 @@ export function gripperPieces(b: Body3): Bell[] {
   ]
 }
 
-/** Everything held or used for a spec: its dumbbells (with these plates or fixed weight), a gripper, the bike. */
+/** Ab wheel sizes, rig units: the wheel's radius and half its width, and how far each handle reaches past the fist. */
+export const WHEEL = { r: 9.5, half: 2.2, past: 5, grip: 1.5 }
+
+/**
+ * An ab wheel between the two hands: the wheel itself, drawn just behind the nearer arm, and a handle through
+ * each fist (keys `bell-l:…`, `bell-r:…`: drawn with that hand, its ends showing past it).
+ */
+export function wheelPieces(b: Body3): Bell[] {
+  const center = mul(add(b.left.hand, b.right.hand), 0.5)
+  const reach = Math.abs(b.right.hand.x - b.left.hand.x) / 2 + WHEEL.past
+  const toe = (b.left.toe.z + b.right.toe.z) / 2
+  const spin = (((center.z - toe) / WHEEL.r) * 180) / Math.PI
+  const L = (reach - WHEEL.half) / 2
+  const handle = (key: string, side: 1 | -1): Bell => ({
+    key,
+    center: add(center, mul(X, side * (WHEEL.half + L))),
+    axis: X,
+    plateR: WHEEL.grip,
+    halfLen: L,
+    pieces: [{ kind: 'grip', k0: -L, k1: L, r: WHEEL.grip }],
+  })
+  return [
+    { key: 'wheel', layer: 'arms', center, axis: X, plateR: WHEEL.r, halfLen: WHEEL.half, pieces: [{ kind: 'tyre', k0: -WHEEL.half, k1: WHEEL.half, r: WHEEL.r, spin }] },
+    handle('bell-l:handle', -1),
+    handle('bell-r:handle', 1),
+  ]
+}
+
+/** Everything held or used for a spec: its dumbbells (with these plates or fixed weight), a gripper, an ab wheel, the bike. */
 export function heldItems(spec: AnimationSpec, b: Body3, plates?: number[], fixedKg?: number): Bell[] {
   return [
     ...(spec.dumbbell ? bells(b, spec.dumbbell.grip, spec.dumbbell.handle, plates, fixedKg) : []),
     ...(spec.gripper ? gripperPieces(b) : []),
+    ...(spec.wheel ? wheelPieces(b) : []),
     ...(spec.bike ? bikePieces(b) : []),
   ]
 }
@@ -1198,7 +1235,7 @@ export interface Figure {
  * A prop's depth when layered with the body: its centre's, nudged by `bias`; or, for `layer: 'legs'`,
  * between the far leg and the near one, nearer the far leg (from the side, that is behind the trunk too).
  */
-export function bellDepth(b: Bell, fig: Pick<Figure, 'parts' | 'depthOf'>): number {
+export function bellDepth(b: Bell, fig: Pick<Figure, 'parts' | 'depthOf' | 'body'>): number {
   if (b.layer === 'legs') {
     const d = fig.parts.filter((p) => p.key === 'leg-l' || p.key === 'leg-r').map((p) => p.depth)
     if (d.length === 2) return Math.min(...d) + 0.3 * Math.abs(d[0]! - d[1]!)
@@ -1212,6 +1249,14 @@ export function bellDepth(b: Bell, fig: Pick<Figure, 'parts' | 'depthOf'>): numb
       return own.depth >= other.depth ? other.depth + 0.65 * d : own.depth - 0.3 * d - 0.01
     }
   }
+  if (b.layer === 'arms') {
+    const arm = (s: 'l' | 'r') => fig.parts.filter((p) => p.key === `uarm-${s}` || p.key === `farm-${s}`).map((p) => p.depth)
+    // by the hands, not the arms' draw order: that one changes as they reach out
+    const leftNear = fig.depthOf(fig.body.left.hand) >= fig.depthOf(fig.body.right.hand)
+    const [near, far] = leftNear ? [arm('l'), arm('r')] : [arm('r'), arm('l')]
+    // over all of the far arm, even where that one's forearm comes over the near upper arm
+    if (near.length && far.length) return Math.max(Math.min(...near) - 0.01, Math.max(...far) + 0.005)
+  }
   return fig.depthOf(b.center) + 0.5 + (b.bias ?? 0)
 }
 
@@ -1221,10 +1266,11 @@ interface FigureOptions {
   hands?: AnimationSpec['hands']
   chair?: Chair
   bike?: boolean
+  wheel?: boolean
 }
 /** `figure` for a spec's options. */
 export function figureFor(spec: AnimationSpec, body: Body3, view: View, origin: Vec): Figure {
-  return figure(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands, chair: spec.chair, bike: spec.bike })
+  return figure(body, view, spec.anchor, origin, { plant: spec.plant, pin: spec.pin, hands: spec.hands, chair: spec.chair, bike: spec.bike, wheel: spec.wheel })
 }
 
 /**
@@ -1274,7 +1320,7 @@ export const placementFor = (spec: AnimationSpec, body: Body3, view: View, origi
  * of both) stays put across the floor, and the floor stays at `origin.y + ankleHeight`.
  */
 export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'], origin: Vec, opts: FigureOptions | AnimationSpec['plant'] = {}): Figure {
-  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair, bike } = typeof opts === 'string' ? { plant: opts } : opts
+  const { plant = 'both', pin = 'pelvis', hands = 'fist', chair, bike, wheel } = typeof opts === 'string' ? { plant: opts } : opts
   const { down, reach, seated, floorY, at, a, placeW, place } = placement(body, view, anchor, origin, { plant, pin, hands, chair, bike })
   const depthOf = (p: Vec3) => project(toWorld(body, p), view).d
   const mid = depthOf(add(body.pelvis, mul(body.spine, BONES.torso / 2)))
@@ -1322,7 +1368,8 @@ export function figure(body: Body3, view: View, anchor: AnimationSpec['anchor'],
   const core = view !== 'side'
   // ...unless the legs lie away from the camera (a push-up seen from the front-left: they stretch out behind)
   const kneesAt = (depthOf(body.left.knee) + depthOf(body.right.knee)) / 2 - depthOf(body.pelvis)
-  const legsOver = (view === 'front' || view === 'quarter') && kneesAt > -12
+  // (a rollout starts with the knees under the hips and ends stretched out: the trunk over them all along)
+  const legsOver = (view === 'front' || view === 'quarter') && !wheel && kneesAt > -12
   const thighsAt = Math.max(...[body.left, body.right].map((s) => depthOf(s.knee) - depthOf(s.hip)))
   const crotch = place(add(body.pelvis, mul(body.spine, -4)))
   const hip = place(add(add(body.pelvis, mul(body.chestN, -2)), mul(body.spine, 1)))

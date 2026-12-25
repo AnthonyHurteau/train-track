@@ -103,7 +103,17 @@ const bellDraws = computed<BellDraw[]>(() => {
         const c1 = at(p.k1)
         const len = Math.hypot(c1.x - c0.x, c1.y - c0.y)
         const rx = Math.max(0.05, p.r * face)
-        const near = at(toward >= 0 ? p.k1 : p.k0)
+        const nearK = toward >= 0 ? p.k1 : p.k0
+        const near = at(nearK)
+        // an ab wheel's spokes, on its near face (its axle runs across the body): out from the hub, turning as it rolls
+        const spokes =
+          p.kind === 'tyre' && face > 0.2
+            ? [0, 1, 2, 3, 4].map((i) => {
+                const a = (((p.spin ?? 0) + i * 72) * Math.PI) / 180
+                const rim = (r: number) => props.fig.place({ x: b.center.x + b.axis.x * nearK, y: b.center.y - Math.cos(a) * r, z: b.center.z + Math.sin(a) * r })
+                return { a: rim(p.r * 0.2), b: rim(p.r * 0.66) }
+              })
+            : undefined
         return {
           kind: p.kind,
           x: (c0.x + c1.x) / 2,
@@ -113,8 +123,9 @@ const bellDraws = computed<BellDraw[]>(() => {
           rx,
           ry: p.r,
           rot,
+          spokes,
           // a plate's near face shows once it turns towards the camera
-          face: (p.kind === 'plate' || p.kind === 'hex' || p.kind === 'coil' || p.kind === 'frame') && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
+          face: (p.kind === 'plate' || p.kind === 'hex' || p.kind === 'coil' || p.kind === 'frame' || p.kind === 'tyre') && face > 0.2 ? { x: near.x, y: near.y, rx: rx * 0.999, ry: p.r * 0.999 } : undefined,
         }
       })
     const depth = bellDepth(b, props.fig)

@@ -102,6 +102,33 @@ describe('WeightPicker', () => {
     expect(bells(wrapper)).toEqual(['back', 'front'])
   })
 
+  it('no weight at all: first in the strip, kept through the dumbbell changes, and back to a weight', async () => {
+    const { wrapper, weight, plates, fixed } = mountPicker({ weight: 8 })
+    await flushPromises()
+    const radios = wrapper.find('[aria-label="Weight"]').findAll('[role="radio"]')
+    expect(radios[0]!.attributes('aria-label')).toBe('No weight')
+    await radios[0]!.trigger('click')
+    await flushPromises()
+    expect([weight.value, plates.value, fixed.value]).toEqual([0, [], undefined])
+    expect(wrapper.find('[aria-label="No weight"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).toContain('Just your body')
+    expect(wrapper.text()).not.toContain('per side')
+    await wrapper.find('[aria-label="6 kg"]').trigger('click')
+    await flushPromises()
+    expect([weight.value, plates.value]).toEqual([6, [2]])
+  })
+
+  it('opens on no weight when that is what the set starts from; a first time still opens on a weight', async () => {
+    const { weight } = mountPicker({ weight: 0 })
+    await flushPromises()
+    expect(weight.value).toBe(0)
+    wrapper!.unmount()
+    const first = mountPicker({ inventory: { ...INV, handleKg: 0, collarsKg: 0 } })
+    await flushPromises()
+    expect(first.weight.value).toBeGreaterThan(0)
+    expect(first.wrapper.findAll('[aria-label="No weight"]')).toHaveLength(1)
+  })
+
   it('a weight set from outside that only one bell can make switches to one dumbbell, and stays', async () => {
     const { wrapper, weight } = mountPicker({ weight: 8 })
     weight.value = 14

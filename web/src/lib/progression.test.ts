@@ -56,6 +56,13 @@ describe('progressionHint', () => {
     expect(hint([session(7, top(10, 5)), session(6, top(8))], {}, h)).toBeNull()
   })
 
+  it('no weight: easy at the top asks for the lightest load; a coach can ask for no weight', () => {
+    expect(hint([session(1, top(0))])!.load?.kg).toBe(2)
+    const h = { ...target, hint: { text: 'Without weight today', weightKg: 0, since: 5 } }
+    expect(hint([session(4, top(8))], {}, h)).toMatchObject({ kind: 'coach', load: { kg: 0, platesPerSide: [] } })
+    expect(hint([session(6, [{ reps: 8, weightKg: 0 }])], {}, h)).toBeNull()
+  })
+
   it("the coach's words alone stay, on any exercise; a weight that can't be built has no load", () => {
     const words = { ...target, hint: { text: 'Pause at the bottom', since: 5 } }
     expect(hint([session(6, top())], { equipment: 'bodyweight' }, words)).toEqual({ kind: 'coach', text: 'Pause at the bottom' })

@@ -29,6 +29,7 @@ describe('custom animations', () => {
       (s) => (s.loop = 0),
       (s) => (s.tempo = { down: 1, up: 1 }),
       (s) => (s.gripper = 'yes'),
+      (s) => (s.wheel = 1),
     ]
     for (const [i, change] of broken.entries()) {
       const s = ok()

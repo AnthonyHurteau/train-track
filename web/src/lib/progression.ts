@@ -9,7 +9,7 @@
  * full time felt manageable. Otherwise nothing: the target and "Last time" already say it.
  */
 import type { BlockItem, CoachHint, Exercise, LoggedSet, PlateInventory, SessionLog } from './types'
-import { formatKg, loadOptions, pairOptions, type Load } from './plates'
+import { NO_LOAD, formatKg, loadOptions, pairOptions, type Load } from './plates'
 import { t } from './i18n'
 
 type HintKind = 'plates' | 'time' | 'coach'
@@ -44,7 +44,9 @@ function coachHint(h: CoachHint, logs: SessionLog[], exercise: Exercise, invento
   if (kg == null) return { kind: 'coach', text: h.text }
   if (logs.some((l) => l.startedAt >= h.since && setsOf(l, exercise.id).some((s) => s[unit] !== undefined && sameKg(s.weightKg, kg)))) return null
   const load =
-    inventory
+    kg === 0
+      ? NO_LOAD
+      : inventory
       ? (pairOptions(inventory).find((o) => sameKg(o.kg, kg)) ?? loadOptions(inventory, 1).find((o) => sameKg(o.kg, kg)))
       : undefined
   return { kind: 'coach', text: h.text, load }

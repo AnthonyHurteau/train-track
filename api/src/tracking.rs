@@ -27,7 +27,7 @@ pub struct LoggedSet {
     pub reps: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_sec: Option<u16>,
-    /// Weight of one dumbbell.
+    /// Weight of one dumbbell. 0: a dumbbell exercise done without any weight, by choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_kg: Option<f64>,
     /// Plates on each side of one dumbbell, largest first.

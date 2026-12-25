@@ -59,8 +59,8 @@ const volumeOf = (sets: LoggedSet[]) => Math.round(sets.reduce((v, s) => v + (s.
 export function exerciseSeries(logs: SessionLog[], exerciseId: string, metric: Metric): Point[] {
   const pts: Point[] = []
   for (const l of logs) {
-    // a set logged without a weight (timed ones didn't have it before) isn't one of 0 kg
-    const sets = setsOf(l, exerciseId).filter((s) => metric !== 'weight' || s.weightKg !== undefined)
+    // a set done without a weight (0, or not logged: timed ones didn't have it before) isn't a lift of 0 kg
+    const sets = setsOf(l, exerciseId).filter((s) => (metric !== 'weight' && metric !== 'volume') || (s.weightKg ?? 0) > 0)
     const b = best(sets, metric)
     if (b) pts.push({ t: l.startedAt, value: metric === 'volume' ? volumeOf(sets) : valueOf(b, metric), set: b, logId: l.id })
   }
@@ -113,8 +113,10 @@ export function newRecords(logs: SessionLog[], log: SessionLog): { exerciseId: s
     const now = personalRecords([log], id)
     const beats = (r: Record) => {
       const p = prev.find((x) => x.kind === r.kind)
-      // the first weight ever logged beats nothing
-      if (!p) return r.kind !== 'weight'
+      // the first weight ever logged beats nothing, nor does its volume (done without one until then)
+      if (!p) return r.kind !== 'weight' && r.kind !== 'volume'
+      // more reps by dropping the weight altogether is no record over weighted ones
+      if (r.kind === 'reps' && r.set?.weightKg === 0 && prev.some((x) => x.kind === 'weight')) return false
       if (r.value > p.value) return true
       // Tying "Most reps" at a heavier weight takes the record too.
       return r.kind === 'reps' && r.value === p.value && (r.set?.weightKg ?? 0) > (p.set?.weightKg ?? 0)
@@ -167,10 +169,10 @@ export function weekStreak(logs: SessionLog[], now = new Date()): number {
   return n
 }
 
-/** "8 kg × 12", "12 reps", "0:45", "Skipped". */
+/** "8 kg × 12", "12 reps" (no weight), "0:45", "Skipped". */
 export function formatSet(s: LoggedSet): string {
   if (s.skipped) return t('set.skipped')
-  const kg = s.weightKg !== undefined ? `${num(Math.round(s.weightKg * 100) / 100)} kg` : ''
+  const kg = s.weightKg ? `${num(Math.round(s.weightKg * 100) / 100)} kg` : ''
   const time = s.durationSec !== undefined ? `${Math.floor(s.durationSec / 60)}:${String(s.durationSec % 60).padStart(2, '0')}` : ''
   if (kg && s.reps !== undefined) return `${kg} × ${s.reps}`
   return [kg, s.reps !== undefined ? t('unit.reps', { n: s.reps }) : '', time].filter(Boolean).join(' · ')
@@ -229,10 +231,12 @@ interface ExerciseProgressRow {
 export function progressRows(logs: SessionLog[], exercises: Pick<Exercise, 'id' | 'tracking' | 'equipment'>[]): ExerciseProgressRow[] {
   const rows: ExerciseProgressRow[] = []
   for (const ex of exercises) {
-    const metric = chartable(logs, ex)[0]!
-    const series = exerciseSeries(logs, ex.id, metric)
+    const lastT = Math.max(...logs.filter((l) => setsOf(l, ex.id).length).map((l) => l.startedAt))
+    // the first metric the latest session has (done without weight now: its reps, not the last weight lifted)
+    const options = chartable(logs, ex).map((metric) => ({ metric, series: exerciseSeries(logs, ex.id, metric) }))
+    const { metric, series } = options.find((o) => o.series.at(-1)?.t === lastT) ?? options[0]!
     if (!series.length) continue
-    rows.push({ exerciseId: ex.id, metric, series, trend: trendOf(series), lastT: series.at(-1)!.t })
+    rows.push({ exerciseId: ex.id, metric, series, trend: trendOf(series), lastT })
   }
   return rows.sort((a, b) => b.lastT - a.lastT)
 }

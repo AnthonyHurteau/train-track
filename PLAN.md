@@ -105,7 +105,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 ## Status (updated 2026-12-24, session 27)
 
 **Next session, start here:**
-1. Nothing is pending: everything up to `2c86bc1` is deployed (2026-12-23, green). Wait for the user's next ask.
+1. No weight + ab wheel (below) are committed, not pushed: the user looks at the three ab wheel animations, then pushes.
+   Everything up to `2c86bc1` is deployed (2026-12-23, green).
 2. **On hold, the user's call (2026-12-24)**: the first training review with hints (skill `coach`, section Hints). They want
    more logged results first: don't start it until they ask. Then: `! aws sso login --profile train-track` from the
    user, and their OK before `--write`. The API that reads hints is live.
@@ -120,6 +121,12 @@ Phase 5 (MCP) is shelved: don't start it.
   the app reads as typed in every language.
 - `coach apply` takes `equipment` (same checks, version guard, rehearsal and backup).
 - Knees: rounded kneecaps (they spiked on bent knees), straight legs in one piece, no jump mid-rep.
+
+**Then (2026-12-24):**
+- **No weight** for a dumbbell exercise: first in the picker, logged as `weightKg: 0` (absent still means none was logged),
+  carried to the next rounds and sessions; off the weight and volume charts; a coach's hint may ask for 0.
+- **Ab wheel**: rollout (kneeling), standing rollout, plank on the wheel. Prop `wheel: true` (`wheelPieces` in `rig.ts`), its
+  spokes turning with the distance rolled. Muscles per the EMG studies of the Power Wheel (PubMed 16649890, 20436242).
 
 **What session 26 did:**
 - **Set panel dead to touch** (reported as "the difficulty sliders can't be modified"): a tap on "How to" whose scroll

@@ -10,7 +10,7 @@ import ExerciseHowTo from '@/components/exercise/ExerciseHowTo.vue'
 import { useLibrary } from '@/stores/library'
 import { useTraining } from '@/stores/training'
 import { blockLabel, formatDuration, formatTarget } from '@/lib/format'
-import { formatKg } from '@/lib/plates'
+import { lastWeightText } from '@/lib/plates'
 import { overview, prefill, type RoundState } from '@/lib/session'
 import { restAfterOf, type PlanItem } from '@/lib/session-plan'
 import { t as tr } from '@/lib/i18n' // `t` is the training store here
@@ -24,7 +24,7 @@ const blocks = computed(() => (t.active ? overview(t.plan, t.steps, t.active.don
 function detail(item: PlanItem, round: number) {
   const ex = lib.exerciseById.get(item.exerciseId)
   const l = t.active ? prefill(t.logs, t.active.workoutId, item.exerciseId, round, t.plan.findIndex((b) => b.items.some((x) => x.uid === item.uid))) : undefined
-  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${tr('session.kgLastTime', { kg: formatKg(l.weightKg) })}` : ''
+  const w = l?.weightKg !== undefined && ex?.equipment === 'dumbbell' ? ` · ${lastWeightText(l.weightKg)}` : ''
   return `${formatTarget(item, ex, { reps: true })}${w}`
 }
 const name = (id: string) => shownName(lib.exerciseById.get(id)) ?? id

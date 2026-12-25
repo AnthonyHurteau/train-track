@@ -486,6 +486,20 @@ describe('SessionView', () => {
     expect(document.body.textContent).not.toContain('8 kg last time')
   })
 
+  it('no weight at all: logged as such, said for the next round, the hands empty in the how-to', async () => {
+    const { wrapper, t } = await mountSession([block(['press'], { rounds: 2, restSec: 60 })])
+    await wrapper.find('[role="radio"][aria-label="No weight"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'ExerciseHowTo' }).props('noWeight')).toBe(true)
+    await button(wrapper, 'Log set').trigger('click')
+    await flushPromises()
+    expect(t.active!.done[0]).toMatchObject({ weightKg: 0, platesPerSide: [] })
+    expect(document.body.textContent).toContain(' · No weight')
+    t.endRest()
+    await flushPromises()
+    expect(wrapper.find('[role="radio"][aria-checked="true"]').attributes('aria-label')).toBe('No weight')
+  })
+
   it('next time, every round starts from what was logged: reps, weight, plates and difficulty', async () => {
     const plan = [block(['press'], { rounds: 3, restSec: 0 })]
     const first = await mountSession(plan)
