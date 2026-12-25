@@ -105,8 +105,8 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 ## Status (updated 2026-12-24, session 27)
 
 **Next session, start here:**
-1. No weight + ab wheel (below) are committed, not pushed: the user looks at the three ab wheel animations, then pushes.
-   Everything up to `2c86bc1` is deployed (2026-12-23, green).
+1. No weight + ab wheel (below): the user approved the three animations (2026-12-24) and pushes; check that deploy run is
+   green. Before it, everything up to `2c86bc1` was deployed (2026-12-23, green).
 2. **On hold, the user's call (2026-12-24)**: the first training review with hints (skill `coach`, section Hints). They want
    more logged results first: don't start it until they ask. Then: `! aws sso login --profile train-track` from the
    user, and their OK before `--write`. The API that reads hints is live.
