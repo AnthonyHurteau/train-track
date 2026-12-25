@@ -102,21 +102,24 @@ shared/   JSON schemas (animation, workout) used by web + MCP validation
 - `cargo-lambda` (+ `zig` for cross-compiling to arm64 Linux)
 - AWS credentials for `us-east-1`, CDK bootstrap (`npx cdk bootstrap aws://<account>/us-east-1`)
 
-## Status (updated 2026-12-22, session 26)
+## Status (updated 2026-12-24, session 27)
 
 **Next session, start here:**
-1. `git status` / the deploy run: at the end of session 26 nothing of it was pushed (`c6db8f1` and the PLAN commits wait
-   for the user's `git push`). Coach hints need that deploy **green before the first one is written** (the older API
-   can't read a workout with a `hint`).
-2. **Slider, waiting for the user's 2026-12-23 session**: they say only the difficulty slider was stuck on 2026-12-22 (weight
-   and reps still worked), which the Set panel fix below doesn't explain. That fix is live (deploy of `4644083`, green) and
-   the slider seemed fine to them in the demo. Ask how the session went: fine = close this; stuck again = a separate bug,
-   get the exercise, the kind of set and what they tapped just before. No code change until then.
-3. A first training review with hints (skill `coach`, section Hints): the user wants the coach to write them. Needs
-   `! aws sso login --profile train-track` from the user, and their OK before `--write`.
-4. Phases 4 (animations) and 6 (polish) are closed: the user approved the animations and the sessions' feel on
-   2026-12-22, and every phase 6 item is done. Optional: `ui:check axe --accents`, last run before session 16.
+1. Nothing is pending: everything up to `2c86bc1` is deployed (2026-12-23, green). Wait for the user's next ask.
+2. **On hold, the user's call (2026-12-24)**: the first training review with hints (skill `coach`, section Hints). They want
+   more logged results first: don't start it until they ask. Then: `! aws sso login --profile train-track` from the
+   user, and their OK before `--write`. The API that reads hints is live.
+3. Closed: the difficulty slider (worked fine in the user's 2026-12-23 session); `ui:check axe --accents` rerun (the user
+   doesn't want it); phases 4 (animations) and 6 (polish), approved 2026-12-22.
 Phase 5 (MCP) is shelved: don't start it.
+
+**What session 27 did (2026-12-23):**
+- Eight catalog exercises with animations: glute bridge, single-leg glute bridge, hip thrust, incline push-ups, reverse
+  crunch, hollow hold, bird dog, side-lying leg raise. The chair prop can be a bench (`width`, `back: false`).
+- Workouts: optional `fr { name, focus, notes }`, shown in the app's language (`lib/workout-text.ts`); a field edited in
+  the app reads as typed in every language.
+- `coach apply` takes `equipment` (same checks, version guard, rehearsal and backup).
+- Knees: rounded kneecaps (they spiked on bent knees), straight legs in one piece, no jump mid-rep.
 
 **What session 26 did:**
 - **Set panel dead to touch** (reported as "the difficulty sliders can't be modified"): a tap on "How to" whose scroll
