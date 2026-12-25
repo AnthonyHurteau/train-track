@@ -1,6 +1,6 @@
 name: CI
 
-# Every branch and pull request runs the full suite; main runs it as the first job of the deploy.
+# Every branch and pull request runs the full suite; main runs it in the deploy, beside the build.
 on:
   push:
     branches-ignore: [main]
@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
+# `pnpm test`, its suites side by side: a suite added to it (root or web package.json) needs its step here.
 jobs:
-  test:
-    name: pnpm test
+  api:
+    name: API tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # DynamoDB Local: `DynamoStore` runs the store conformance suite for real (condition expressions, TTL)
@@ -23,25 +24,64 @@ jobs:
           - 8000:8000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: pnpm
       - name: Rust (the version api/rust-toolchain.toml names)
         working-directory: api
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: api
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - name: API tests
+        working-directory: api
+        run: cargo test
       - name: DynamoStore conformance (DynamoDB Local)
         working-directory: api
         env:
           DYNAMODB_ENDPOINT: http://localhost:8000
         run: cargo test --features aws --test store_conformance
+
+  web:
+    name: Web tests, typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Web tests
+        run: pnpm --filter web exec vitest run
       - name: Typecheck and build the web app
         run: pnpm --filter web build
+
+  figure:
+    name: Animation audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web audit:figure
+
+  infra:
+    name: Infra tests and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:infra
       - name: Typecheck infra
         run: pnpm --filter infra typecheck
